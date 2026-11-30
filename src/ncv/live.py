@@ -30,29 +30,44 @@ NEW_PASSWORD_REFUSAL = (
     "device is at a new-password prompt (Enter new password or Confirm password); ncv will not set a password"
 )
 TCL_CONTINUATION_REFUSAL = "device is at a Tcl shell continuation prompt (+>); ncv will not type into it"
-# Where a prompt starts: at the start of the output or of a line, or right after a terminal escape
-# sequence, which a GRUB screen and Unicon's mock devices print before a prompt.
+# Where the Tcl continuation prompt starts: at the start of the output or of a line, or right
+# after a terminal escape sequence, which Unicon's mock devices print before a prompt.
 _PROMPT_START = r"(?:^|[\r\n]|\x1b\[[?\d;]*[A-Za-z])[ \t]*"
+# Unicon's login and password statements, `^.*([Uu]sername|(?<!Last )[Ll]ogin): ?$` and
+# `^.*[Pp]assword( for )?(\S+)?: ?$`, as lookahead bodies. Unicon answers them with the login
+# before its state machine looks at the output.
+_UNICON_LOGIN_PROMPT = r"[\s\S]*([Uu]sername|(?<!Last )[Ll]ogin): ?$"
+_UNICON_PASSWORD_PROMPT = r"[\s\S]*[Pp]assword( for )?(\S+)?: ?$"
+# How Unicon 26.8 matches a dialog's or a state's pattern, the guard's rows included, from its
+# own docstring and probes of its matcher. Only the last 8192 characters of output count. A
+# pattern that ends in `$` and holds no `\r` or `\n` is matched against the last line of those,
+# with its line end (for one ending in `\s*$`, once trailing whitespace is stripped); any other
+# pattern, such as the Tcl row below, anywhere in them; re.DOTALL either way.
+#
 # The prompts at which Unicon's connect would send more than a login or a bare return, on every
-# platform, each with what ncv says instead. (NX-OS's loader and boot-mode prompts are in
+# platform, each with what ncv says instead. NX-OS's loader and boot-mode prompts are in
 # GUARDED_MODES: Unicon's other plugins have no loader state, and take `R1(boot)#` for an
-# ordinary enable prompt.) The ROMMON row is the pattern of the ROMMON state that Unicon's
-# generic, IOS and IOS XE plugins share, so it refuses wherever Unicon would send `boot`, a
-# healthy router at `lab-rommon>` included. One part of it is narrower: the bare `switch:` of a
-# Catalyst boot loader must start a line, so that a login prompt such as `Password for switch:`
-# is not refused. The question rows are wider than the statements of Unicon's own connect dialog,
-# and apply to every platform, on purpose. At a prompt nothing answers, Unicon's prompt recovery
-# presses return, Ctrl-U, Ctrl-Z and Ctrl-^, and a return takes a question's default. On Unicon
-# 26.8's mock devices it did that at a setup-dialog question its own pattern misses, `(yes/no)
-# [no]:`, with this row narrowed to that pattern, and at an NX-OS question on a device whose
-# testbed says `iosxe`, with that row left out. Unicon's password handler, `[Pp]assword( for
-# )?(\S+)?: ?$`, also takes `Confirm password:` and would type the login password there. The
-# rows are written to match the same text whether or not the `.` of a pattern matches a line end;
-# Unicon matches with re.DOTALL. The refusals are ncv's own words: no device output goes into
-# them.
+# ordinary enable prompt.
+# - The ROMMON row is the ROMMON state pattern of Unicon's base generic, IOS and IOS XE plugins,
+#   `rommon >`, `grub>` or `switch:` ending the last line, so it refuses wherever that state
+#   would have Unicon send `boot`: a healthy router at `lab-rommon>`, and a `switch:` after other
+#   text on its line. It leaves alone what Unicon's login and password statements take first, so
+#   that `Password for switch:` still gets the login password. Those statements hold no hostname,
+#   so the guard can copy them exactly, and the row, like them and the state, ends in `$` and
+#   holds no `\r` or `\n`, so Unicon matches all of them against the same last line.
+# - The question rows are wider than Unicon's own statements and find their words anywhere, on
+#   every platform, on purpose. Unicon presses return at a question nothing answers, which, as
+#   the question reads, takes its default: its prompt recovery does, with keys that differ by
+#   plugin, and so does its syslog statement when a syslog line follows the question.
+#   docs/LIVE.md gives the measurements.
+# The refusals are ncv's own words: no device output goes into them.
 GUARDED_PROMPTS: tuple[tuple[str, str], ...] = (
     (FIRST_BOOT_DIALOG, FIRST_BOOT_REFUSAL),
-    (rf"(rommon[\s\d]*>|grub>)\s*(\x1b\S+)?$|{_PROMPT_START}switch:\s*(\x1b\S+)?$", ROMMON_REFUSAL),
+    (
+        rf"\A(?!{_UNICON_LOGIN_PROMPT})(?!{_UNICON_PASSWORD_PROMPT})"
+        r"[\s\S]*(rommon[\s\d]*>|grub>|switch:)\s*(\x1b\S+)?$",
+        ROMMON_REFUSAL,
+    ),
     (r"Do you want to enable admin vdc", ADMIN_VDC_REFUSAL),
     (r"Enable the SNMP port\?", SNMP_PORT_REFUSAL),
     (r"Boot up system with default vdc", DEFAULT_VDC_REFUSAL),
@@ -92,15 +107,15 @@ _GUEST_SHELL = r"\[\S+@guestshell\s+.*\][#$]\s?$"
 # mode, after `end` from its configuration mode; `stop maintenance` and `yes` from IOS XE
 # maintenance mode; and a return and a show command into an IOS XE macro or certificate prompt.
 # The NX-OS loader row is the pattern of Unicon's NX-OS loader state, which has no end anchor and
-# takes `loader>` anywhere in the output, so an NX-OS switch named like `core-uploader` is
-# refused at `core-uploader>`, where Unicon would send `boot`. The rows are per `os` because
-# the same prompt differs by platform: on NX-OS `switch(maint-mode)#` is an ordinary enable
-# prompt, which a capture must still read, and on IOS XE and IOS so is `R1(boot)#`. Each
+# takes `loader>` anywhere in the output: text such as `core-uploader>`, and a boot log above a
+# healthy `R3#`, where on a mock device without this row Unicon sent `boot`. The rows are per
+# `os` because the same prompt differs by platform: on NX-OS `switch(maint-mode)#` is an ordinary
+# enable prompt, which a capture must still read, and on IOS XE and IOS so is `R1(boot)#`. Each
 # pattern follows the one that plugin's state machine uses for the state, without its hostname
 # part; tests/test_live_unicon.py checks that a row matches every prompt in Unicon's own mock
-# data that Unicon takes for that state. That includes a healthy NX-OS switch whose hostname
-# ends like `module-1` or `bash-1`: Unicon sends it `exit`, so ncv refuses it too. An `os` with
-# no entry here has no mode rows. User mode is not a row: a capture needs Unicon's `enable`.
+# data that Unicon takes for that state. A healthy NX-OS switch whose hostname ends like
+# `module-1` or `bash-1` is refused: Unicon sends it `exit`. An `os` with no entry here has no
+# mode rows. User mode is not a row: a capture needs Unicon's `enable`.
 GUARDED_MODES: dict[str, tuple[tuple[str, str], ...]] = {
     "nxos": (
         (r"[Ll]oader\s*>", LOADER_REFUSAL),

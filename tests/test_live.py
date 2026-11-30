@@ -257,17 +257,74 @@ def test_the_capture_connects_with_a_guard_ahead_of_unicons_own_answers(tmp_path
     assert kwargs == {"log_stdout": False, "init_exec_commands": [], "init_config_commands": []}
 
 
+def unicon_finds(pattern: str, output: str) -> bool:
+    """Whether Unicon 26.8 finds a dialog's or a state's pattern in the device's output. Its
+    matcher's docstring gives most of these rules and probes of the matcher gave the rest;
+    tests/test_live_unicon.py holds this copy to that matcher. Only the last 8192 characters
+    count. A pattern that ends in `$` (not `\\$`), holds no `\\r` or `\\n`, and is not a bare
+    catch-all such as `.*` is matched against the last line of those only, with its line end;
+    for one ending in `\\s*$` the trailing whitespace is stripped first, and an empty line matches
+    nothing. Any other pattern is found anywhere in them. re.DOTALL applies either way."""
+    output = output[-8192:]
+    whole = (
+        "\\r" in pattern
+        or "\\n" in pattern
+        or pattern in (".*", "^.*$", ".*$", "^.*", ".+", "^.+$", ".+$", "^.+")
+    )
+    if not whole and pattern.endswith("$") and not pattern.endswith("\\$"):
+        if pattern.endswith("\\s*$"):
+            output = output.rstrip()
+        lines = output.splitlines(keepends=True)
+        if not lines:
+            return False
+        output = lines[-1]
+    return re.search(pattern, output, re.DOTALL) is not None
+
+
 def _refusals_at(prompt: str, os_name: str | None = None) -> list[tuple[str, bool]]:
     """What the guard for a device of the given `os` does at a prompt: for every statement whose
-    pattern finds the prompt, the refusal its action raises and whether the dialog would go on
-    after it."""
+    pattern Unicon finds in the prompt, the refusal its action raises and whether the dialog
+    would go on after it."""
     found = []
     for statement in connect_guard(os_name).statements:
-        if re.search(statement.pattern, prompt, re.DOTALL):
+        if unicon_finds(statement.pattern, prompt):
             with pytest.raises(ConnectGuardError) as raised:
                 statement.action(object())
             found.append((str(raised.value), statement.loop_continue))
     return found
+
+
+# The rules of `unicon_finds` that the guard's rows rely on, by example; tests/test_live_unicon.py
+# checks these against Unicon.
+UNICON_MATCHING_EXAMPLES = [
+    (r"first.*second", "first\r\nsecond", True),  # anywhere, and `.` crosses a line end
+    (r"first.*second$", "first\r\nsecond", False),  # an end-anchored pattern sees the last line
+    (r"\Asecond$", "first\r\nsecond", True),
+    (r"\Asecond$", "first\rsecond", True),  # a line ends where str.splitlines says
+    (r"\Asecond$", "first\x1csecond", True),
+    (r"second$", "first\r\nsecond\r\n", False),  # the last line keeps its line end
+    (r"second\s+$", "first\r\nsecond\r\n\r\n", False),
+    (r"second\s*(x)?$", "first\r\nsecond\r\n\r\n", False),
+    (r"second[\s\x07]*$", "first\r\nsecond\r\n\r\n", False),
+    (r"second\s*$", "first\r\nsecond\r\n\r\n", True),  # trailing whitespace stripped for \s*$ alone
+    (r"\Asecond\s*$", "first\r\nsecond \r\n \r\n", True),
+    (r"\s*$", " \r\n", False),  # an empty last line matches nothing
+    (r"[\r\n]second$", "first\r\nsecond", True),  # a pattern that holds \r or \n sees it all
+    (r"first", "x" * 8187 + "first", True),  # only the last 8192 characters
+    (r"first", "first" + "x" * 8188, False),
+]
+
+
+@pytest.mark.parametrize("pattern, output, found", UNICON_MATCHING_EXAMPLES)
+def test_unicons_matching_rules(pattern, output, found):
+    assert unicon_finds(pattern, output) is found
+
+
+def test_the_guard_is_matched_here_by_unicons_rules(fake_unicon, monkeypatch):
+    monkeypatch.setattr(
+        "ncv.live.GUARDED_PROMPTS", ((r"first.*second", "anywhere"), (r"first.*second$", "last"))
+    )
+    assert _refusals_at("first\r\nsecond") == [("anywhere", False)]
 
 
 @pytest.mark.parametrize(
@@ -344,13 +401,51 @@ GUARDED_PROMPT_EXAMPLES = [
     ("  Confirm enable secret: ", FIRST_BOOT_REFUSAL),
     ("Enter your selection [2]: ", FIRST_BOOT_REFUSAL),
     ("Enter your encryption selection [2]: ", FIRST_BOOT_REFUSAL),
+    # A syslog line after a question. The question rows find their words anywhere: with a row
+    # anchored at the end, Unicon pressed return twice below the SNMP question, and its own setup
+    # statement typed `no` below the setup dialog's.
+    (
+        "Enable the SNMP port? (yes/no) [y]:\r\n%ETHPORT-5-IF_UP: Interface mgmt0 is up\r\n",
+        SNMP_PORT_REFUSAL,
+    ),
+    (
+        "Would you like to enter the initial configuration dialog? [yes/no]: \r\n"
+        "%LINK-3-UPDOWN: Interface GigabitEthernet0/0, changed state to up\r\n",
+        FIRST_BOOT_REFUSAL,
+    ),
+    (
+        "Do you want to enable admin vdc (yes/no) [n]:\r\n%VDC_MGR-2-VDC_ONLINE: vdc 1 has come online\r\n",
+        ADMIN_VDC_REFUSAL,
+    ),
+    (
+        "Boot up system with default vdc (yes/no) [y]:\r\n%VDC_MGR-2-VDC_ONLINE: vdc 1 has come online\r\n",
+        DEFAULT_VDC_REFUSAL,
+    ),
+    ("Confirm password:\r\n%SYS-5-CONFIG_I: Configured from console\r\n", NEW_PASSWORD_REFUSAL),
+    ("Enter new password:\r\n%SYS-5-CONFIG_I: Configured from console\r\n", NEW_PASSWORD_REFUSAL),
+    (
+        "Would you like to enter basic management setup? [yes/no]: \r\n%LINK-3-UPDOWN: x\r\n",
+        FIRST_BOOT_REFUSAL,
+    ),
+    (
+        "Abort Auto Provisioning and continue with normal setup ?(yes/no)[n]:\r\n"
+        "%POAP-2-POAP_INFO: Waiting for DHCP\r\n",
+        FIRST_BOOT_REFUSAL,
+    ),
     ("rommon 1 > ", ROMMON_REFUSAL),
     ("rommon1>", ROMMON_REFUSAL),
     ("grub>", ROMMON_REFUSAL),
     ("switch: ", ROMMON_REFUSAL),
     ("\x1b[?25hswitch: ", ROMMON_REFUSAL),  # after a private-mode escape sequence
     ("booting...\r\nrommon 2 > ", ROMMON_REFUSAL),
+    ("booting...\r\nswitch: ", ROMMON_REFUSAL),
     ("grub> \x1b[?25h", ROMMON_REFUSAL),  # an escape sequence after it, as Unicon's pattern allows
+    ("switch: \x1b[?25h", ROMMON_REFUSAL),
+    ("grub> \x1b[0m\x1b[?25h", ROMMON_REFUSAL),
+    ("switch: \x1b8", ROMMON_REFUSAL),  # an escape sequence that is not a CSI one
+    ("switch: \x1b[?25h\n", ROMMON_REFUSAL),
+    ("rommon 1 > \r\n", ROMMON_REFUSAL),
+    ("rommon  1 >", ROMMON_REFUSAL),
     # A healthy router whose user prompt ends like a ROMMON prompt. Unicon takes it for ROMMON
     # and sends `boot`, so the guard refuses it as well.
     ("lab-rommon>", ROMMON_REFUSAL),
@@ -358,7 +453,27 @@ GUARDED_PROMPT_EXAMPLES = [
     ("lab-grub>", ROMMON_REFUSAL),
     ("\x1b[H\x1b[Jgrub> ", ROMMON_REFUSAL),  # after the escape sequences of a GRUB screen
     ("\x1b[?25hrommon 1 > ", ROMMON_REFUSAL),  # after a private-mode escape sequence
+    # A `switch:` after other text on its line, which Unicon's ROMMON pattern also takes: on the
+    # mock devices it typed `dir bootflash:` and `boot` after a save-cursor escape sequence.
+    ("\x1b7switch: ", ROMMON_REFUSAL),
+    ("\x00switch: ", ROMMON_REFUSAL),
+    ("lab-switch: ", ROMMON_REFUSAL),
+    # `switch:` endings near a login word that Unicon's login and password statements do not take,
+    # so its ROMMON state does: the guard copies those statements exactly.
+    ("Username for switch:", ROMMON_REFUSAL),
+    ("Password for switch:\r\n", ROMMON_REFUSAL),
+    ("Password for switch:  ", ROMMON_REFUSAL),
+    ("Password  for switch:", ROMMON_REFUSAL),
+    ("PASSWORD for switch:", ROMMON_REFUSAL),
+    ("Password for\r\nswitch:", ROMMON_REFUSAL),
+    ("Password: \r\n\r\nswitch: ", ROMMON_REFUSAL),
+    ("The password-recovery mechanism is enabled.\r\n\r\nswitch: ", ROMMON_REFUSAL),
     ("\x1b[6n+>", TCL_CONTINUATION_REFUSAL),
+    ("\x1b[?25h+> ", TCL_CONTINUATION_REFUSAL),  # after a private-mode escape sequence
+    ("\x1b[1;1H+>", TCL_CONTINUATION_REFUSAL),
+    ("puts {\r\n+>", TCL_CONTINUATION_REFUSAL),  # below another line
+    ("puts {\r+>", TCL_CONTINUATION_REFUSAL),
+    ("puts {\n  +> ", TCL_CONTINUATION_REFUSAL),
     ("Do you want to enable admin vdc (yes/no) [n]:", ADMIN_VDC_REFUSAL),
     ("Enable the SNMP port? (yes/no) [y]:", SNMP_PORT_REFUSAL),
     ("Boot up system with default vdc (yes/no) [y]:", DEFAULT_VDC_REFUSAL),
@@ -381,130 +496,137 @@ def test_a_platforms_modes_add_no_second_refusal_at_a_guarded_prompt(fake_unicon
         assert _refusals_at(prompt, os_name) == [(refusal, False)], prompt
 
 
-@pytest.mark.parametrize(
-    "os_name, prompt, refusal",
-    [
-        # NX-OS. Unicon alone sends `load-nxos` from boot mode, after `end` from its configuration
-        # mode; `end` from configuration mode, and `no` when the device then asks about
-        # uncommitted changes; from the others `exit`, twice or more from a nested one.
-        ("nxos", "loader > ", LOADER_REFUSAL),
-        ("nxos", "booting...\r\nLoader>", LOADER_REFUSAL),
-        ("nxos", "\x1b[6nloader > ", LOADER_REFUSAL),  # as Unicon's mock device prints it
-        ("nxos", "core-uploader>", LOADER_REFUSAL),  # a hostname Unicon takes for the loader
-        ("nxos", "switch(boot)# ", BOOT_MODE_REFUSAL),
-        ("nxos", "R3(boot)#", BOOT_MODE_REFUSAL),
-        ("nxos", "switch(boot)(config)# ", BOOT_MODE_REFUSAL),
-        ("nxos", "\x1b[6nswitch(boot)#", BOOT_MODE_REFUSAL),  # as Unicon's mock device prints it
-        ("nxos", "switch(config)# ", CONFIG_MODE_REFUSAL),
-        ("nxos", "switch(config-if)# ", CONFIG_MODE_REFUSAL),
-        ("nxos", "switch(config-dual-stage)# ", CONFIG_MODE_REFUSAL),
-        ("nxos", "switch(config-s)# ", CONFIG_MODE_REFUSAL),
-        ("nxos", "switch(maint-mode)(config)# ", CONFIG_MODE_REFUSAL),
-        ("nxos", "\x1b[6nswitch(config)#", CONFIG_MODE_REFUSAL),  # as Unicon's mock device prints it
-        ("nxos", "bash-4.2$ ", SHELL_REFUSAL),
-        ("nxos", "bash-4.3# ", SHELL_REFUSAL),
-        ("nxos", "Linux$ ", SHELL_REFUSAL),
-        ("nxos", "[admin@guestshell ~]$ ", SHELL_REFUSAL),
-        ("nxos", "module-1# ", LINE_CARD_REFUSAL),
-        ("nxos", "module-1(TAH-elam)# ", LINE_CARD_REFUSAL),
-        ("nxos", "module-1(TAH-elam-insel9)# ", LINE_CARD_REFUSAL),
-        ("nxos", "root@lc1:~# ", LINE_CARD_REFUSAL),
-        ("nxos", "Linux(debug)# ", DEBUG_PROMPT_REFUSAL),
-        ("nxos", "sqlite> ", DEBUG_PROMPT_REFUSAL),
-        ("nxos", "L2RIBCLIENT-90001>", DEBUG_PROMPT_REFUSAL),
-        # A healthy switch whose hostname ends like a line card or shell prompt. Unicon takes it
-        # for one and sends `exit`, so the guard refuses it as well.
-        ("nxos", "leaf-module-1# ", LINE_CARD_REFUSAL),
-        ("nxos", "lab-bash-1# ", SHELL_REFUSAL),
-        # IOS XE. Unicon alone sends `end`, `stop maintenance` and then `yes`, `exit`, or a return
-        # and a show command into the macro or the certificate being typed.
-        ("iosxe", "Router(config)#", CONFIG_MODE_REFUSAL),
-        ("iosxe", "Router(config-line)#", CONFIG_MODE_REFUSAL),
-        ("iosxe", "Router(conf)#", CONFIG_MODE_REFUSAL),
-        ("iosxe", "Router(ca-trustpoint)#", CONFIG_MODE_REFUSAL),
-        ("iosxe", "Router(config-pki-hexmode)#", CONFIG_MODE_REFUSAL),
-        ("iosxe", "\x1b[6nRouter(config)#", CONFIG_MODE_REFUSAL),
-        # Unicon's IOS XE and IOS configuration patterns take a boot-mode configuration prompt
-        # too, and send `end`; only NX-OS has a boot-mode row of its own.
-        ("iosxe", "Switch(boot)(config)#", CONFIG_MODE_REFUSAL),
-        ("iosxe", "Router(maint-mode)#", MAINTENANCE_MODE_REFUSAL),
-        ("iosxe", "[Router_RP_0:/]$ ", SHELL_REFUSAL),
-        ("iosxe", "[guestshell@guestshell ~]$ ", SHELL_REFUSAL),
-        ("iosxe", "[root@guestshell ~]# ", SHELL_REFUSAL),
-        ("iosxe", "Router(tcl)#", TCL_SHELL_REFUSAL),
-        ("iosxe", "Router(acm)#", CONFIGLET_MODE_REFUSAL),
-        ("iosxe", "Router(syntax-if)#", CONFIGLET_MODE_REFUSAL),
-        ("iosxe", "Router(rules-match-action)#", CONFIGLET_MODE_REFUSAL),
-        ("iosxe", "{..} >", MACRO_REFUSAL),
-        ("iosxe", "then.else.fi>", MACRO_REFUSAL),
-        # IOS. Unicon alone sends `end`.
-        ("ios", "Router(config)#", CONFIG_MODE_REFUSAL),
-        ("ios", "Router(config-line)#", CONFIG_MODE_REFUSAL),
-        ("ios", "Router(ca-trustpoint)#", CONFIG_MODE_REFUSAL),
-        ("ios", "Router(boot)(config)#", CONFIG_MODE_REFUSAL),
-    ],
-)
+# Each platform's mode prompts, with the refusal of the mode row that stops a capture there.
+MODE_PROMPT_EXAMPLES = [
+    # NX-OS. Unicon alone sends `load-nxos` from boot mode, after `end` from its configuration
+    # mode; `end` from configuration mode, and `no` when the device then asks about
+    # uncommitted changes; from the others `exit`, twice or more from a nested one.
+    ("nxos", "loader > ", LOADER_REFUSAL),
+    ("nxos", "booting...\r\nLoader>", LOADER_REFUSAL),
+    ("nxos", "\x1b[6nloader > ", LOADER_REFUSAL),  # as Unicon's mock device prints it
+    ("nxos", "core-uploader>", LOADER_REFUSAL),  # text that ends like the loader prompt
+    ("nxos", "loader  >", LOADER_REFUSAL),
+    # The loader row has no end anchor, as Unicon's loader pattern has none: text after the
+    # prompt, and a boot log with more lines after it.
+    ("nxos", "loader > \x1b[?25h", LOADER_REFUSAL),
+    ("nxos", "loader> boot nxos.bin\r\nBooting nxos.bin...\r\n", LOADER_REFUSAL),
+    ("nxos", "switch(boot)# ", BOOT_MODE_REFUSAL),
+    ("nxos", "R3(boot)#", BOOT_MODE_REFUSAL),
+    ("nxos", "switch(boot)(config)# ", BOOT_MODE_REFUSAL),
+    ("nxos", "\x1b[6nswitch(boot)#", BOOT_MODE_REFUSAL),  # as Unicon's mock device prints it
+    ("nxos", "switch(config)# ", CONFIG_MODE_REFUSAL),
+    ("nxos", "switch(config-if)# ", CONFIG_MODE_REFUSAL),
+    ("nxos", "switch(config-dual-stage)# ", CONFIG_MODE_REFUSAL),
+    ("nxos", "switch(config-s)# ", CONFIG_MODE_REFUSAL),
+    ("nxos", "switch(maint-mode)(config)# ", CONFIG_MODE_REFUSAL),
+    ("nxos", "\x1b[6nswitch(config)#", CONFIG_MODE_REFUSAL),  # as Unicon's mock device prints it
+    ("nxos", "bash-4.2$ ", SHELL_REFUSAL),
+    ("nxos", "bash-4.3# ", SHELL_REFUSAL),
+    ("nxos", "Linux$ ", SHELL_REFUSAL),
+    ("nxos", "[admin@guestshell ~]$ ", SHELL_REFUSAL),
+    ("nxos", "module-1# ", LINE_CARD_REFUSAL),
+    ("nxos", "module-1(TAH-elam)# ", LINE_CARD_REFUSAL),
+    ("nxos", "module-1(TAH-elam-insel9)# ", LINE_CARD_REFUSAL),
+    ("nxos", "root@lc1:~# ", LINE_CARD_REFUSAL),
+    ("nxos", "Linux(debug)# ", DEBUG_PROMPT_REFUSAL),
+    ("nxos", "sqlite> ", DEBUG_PROMPT_REFUSAL),
+    ("nxos", "L2RIBCLIENT-90001>", DEBUG_PROMPT_REFUSAL),
+    # A healthy switch whose hostname ends like a line card or shell prompt. Unicon takes it
+    # for one and sends `exit`, so the guard refuses it as well.
+    ("nxos", "leaf-module-1# ", LINE_CARD_REFUSAL),
+    ("nxos", "lab-bash-1# ", SHELL_REFUSAL),
+    # IOS XE. Unicon alone sends `end`, `stop maintenance` and then `yes`, `exit`, or a return
+    # and a show command into the macro or the certificate being typed.
+    ("iosxe", "Router(config)#", CONFIG_MODE_REFUSAL),
+    ("iosxe", "Router(config-line)#", CONFIG_MODE_REFUSAL),
+    ("iosxe", "Router(conf)#", CONFIG_MODE_REFUSAL),
+    ("iosxe", "Router(ca-trustpoint)#", CONFIG_MODE_REFUSAL),
+    ("iosxe", "Router(config-pki-hexmode)#", CONFIG_MODE_REFUSAL),
+    ("iosxe", "\x1b[6nRouter(config)#", CONFIG_MODE_REFUSAL),
+    # Unicon's IOS XE and IOS configuration patterns take a boot-mode configuration prompt
+    # too, and send `end`; only NX-OS has a boot-mode row of its own.
+    ("iosxe", "Switch(boot)(config)#", CONFIG_MODE_REFUSAL),
+    ("iosxe", "Router(maint-mode)#", MAINTENANCE_MODE_REFUSAL),
+    ("iosxe", "[Router_RP_0:/]$ ", SHELL_REFUSAL),
+    ("iosxe", "[guestshell@guestshell ~]$ ", SHELL_REFUSAL),
+    ("iosxe", "[root@guestshell ~]# ", SHELL_REFUSAL),
+    ("iosxe", "Router(tcl)#", TCL_SHELL_REFUSAL),
+    ("iosxe", "Router(acm)#", CONFIGLET_MODE_REFUSAL),
+    ("iosxe", "Router(syntax-if)#", CONFIGLET_MODE_REFUSAL),
+    ("iosxe", "Router(rules-match-action)#", CONFIGLET_MODE_REFUSAL),
+    ("iosxe", "{..} >", MACRO_REFUSAL),
+    ("iosxe", "then.else.fi>", MACRO_REFUSAL),
+    # IOS. Unicon alone sends `end`.
+    ("ios", "Router(config)#", CONFIG_MODE_REFUSAL),
+    ("ios", "Router(config-line)#", CONFIG_MODE_REFUSAL),
+    ("ios", "Router(ca-trustpoint)#", CONFIG_MODE_REFUSAL),
+    ("ios", "Router(boot)(config)#", CONFIG_MODE_REFUSAL),
+]
+
+
+@pytest.mark.parametrize("os_name, prompt, refusal", MODE_PROMPT_EXAMPLES)
 def test_the_guard_stops_at_each_mode_with_that_modes_refusal(fake_unicon, os_name, prompt, refusal):
     assert _refusals_at(prompt, os_name) == [(refusal, False)]
 
 
-@pytest.mark.parametrize(
-    "os_name, prompt",
-    [
-        # An NX-OS switch in maintenance mode says so in its ordinary enable prompt, and a
-        # capture must still read it.
-        ("nxos", "switch(maint-mode)# "),
-        ("nxos", "switch# "),
-        ("nxos", "switch(standby)# "),
-        ("nxos", "R3 login: "),
-        ("nxos", "Password: "),
-        # A configuration keyword in the hostname alone, also below a line that holds a bracket.
-        ("nxos", "con-sw1(maint-mode)# "),
-        ("nxos", "Nexus (tm) software\r\ncon-sw1(maint-mode)# "),
-        ("iosxe", "Router#"),
-        ("iosxe", "Router>"),
-        ("iosxe", "Router(standby)#"),
-        ("iosxe", "Router(recovery-mode)#"),
-        ("iosxe", "Router(rp-rec-mode)#"),
-        ("iosxe", "(unlicensed)Router#"),
-        ("iosxe", "Router-stby#"),
-        ("iosxe", "con-rtr(standby)#"),
-        ("iosxe", "Destination filename [startup-config]? "),
-        ("ios", "Router#"),
-        ("ios", "Router>"),
-        ("ios", "Router(standby)#"),
-        # On IOS XE and IOS, and on any other platform, Unicon takes a boot-mode prompt for an
-        # ordinary enable prompt.
-        ("iosxe", "R1(boot)#"),
-        ("iosxe", "loader>"),
-        ("iosxe", "core-uploader>"),
-        ("ios", "Loader >"),
-        ("ios", "Switch(boot)#"),
-        (None, "switch(boot)#"),
-        # A mode prompt left behind by an earlier command, with the ordinary prompt after it:
-        # one for each mode row, so that each row's end anchor is pinned.
-        ("nxos", "switch(boot)# load-nxos\r\nswitch# "),
-        ("nxos", "switch(config)# end\r\nswitch# "),
-        ("nxos", "bash-4.2$ exit\r\nswitch# "),
-        ("nxos", "[admin@guestshell ~]$ exit\r\nswitch# "),
-        ("nxos", "module-1# exit\r\nswitch# "),
-        ("nxos", "Linux(debug)# exit\r\nswitch# "),
-        ("iosxe", "R1(config)#end\r\nR1#"),
-        ("iosxe", "Router(maint-mode)#stop maintenance\r\nRouter#"),
-        ("iosxe", "[Router_RP_0:/]$ exit\r\nRouter#"),
-        ("iosxe", "[root@guestshell ~]# exit\r\nRouter#"),
-        ("iosxe", "Router(tcl)#exit\r\nRouter#"),
-        ("iosxe", "Router(acm)#end\r\nRouter#"),
-        ("iosxe", "{..} >\r\nRouter#"),
-        ("ios", "R1(config)#end\r\nR1>"),
-        # A mode row belongs to its platform alone.
-        ("ios", "Router(maint-mode)#"),
-        ("nxos", "Router(tcl)#"),
-        # A device of any other `os`, or of none, gets the prompts' rows only.
-        ("iosxr", "RP/0/RP0/CPU0:R1(config)#"),
-        (None, "R1(config)#"),
-    ],
-)
+# Prompts that a platform's rows leave to Unicon.
+PLATFORM_PROMPTS_LEFT_ALONE = [
+    # An NX-OS switch in maintenance mode says so in its ordinary enable prompt, and a
+    # capture must still read it.
+    ("nxos", "switch(maint-mode)# "),
+    ("nxos", "switch# "),
+    ("nxos", "switch(standby)# "),
+    ("nxos", "R3 login: "),
+    ("nxos", "Password: "),
+    # A configuration keyword in the hostname alone, also below a line that holds a bracket.
+    ("nxos", "con-sw1(maint-mode)# "),
+    ("nxos", "Nexus (tm) software\r\ncon-sw1(maint-mode)# "),
+    ("iosxe", "Router#"),
+    ("iosxe", "Router>"),
+    ("iosxe", "Router(standby)#"),
+    ("iosxe", "Router(recovery-mode)#"),
+    ("iosxe", "Router(rp-rec-mode)#"),
+    ("iosxe", "(unlicensed)Router#"),
+    ("iosxe", "Router-stby#"),
+    ("iosxe", "con-rtr(standby)#"),
+    ("iosxe", "Destination filename [startup-config]? "),
+    ("ios", "Router#"),
+    ("ios", "Router>"),
+    ("ios", "Router(standby)#"),
+    # On IOS XE and IOS, and on any other platform, Unicon takes a boot-mode prompt for an
+    # ordinary enable prompt.
+    ("iosxe", "R1(boot)#"),
+    ("iosxe", "loader>"),
+    ("iosxe", "core-uploader>"),
+    ("ios", "Loader >"),
+    ("ios", "Switch(boot)#"),
+    (None, "switch(boot)#"),
+    # A mode prompt left behind by an earlier command, with the ordinary prompt after it:
+    # one for each mode row, so that each row's end anchor is pinned.
+    ("nxos", "switch(boot)# load-nxos\r\nswitch# "),
+    ("nxos", "switch(config)# end\r\nswitch# "),
+    ("nxos", "bash-4.2$ exit\r\nswitch# "),
+    ("nxos", "[admin@guestshell ~]$ exit\r\nswitch# "),
+    ("nxos", "module-1# exit\r\nswitch# "),
+    ("nxos", "Linux(debug)# exit\r\nswitch# "),
+    ("iosxe", "R1(config)#end\r\nR1#"),
+    ("iosxe", "Router(maint-mode)#stop maintenance\r\nRouter#"),
+    ("iosxe", "[Router_RP_0:/]$ exit\r\nRouter#"),
+    ("iosxe", "[root@guestshell ~]# exit\r\nRouter#"),
+    ("iosxe", "Router(tcl)#exit\r\nRouter#"),
+    ("iosxe", "Router(acm)#end\r\nRouter#"),
+    ("iosxe", "{..} >\r\nRouter#"),
+    ("ios", "R1(config)#end\r\nR1>"),
+    # A mode row belongs to its platform alone.
+    ("ios", "Router(maint-mode)#"),
+    ("nxos", "Router(tcl)#"),
+    # A device of any other `os`, or of none, gets the prompts' rows only.
+    ("iosxr", "RP/0/RP0/CPU0:R1(config)#"),
+    (None, "R1(config)#"),
+]
+
+
+@pytest.mark.parametrize("os_name, prompt", PLATFORM_PROMPTS_LEFT_ALONE)
 def test_the_guard_leaves_each_platforms_ordinary_prompts_to_unicon(fake_unicon, os_name, prompt):
     assert _refusals_at(prompt, os_name) == []
 
@@ -695,34 +817,52 @@ def test_every_guard_action_takes_spawn_the_way_unicon_requires(fake_unicon, os_
         assert spawn.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [
-        "R3 login:",
-        "Password:",
-        "R1#",
-        "R1>",
-        "Escape character is '^]'.",
-        "switch# ",
-        "R1(config)#",
-        "R1(config-if)#",
-        "Router(maint-mode)#",
-        "bash-4.3# ",
-        # Hostnames that end like a loader prompt, at an ordinary user prompt: only NX-OS has a
-        # loader state.
-        "core-uploader>",
-        "bootloader> ",
-        "loader>",
-        # A login prompt that ends like a Catalyst boot loader's `switch:`.
-        "Password for switch:",
-        # The words of a guarded prompt inside ordinary output, which is not a prompt.
-        "This switch: property of the lab\r\nR1>",
-        # A ROMMON or Tcl continuation prompt left behind, with the ordinary prompt after it.
-        "rommon 1 > boot\r\nRouter>",
-        "switch: boot\r\nRouter>",
-        "+>}\r\nR1#",
-    ],
-)
+# Prompts that the prompt rows leave to Unicon (a device with no `os`).
+PROMPTS_LEFT_ALONE = [
+    "R3 login:",
+    "Password:",
+    "R1#",
+    "R1>",
+    "Escape character is '^]'.",
+    "switch# ",
+    "R1(config)#",
+    "R1(config-if)#",
+    "Router(maint-mode)#",
+    "bash-4.3# ",
+    # Hostnames that end like a loader prompt, at an ordinary user prompt: only NX-OS has a
+    # loader state.
+    "core-uploader>",
+    "bootloader> ",
+    "loader>",
+    # Login and password prompts that end in a ROMMON-like ending or follow one on their line.
+    # Unicon's login and password statements answer them with the login before its ROMMON
+    # state looks.
+    "Password for switch:",
+    "Password for switch: ",
+    "password for switch:",
+    "Password for lab-switch:",
+    "User Access Verification\r\n\r\nPassword for switch: ",
+    "switch:\x1b[0mUsername:",
+    "switch:\x1b[0musername:",
+    "grub>\x1b[Hlogin:",
+    "grub>\x1b[HLogin:",
+    "switch:\x1b[0mPassword:",
+    # Unicon's ROMMON pattern takes a lowercase `switch:` only.
+    "Switch:",
+    # A ROMMON prompt with a blank line after it, which Unicon's ROMMON state does not take
+    # either: its pattern ends in `(\x1b\S+)?$`, not `\s*$`, so it sees only the blank line.
+    "switch:\r\n\r\n",
+    "booting...\r\nswitch: \r\n\r\n",
+    # The words of a guarded prompt inside ordinary output, which is not a prompt.
+    "This switch: property of the lab\r\nR1>",
+    # A ROMMON or Tcl continuation prompt left behind, with the ordinary prompt after it.
+    "rommon 1 > boot\r\nRouter>",
+    "switch: boot\r\nRouter>",
+    "+>}\r\nR1#",
+]
+
+
+@pytest.mark.parametrize("prompt", PROMPTS_LEFT_ALONE)
 def test_the_guard_leaves_an_ordinary_prompt_to_unicon(fake_unicon, prompt):
     assert _refusals_at(prompt) == []
 

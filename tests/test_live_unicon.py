@@ -22,6 +22,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+from test_live import (
+    GUARDED_PROMPT_EXAMPLES,
+    MODE_PROMPT_EXAMPLES,
+    PLATFORM_PROMPTS_LEFT_ALONE,
+    PROMPTS_LEFT_ALONE,
+    UNICON_MATCHING_EXAMPLES,
+    unicon_finds,
+)
 
 from ncv import live
 from ncv.snapshot import load_snapshot
@@ -81,6 +89,9 @@ hostname_like_rommon:
 hostname_like_a_loader:
   prompt: "core-uploader>"
   commands: {"boot": {new_state: enable}}
+switch_after_escape:
+  prompt: "\\x1b7switch: "
+  commands: {"boot": {new_state: enable}}
 maintenance_enable:
   prompt: "switch(maint-mode)# "
 named_maintenance_enable:
@@ -111,6 +122,13 @@ admin_vdc:
 snmp_port:
   prompt: "Enable the SNMP port? (yes/no) [y]:"
   commands: {"": {new_state: enable}}
+snmp_then_syslog:
+  prompt: "Enable the SNMP port? (yes/no) [y]:\\r\\n%ETHPORT-5-IF_UP: Interface mgmt0 is up\\r\\n"
+  commands: {"": {new_state: enable}}
+setup_then_syslog:
+  prompt: "Would you like to enter the initial configuration dialog? [yes/no]: \\r\\n\\
+    %LINK-3-UPDOWN: Interface GigabitEthernet0/0, changed state to up\\r\\n"
+  commands: {"": {new_state: enable}, "no": {new_state: enable}}
 default_vdc:
   prompt: "Boot up system with default vdc (yes/no) [y]:"
   commands: {"yes": {new_state: enable}}
@@ -191,7 +209,9 @@ def _typed_lines(sent: Path) -> list[str]:
         ("iosxe", None, "general_rommon", False, ROMMON),  # rommon1>: dir bootflash:, then boot
         ("iosxe", "cat8k", "c8kv_rommon", False, ROMMON),  # grub>: the same
         ("iosxe", "cat3k", "cat3k_rommon", False, ROMMON),  # switch: the same, from flash:
-        # A healthy router or switch whose prompt Unicon takes for ROMMON or the loader.
+        ("iosxe", None, "switch_after_escape", True, ROMMON),  # dir bootflash:, then boot
+        # A healthy router whose user prompt Unicon takes for ROMMON, and text that ends like the
+        # NX-OS loader prompt (a real NX-OS exec prompt ends in `#`).
         ("iosxe", None, "hostname_like_rommon", True, ROMMON),  # dir bootflash:, then boot
         ("ios", None, "hostname_like_rommon", True, ROMMON),  # boot
         ("nxos", "n9k", "hostname_like_a_loader", True, LOADER),  # boot
@@ -210,12 +230,17 @@ def _typed_lines(sent: Path) -> list[str]:
         ("iosxe", None, "confirm_enable_secret", False, FIRST_BOOT),  # an enable secret
         ("iosxe", None, "management_setup_confirm_selection", False, FIRST_BOOT),  # 2, which saves
         ("iosxe", None, "encryption_selection", True, FIRST_BOOT),  # 2
-        # The rows are wider than Unicon's own statements and apply to every platform. Without
-        # that, Unicon's prompt recovery answered these: a return, Ctrl-U, Ctrl-Z and Ctrl-^ at a
-        # question its own pattern misses, and a return, Ctrl-^ and Ctrl-C at an NX-OS question
-        # on a device whose testbed says iosxe. A return takes the question's default.
+        # The question rows are wider than Unicon's own statements, find their words anywhere and
+        # apply to every platform. Without that, Unicon answered these: its prompt recovery typed
+        # a return, Ctrl-U, Ctrl-Z, a return and Ctrl-^ at a question its own pattern misses, and
+        # a return, Ctrl-^ and Ctrl-C at an NX-OS question on a device whose testbed says iosxe;
+        # with the row anchored at the end, it pressed return twice below the SNMP question when
+        # a syslog line followed, and its setup statement typed `no` below the setup dialog's. A
+        # return, as the question reads, takes its default.
         ("ios", None, "dialog_variant", True, FIRST_BOOT),
         ("iosxe", None, "admin_vdc", True, ADMIN_VDC),
+        ("nxos", "n9k", "snmp_then_syslog", True, SNMP_PORT),
+        ("ios", None, "setup_then_syslog", True, FIRST_BOOT),
     ],
 )
 def test_the_capture_refuses_a_guarded_prompt_and_sends_nothing(
@@ -242,7 +267,8 @@ def _capture_is_refused_with_nothing_typed(tmp_path, os_name, platform, state, c
     [
         # Unicon leaves each of these modes, when nothing stops it, by typing the text in the
         # comment. Where the mock device does not know that text, Unicon goes on to its prompt
-        # recovery: a return, Ctrl-U, Ctrl-Z and Ctrl-^.
+        # recovery, whose keys differ by plugin: on NX-OS and IOS returns, Ctrl-U, Ctrl-Z and
+        # Ctrl-^, on IOS XE a return, Ctrl-^ and Ctrl-C.
         ("nxos", "n9k", "config", False, CONFIG_MODE),  # end
         ("nxos", "n9k", "config_line", False, CONFIG_MODE),  # end
         ("nxos", "n9k", "config_dual", False, CONFIG_MODE),  # end
@@ -335,6 +361,37 @@ def test_an_ios_connect_at_a_user_prompt_reaches_enable_with_only_enable(tmp_pat
         typed = _typed_lines(sent)
         assert "enable" in typed
         assert [line for line in typed if line not in ("", "enable")] == []
+    finally:
+        device.disconnect()
+
+
+@pytest.mark.parametrize("os_name", ["iosxe", "ios"])
+@pytest.mark.parametrize("above", ["", "User Access Verification\\r\\n\\r\\n"])
+def test_a_password_prompt_that_ends_in_switch_gets_the_login_password(tmp_path, os_name, above):
+    """`Password for switch:` ends like a Catalyst boot loader's `switch:`, which Unicon's ROMMON
+    state also takes. Unicon's password statement answers it first, and the guard must leave that
+    to Unicon: bare returns aside, only the password is typed, and on IOS XE then the plugin's own
+    `enable`, twice, and `show install summary`, as at any IOS XE enable prompt. The testbed names
+    the device, for the reason given under the maintenance-mode capture."""
+    password = secrets.token_hex(8)
+    mock_data = MOCK_PROMPTS + (
+        f'password_for_switch:\n  prompt: "{above}Password for switch: "\n'
+        f'  commands: {{"{password}": {{new_state: ios_enable}}}}\n'
+    )
+
+    def name_the_device_and_set_its_password(testbed):
+        r3 = testbed["devices"]["R3"]
+        r3["connections"]["cli"]["arguments"]["learn_hostname"] = False
+        r3["credentials"]["default"]["password"] = password
+
+    testbed, sent = _mock_testbed(
+        tmp_path, os_name, "password_for_switch", None, mock_data, name_the_device_and_set_its_password
+    )
+    device = _connected(testbed)
+    try:
+        assert device.state_machine.current_state == "enable"
+        after_login = ["enable", "enable", "show install summary"] if os_name == "iosxe" else []
+        assert [line for line in _typed_lines(sent) if line] == [password, *after_login]
     finally:
         device.disconnect()
 
@@ -454,6 +511,22 @@ def _mock_data_prompts(os_name: str) -> list[str]:
     return sorted(prompts)
 
 
+@pytest.fixture(scope="module")
+def unicon_matcher():
+    """Unicon's own matcher, the one its dialogs and state machine use, on a spawn of `cat` that
+    is never written to: a function that says whether Unicon finds a pattern in an output."""
+    from unicon.eal.expect import Spawn
+
+    spawn = Spawn("cat")
+
+    def finds(pattern: str, output: str) -> bool:
+        spawn.buffer = output
+        return spawn.match_buffer([pattern]) is not False
+
+    yield finds
+    spawn.close()
+
+
 def _unicon_connection(tmp_path, os_name, platform):
     """A Unicon connection for a plugin, built and never started: its state machine and its
     connect dialog can be read without a device."""
@@ -472,7 +545,7 @@ def _unicon_connection(tmp_path, os_name, platform):
 
 @pytest.mark.parametrize("os_name, platform", list(STATE_REFUSALS))
 def test_every_state_unicon_would_leave_has_a_refusal_at_each_of_its_mock_prompts(
-    tmp_path, os_name, platform
+    tmp_path, unicon_matcher, os_name, platform
 ):
     """Unicon's own state machine, read from the plugin a capture would use, and every prompt in
     the mock data Unicon ships for that plugin. A state is left to Unicon only if it is enable,
@@ -495,20 +568,25 @@ def test_every_state_unicon_would_leave_has_a_refusal_at_each_of_its_mock_prompt
     guard = live.guarded_prompts(os_name)
     refused_states = set()
     for prompt in _mock_data_prompts(os_name):
-        taken_by = {state.name for state in machine.states if re.search(state.pattern, prompt)}
+        taken_by = {state.name for state in machine.states if unicon_matcher(state.pattern, prompt)}
         wanted = {refusals[name] for name in taken_by} - {None}
         if wanted:
-            first = next((refusal for pattern, refusal in guard if re.search(pattern, prompt)), None)
+            first = next((refusal for pattern, refusal in guard if unicon_matcher(pattern, prompt)), None)
             assert first in wanted, (prompt, sorted(taken_by))
             refused_states |= {name for name in taken_by if refusals[name] == first}
         elif taken_by:
-            assert not any(re.search(pattern, prompt) for pattern, _ in guard), (prompt, sorted(taken_by))
+            assert not any(unicon_matcher(pattern, prompt) for pattern, _ in guard), (
+                prompt,
+                sorted(taken_by),
+            )
     # There was a prompt for every refused state, so none of them was passed over above.
     assert refused_states == {name for name, refusal in refusals.items() if refusal is not None}
 
 
 @pytest.mark.parametrize("os_name, platform", list(STATE_REFUSALS))
-def test_every_keyword_of_unicons_configuration_pattern_is_refused(tmp_path, os_name, platform):
+def test_every_keyword_of_unicons_configuration_pattern_is_refused(
+    tmp_path, unicon_matcher, os_name, platform
+):
     """Unicon's configuration state takes a prompt whose last parentheses hold one of a list of
     keywords, and Unicon sends `end` there. Each keyword in the plugin's own pattern must get the
     configuration refusal, so a keyword a Unicon release adds fails here."""
@@ -519,8 +597,8 @@ def test_every_keyword_of_unicons_configuration_pattern_is_refused(tmp_path, os_
     guard = live.guarded_prompts(os_name)
     for keyword in keywords:
         prompt = f"R3({keyword})#"
-        assert re.search(config.pattern, prompt), prompt
-        first = next((refusal for pattern, refusal in guard if re.search(pattern, prompt)), None)
+        assert unicon_matcher(config.pattern, prompt), prompt
+        first = next((refusal for pattern, refusal in guard if unicon_matcher(pattern, prompt)), None)
         assert first == CONFIG_MODE, prompt
 
 
@@ -646,7 +724,9 @@ def _is_harmless(statement) -> bool:
 
 
 @pytest.mark.parametrize("os_name, platform", [("nxos", "n9k"), ("iosxe", None), ("ios", None)])
-def test_the_guard_refuses_every_prompt_unicons_connect_would_answer(tmp_path, os_name, platform):
+def test_the_guard_refuses_every_prompt_unicons_connect_would_answer(
+    tmp_path, unicon_matcher, os_name, platform
+):
     """Unicon's own connect dialog, read from the plugin a capture would use: each statement in
     it either does something harmless or answers prompts that the guard refuses first. A Unicon
     release that adds an answer fails here until the answer is classified."""
@@ -660,5 +740,103 @@ def test_the_guard_refuses_every_prompt_unicons_connect_would_answer(tmp_path, o
         pieces = [piece for piece in ANSWERED_PROMPTS if piece in statement.pattern]
         assert pieces, f"Unicon answers a prompt this test does not know: {statement.pattern!r}"
         for prompt in ANSWERED_PROMPTS[max(pieces, key=len)]:
-            assert re.search(statement.pattern, prompt), (statement.pattern, prompt)
-            assert any(re.search(pattern, prompt) for pattern in guard_patterns), prompt
+            assert unicon_matcher(statement.pattern, prompt), (statement.pattern, prompt)
+            assert any(unicon_matcher(pattern, prompt) for pattern in guard_patterns), prompt
+
+
+# Outputs made up from pieces, so that each ROMMON-like ending meets each start and each tail:
+# after a login or password prompt, before one, and after lines Unicon's connect passes over.
+_STARTS = [
+    "",
+    "booting...\r\n",
+    "\x1b7",
+    "\x1b[6n",
+    "\x00",
+    "lab-",
+    "User Access Verification\r\n\r\n",
+    "Password for ",
+    "Username for ",
+    "Last login: ",
+    "%LINK-3-UPDOWN: x\r\n",
+    "Password: ",
+    "Escape character is '^]'.\r\n",
+    "Connected.\r\n",
+    "R1>",
+]
+_ENDINGS = [
+    "switch:",
+    "switch: ",
+    "rommon 1 > ",
+    "grub>",
+    "lab-rommon>",
+    "Password:",
+    "Password for switch:",
+    "Username:",
+    "login: ",
+    "R1#",
+    "switch:\x1b[0mUsername:",
+    "switch:\x1b[0musername:",
+    "switch:\x1b[0mPassword:",
+]
+_TAILS = ["", " ", "\r\n", "\r\n\r\n", "\x1b[?25h", " \x1b7"]
+MADE_UP_OUTPUTS = [start + ending + tail for start in _STARTS for ending in _ENDINGS for tail in _TAILS]
+
+
+# Every output tests/test_live.py reads the guard at, and the outputs made up above.
+EVERY_EXAMPLE_OUTPUT = [
+    *(prompt for prompt, _ in GUARDED_PROMPT_EXAMPLES),
+    *(prompt for _, prompt, _ in MODE_PROMPT_EXAMPLES),
+    *(prompt for _, prompt in PLATFORM_PROMPTS_LEFT_ALONE),
+    *PROMPTS_LEFT_ALONE,
+    *MADE_UP_OUTPUTS,
+]
+
+
+def test_the_matching_rules_test_live_reads_the_guard_by_are_unicons(unicon_matcher):
+    """tests/test_live.py reads the guard with `unicon_finds`, a copy of how Unicon's matcher
+    works, from its docstring and from probes of it. The copy and Unicon's own matcher must agree
+    on each example of those rules, and on every guard row of every platform at every output
+    there and every output made up above."""
+    assert [(p, o, unicon_matcher(p, o)) for p, o, _ in UNICON_MATCHING_EXAMPLES] == UNICON_MATCHING_EXAMPLES
+    patterns = sorted(
+        {pattern for os_name in (None, *live.GUARDED_MODES) for pattern, _ in live.guarded_prompts(os_name)}
+    )
+    outputs = EVERY_EXAMPLE_OUTPUT
+    assert len(patterns) >= 15 and len(outputs) >= 1000
+    disagreements = [
+        (pattern, output)
+        for pattern in patterns
+        for output in outputs
+        if unicon_finds(pattern, output) != unicon_matcher(pattern, output)
+    ]
+    assert disagreements == []
+
+
+@pytest.mark.parametrize("os_name", ["iosxe", "ios", "generic"])
+def test_the_rommon_row_follows_unicons_own_precedence(tmp_path, unicon_matcher, os_name):
+    """The ROMMON row is Unicon's ROMMON state pattern less what its login and password statements
+    take first. Over every example output and made-up output, read with Unicon's matcher in the
+    order its connect dialog lists its statements and then its states, the row refuses every output
+    whose first match is the ROMMON state, where Unicon would send `boot`, and none whose first
+    match is the login or password statement, where Unicon logs in."""
+    connection = _unicon_connection(tmp_path, os_name, None)
+    statements = connection.connection_provider_class(connection).get_connection_dialog().statements
+    states = connection.state_machine.states
+    row = next(pattern for pattern, refusal in live.GUARDED_PROMPTS if refusal == ROMMON)
+    first_matches = set()
+    for output in EVERY_EXAMPLE_OUTPUT:
+        first = next(
+            (
+                getattr(s.action, "__name__", str(s.action))
+                for s in statements
+                if unicon_matcher(s.pattern, output)
+            ),
+            None,
+        ) or next((f"state {s.name}" for s in states if unicon_matcher(s.pattern, output)), None)
+        if first == "state rommon":
+            assert unicon_matcher(row, output), output
+        elif first in ("login_handler", "password_handler"):
+            assert not unicon_matcher(row, output), output
+        first_matches.add(first)
+    # The outputs reach all three, so neither check above passed for want of a case.
+    assert {"state rommon", "login_handler", "password_handler"} <= first_matches

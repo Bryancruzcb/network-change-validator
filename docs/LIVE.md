@@ -310,14 +310,17 @@ Unicon's initialization command lists are set to empty, including overrides in
 connection arguments, to avoid default configuration initialization.
 
 Unicon's connect also acts on some prompts by itself. `ncv` passes it a guard, a dialog
-Unicon consults before its own answers and before its state machine acts on a prompt. When
-the device shows one of the prompts below, the capture fails at connect with the message
-in the last column, and nothing is sent to the device:
+Unicon consults before its own answers and before its state machine acts on a prompt. Unicon
+matches the guard's patterns as it matches its own, over the last 8192 characters of output: a
+pattern that ends in `$` and holds no `\r` or `\n` against the last line of those only, and any
+other pattern, the Tcl and IOS XE shell rows included, anywhere in them. When the device shows
+one of the prompts below, the capture fails at connect with the message in the last column, and
+nothing is sent to the device:
 
 | The device is at | Unicon alone would | `ncv` fails with `lab capture failed for <device> during connect:` |
 |---|---|---|
 | a first-boot setup dialog: NX-OS POAP, its secure-password question or admin-password prompt, the IOS setup dialog, its management-setup question, `Enter enable secret`, or the closing `Enter your selection` | answer it: abort POAP, type a password or an enable secret, or save the dialog's configuration with `2` | `device is at a first-boot setup dialog; ncv will not answer it` |
-| an IOS or IOS XE ROMMON prompt: `rommon >`, `grub>`, or `switch:`, or a healthy router whose user prompt ends like `rommon>` or `grub>`, such as `lab-rommon>` | list the flash and send `boot` | `device is at a ROMMON prompt (rommon >, grub> or switch:); ncv will not boot it` |
+| a ROMMON prompt at the end of the output: `rommon >`, `grub>`, or `switch:`, whatever comes before it on its line, so also a healthy router whose user prompt ends like `rommon>` or `grub>`, such as `lab-rommon>`; but not a login or password prompt such as `Password for switch:` | on IOS XE list the flash and send `boot`; on IOS send `boot` | `device is at a ROMMON prompt (rommon >, grub> or switch:); ncv will not boot it` |
 | `Do you want to enable admin vdc` | answer `no` | `device is at the question "Do you want to enable admin vdc"; ncv will not answer it` |
 | `Enable the SNMP port?` | press return | `device is at the question "Enable the SNMP port?"; ncv will not answer it` |
 | `Boot up system with default vdc` | answer `yes` | `device is at the question "Boot up system with default vdc"; ncv will not answer it` |
@@ -330,23 +333,46 @@ device for the Tcl prompt). With the guard, `tests/test_live_unicon.py` connects
 mock devices and checks that the capture fails with the message above and that not one byte
 was typed at the device. That module also reads Unicon's connect dialog for the `nxos`,
 `iosxe`, and `ios` plugins and fails if a statement in it answers a prompt the guard does not
-refuse. It runs where the `lab` extra is installed and is skipped in CI. All of this is
+refuse. With Unicon's own matcher, it checks over example and made-up outputs that the ROMMON
+row refuses wherever Unicon's ROMMON state would act first and nowhere its login or password
+statement would, and that the matching rules `tests/test_live.py` reads the guard by are
+Unicon's. It runs where the `lab` extra is installed and is skipped in CI. All of this is
 offline: no real device has been at any of these prompts with `ncv` connected. On 2026-11-21
 `ncv` connected to an IOSv console with the CML login alone and captured it three times with
 no connect error. `ncv` has not reached an NX-OS console; one ad-hoc read-only connection to
 the NX-OS R3's console got an empty buffer.
 
-These rows are wider than the statements Unicon's own connect dialog uses for the same prompts,
-and the question rows apply to every platform, on purpose. At a prompt nothing answers, Unicon's
-prompt recovery presses return, Ctrl-U, Ctrl-Z, and Ctrl-^, and a return takes a question's
-default. On the mock devices it did that at a setup-dialog question in a form Unicon's own
-pattern misses, `(yes/no) [no]:`, and at an NX-OS question on a device whose testbed says
-`iosxe`, each time with the guard's row narrowed or left out for the measurement. Unicon's
-password handler also takes `Confirm password:` and forms such as `Confirm password for admin:`,
-and would type the login password there. The cost is that those words anywhere in a healthy
-device's connect output fail the capture, with nothing sent. The ROMMON row is Unicon's own
-ROMMON pattern, except that a bare `switch:` must start a line, so that a login prompt such as
-`Password for switch:` is not refused.
+The question rows (first boot, new password, and the three NX-OS questions) are wider than the
+statements Unicon's own connect dialog uses for the same prompts, find their words anywhere in
+the output, and apply to every platform, on purpose. Unicon presses return at a question nothing
+answers, and a return takes the default the question shows (that is how the question reads, not
+something measured on a real device). Each case below was measured on the mock devices with the
+guard's row narrowed or left out. Unicon's prompt recovery, whose keys differ by plugin, typed a
+return, Ctrl-U, Ctrl-Z, a second return, and Ctrl-^ at a setup-dialog question in a form Unicon's
+own pattern misses, `(yes/no) [no]:`, and the IOS XE plugin's return, Ctrl-^, and Ctrl-C at an
+NX-OS question on a device whose testbed says `iosxe`. With a row anchored at the end of the
+output, a syslog line after the question let keys through: Unicon pressed return twice below
+`Enable the SNMP port?` (its syslog statement, which comes before its own SNMP statement, presses
+return at a syslog line), and its own setup statement, which has no end anchor, typed `no` below
+the setup dialog's question. Read from Unicon's code, not measured: its password handler also
+takes forms its new-password statement misses, such as `Confirm password for admin:`, and types
+the login password there. The cost is that those words anywhere in a healthy device's connect
+output fail the capture, with nothing sent.
+
+The ROMMON row is the pattern of the ROMMON state in Unicon's base `generic`, `ios`, and `iosxe`
+plugins, less the output Unicon's login and password statements take first. Unicon answers those
+statements before its state machine looks, and the row, the statements, and the state all end in
+`$` and hold no `\r` or `\n`, so all three see the same last line. At `Password for switch:`
+Unicon types the login password, and the guard leaves that alone: on the mock devices only the
+password (and on IOS XE then the plugin's `enable`, twice, and `show install summary`) was typed
+there, also below `User Access Verification`. Anywhere else a `switch:` at the end of the output
+is refused, whatever comes before it on its line: on the mock devices Unicon typed `dir
+bootflash:` and `boot` at an IOS XE `switch:` that followed an escape sequence, at `Username for
+switch:`, and at `Password for switch:` followed by a line break. The row applies to every
+platform. On NX-OS, whose plugin has no `rommon>`, `grub>`, or `switch:` state, such a prompt is
+refused too; so is `lab-rommon>` on the `iosv` platform, which has no ROMMON state, and on IOS
+XE's `stack` chassis type, whose ROMMON pattern takes only `switch:`, though Unicon would not
+boot it there.
 
 A device can also be left in a mode, and Unicon's connect leaves a mode by itself to reach
 enable. The guard has rows for those modes too. Which rows a capture uses depends on the
@@ -359,7 +385,7 @@ sent to the device:
 
 | `os` | The device is in | Unicon alone would send | `ncv` fails with `lab capture failed for <device> during connect:` |
 |---|---|---|---|
-| `nxos` | the loader, `loader >`, or a healthy switch whose prompt ends like it, such as `core-uploader>` | `boot` | `device is at a loader prompt (loader >); ncv will not boot it` |
+| `nxos` | the loader, `loader >`, or the text `loader>` anywhere in the connect output, such as `core-uploader>` or a boot log above a healthy prompt | `boot` | `device is at a loader prompt (loader >); ncv will not boot it` |
 | `nxos` | boot mode: `switch(boot)#`, or its configuration mode, `switch(boot)(config)#` | `load-nxos` (from the configuration mode, `end` first) | `device is at a boot-mode prompt (switch(boot)#); ncv will not load NX-OS from it` |
 | `nxos`, `iosxe`, `ios` | configuration mode: a prompt like `(config)#` or `(config-if)#`, NX-OS's `(config-dual-stage)#`, IOS XE's `(config-pki-hexmode)#`, or on IOS XE and IOS `R1(boot)(config)#` | `end`, and then `no` if the device asks whether to commit uncommitted changes; into the certificate prompt, a return and a show command | `device is in configuration mode (a prompt like (config)#); ncv will not leave it` |
 | `iosxe` | maintenance mode, `Router(maint-mode)#` | a return, `stop maintenance`, then `yes` | `device is in maintenance mode ((maint-mode)#); ncv will not stop maintenance` |
@@ -373,17 +399,20 @@ sent to the device:
 The third column is what Unicon 26.8 typed at its own mock devices before these rows existed
 (at a stand-in device for the commit questions). Each row's pattern follows the one Unicon's
 state machine uses for that state, without its hostname part, and a row matches every prompt
-in Unicon's mock data that Unicon takes for that state. That `end` at `R1(boot)(config)#` on
-IOS XE and IOS is read from Unicon's patterns; no mock device shows that prompt. The rows have
-one cost. Unicon takes a healthy NX-OS switch whose hostname ends like `module-1` or `bash-1`
-for a line card or a shell and sends it `exit`, and one whose prompt ends like `loader>`, such
-as `core-uploader>`, for the loader and sends it `boot`, so `ncv` refuses that switch as well;
-it cannot be captured under that name. The same holds on IOS and IOS XE for a router whose
-user prompt ends like a ROMMON prompt, such as `lab-rommon>` or `lab-grub>`, which Unicon
-would send `boot` (the ROMMON row in the first table). User mode is not a row: Unicon types `enable`
+in Unicon's mock data that Unicon takes for that state. That `end` at `R1(boot)(config)#` on IOS
+XE and IOS is read from Unicon's patterns; no mock device shows that prompt.
+
+The rows have costs. Unicon takes a healthy NX-OS switch whose hostname ends like `module-1` or
+`bash-1` for a line card or a shell and sends it `exit`, so `ncv` refuses that switch as well; it
+cannot be captured under that name. The loader row has no end anchor, as Unicon's loader pattern
+has none, so the text `loader>` anywhere in an NX-OS connect output fails the capture: on a mock
+NX-OS device that printed a boot log with `loader>` in it above a healthy `R3#`, Unicon, with the
+row left out, sent `boot`. The ROMMON row in the first table refuses, on every platform, a router
+whose user prompt ends like a ROMMON prompt, such as `lab-rommon>` or `lab-grub>`; on the base
+IOS and IOS XE plugins Unicon would send it `boot`. User mode is not a row: Unicon types `enable`
 there, which a capture needs when a console was left at `Router>`. A device whose `os` is not
-one of the three gets no mode rows. To capture a device that was refused, leave the mode by
-hand on its console, then run the capture again.
+one of the three gets no mode rows. To capture a device that was refused, leave the mode by hand
+on its console, then run the capture again.
 
 `tests/test_live_unicon.py` connects to a mock device in each of those modes and checks the
 message and that not one byte was typed. It captures a mock NX-OS switch at `R3(maint-mode)#`
@@ -419,6 +448,10 @@ What the guard does not stop:
   sent. No example testbed sets Unicon's `SENDLINE_AFTER_CRED`, which presses return right
   after a password, before Unicon has read what the device shows: on the mock devices that
   return reached a first-boot question the guard would otherwise have refused untouched.
+- **A testbed that names the wrong `os`.** The mode rows follow the testbed's `os`. An NX-OS
+  switch at `loader >` whose testbed says `iosxe` is not refused: the IOS XE plugin has no
+  loader state, so nothing takes the prompt, and on a mock device its prompt recovery typed a
+  return, Ctrl-^, and Ctrl-C there, no `boot`, before the connect failed.
 - **Modes Unicon leaves on its way to enable.** The rows above refuse the modes of three
   plugins, read from Unicon 26.8: `nxos` (checked as platform `n9k`), `iosxe`, and `ios`. A
   platform plugin that adds states of its own, and any other `os`, is not covered. Unicon
