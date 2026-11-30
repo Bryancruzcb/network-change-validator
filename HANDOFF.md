@@ -12,7 +12,7 @@ machine never loaded NX-OS, and Catalyst 8000V has not been tried.
   through [#11](https://github.com/Bryancruzcb/network-change-validator/pull/11) went in as
   fast-forwards, so every hash quoted in these notes is the hash the commit carries on
   `main`. Six commits on 2026-09-18 went straight to `main` without a PR (see "Direct
-  commits"). No open PRs, no open issues, and every merged branch is deleted.
+  commits"). PR #19 is open; no open issues, and every merged branch is deleted.
 - PR #12 went in as a squash (`e539627`). PRs #13, #14, and #15 went in as fast-forwards, so
   `ee58e95`, `017541c`, and `914431e` are the hashes their commits carry on `main`.
 - PR [#16](https://github.com/Bryancruzcb/network-change-validator/pull/16) holds eight pieces
@@ -23,15 +23,18 @@ machine never loaded NX-OS, and Catalyst 8000V has not been tried.
 - PR #17 publishes those four runs: their sanitized captures in `fixtures/lab-2026-11-21`, three
   link captures, their reports in `docs/artifacts`, and each run's intent and expect file moved
   beside its evidence. See "PR #17, the 2026-11-21 evidence".
-- The connect-guard change makes a capture refuse a device at a loader, ROMMON, or boot-mode
-  prompt, and at every question Unicon's connect would answer, with nothing sent. It is checked
-  against Unicon's mock devices only. See "The connect guard at loader, boot-mode, and other
-  unanswered prompts".
-- The mode rows make a capture refuse a device left in a mode that Unicon's connect would
-  leave by itself: configuration mode, a shell, IOS XE maintenance mode, and the others in
+- PR #18 makes a capture refuse a device at a loader, ROMMON, or boot-mode prompt, and at every
+  question the connect dialogs of Unicon 26.8's `nxos`, `iosxe`, and `ios` plugins would
+  answer, with nothing sent (a console that prints nothing still gets one return). It is
+  checked against Unicon's mock devices only. See "PR #18, the connect guard at loader, boot-mode, and
+  other unanswered prompts".
+- PR #20 makes a capture refuse a device left in a mode that Unicon's connect would leave by
+  itself: configuration mode, a shell, IOS XE maintenance mode, and the others in
   `GUARDED_MODES`, chosen by the device's `os`, with nothing sent. An IOS XE connect also no
   longer runs the plugin's controller-mode step. Checked against Unicon's mock devices only.
-  See "Modes refused at connect".
+  See "PR #20, modes refused at connect".
+- PRs #18 and #20 went in as fast-forwards: `68f85d8` is PR #18's commit on `main`, and PR
+  #20's two commits follow it.
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -586,7 +589,7 @@ from there. `run-second-platform.sh` picks the directory per platform with one `
 `fixtures/lab-2026-11-21`, `nxosv9000` and `cat8000v` from `scripts/lab`, which have no recorded
 run.
 
-### The connect guard at loader, boot-mode, and other unanswered prompts
+### PR #18, the connect guard at loader, boot-mode, and other unanswered prompts
 
 This closes the item the 2026-11-21 evening left open, offline only. Nothing here touched a lab.
 
@@ -611,9 +614,11 @@ and refusals, and `connect_guard()` (it was `first_boot_guard()`) builds one Uni
 per row. The first-boot pattern gained the five setup-dialog prompts above. Eight rows are new,
 each with its own refusal that names the prompt; the table in `docs/LIVE.md`, "Collection
 behavior", lists them. The loader, ROMMON, and boot-mode patterns are the ones Unicon's state
-machines use for those states, so the guard stops where Unicon would send `boot` or `load-nxos`.
-The loader, ROMMON, and Tcl patterns match only where a prompt starts, so a router named
-`core-uploader` is not refused at `core-uploader>`. `ConnectGuardError` (it was
+machines use for those states (PR #20 moved the boot-mode row into `GUARDED_MODES`, for NX-OS
+only), with one difference: they match only where a prompt starts, as the Tcl continuation
+pattern does, so a router named `core-uploader` is not refused at `core-uploader>`. The cost
+is a healthy router whose hostname ends like `rommon` or `grub`: the guard leaves it to
+Unicon, which on the mock devices sent it `boot` (see "Open"). `ConnectGuardError` (it was
 `FirstBootDialogError`) carries the refusal, `cause_of` (it was `caused_by`) finds it in
 Unicon's chain of causes, and `failure_detail` prints it: ncv's own sentence, never the device's
 output. `connect_for_capture(device)` is the connect step moved out of `snapshot_live`
@@ -646,7 +651,7 @@ the table cut back to the old pattern, 25 tests in `tests/test_live.py` fail.
 
 Not verified: anything on a real device. See "Open".
 
-### Modes refused at connect
+### PR #20, modes refused at connect
 
 This closes the item "Modes Unicon leaves at connect", offline only. Nothing here touched a lab.
 
@@ -673,16 +678,27 @@ user mode, behind `tests/console_tap.py`, with ncv's connect arguments. What eac
   `uname -a`.
 
 What changed in `src/ncv/live.py`. `GUARDED_MODES` holds, per `os`, the patterns and refusals
-of those modes: four rows for `nxos`, six for `iosxe`, one for `ios`, with eight refusals that
+of those modes: five rows for `nxos`, six for `iosxe`, one for `ios`, with nine refusals that
 each name the mode; the table in `docs/LIVE.md`, "Collection behavior", lists them.
 `guarded_prompts(os)` is `GUARDED_PROMPTS` followed by that platform's rows, `connect_guard(os)`
 builds its statements from it, and `connect_for_capture` asks for the guard of the device's
 `os`. Each pattern follows Unicon's own pattern for the state without its hostname part, and
-the configuration pattern keeps to the prompt's own line. A row therefore matches wherever Unicon
-would take a prompt for that state, the `leaf-module-1` switch included, which ncv now refuses
-where Unicon would log it out. `CONNECT_ARGUMENTS` adds `operating_mode=True` for `iosxe`, and
-`connect_arguments(os)` is what `connect_for_capture` passes, both in the testbed's arguments
-and as keyword arguments.
+the configuration pattern keeps to the prompt's own line. A row therefore matches every prompt
+in Unicon's mock data that Unicon takes for that state, and the `leaf-module-1` switch, which ncv
+now refuses where Unicon would log it out. `CONNECT_ARGUMENTS` adds `operating_mode=True` for
+`iosxe`, and `connect_arguments(os)` is what `connect_for_capture` passes, both in the testbed's
+arguments and as keyword arguments.
+
+The boot-mode row moved into `GUARDED_MODES["nxos"]` from `GUARDED_PROMPTS`, where PR #18 had
+put it for every platform, and it is anchored at the end of the output like the other mode
+rows. On IOS XE and IOS, Unicon's enable pattern takes `R1(boot)#` for an ordinary enable
+prompt, so on those platforms the row refused a healthy router with a message about NX-OS, and
+without an anchor it matched `(boot)#` anywhere in the connect's output. On IOS XE and IOS the
+configuration row now takes `R1(boot)(config)#` too, where Unicon's patterns say it would
+send `end` (read from the patterns: no mock device shows that prompt); on NX-OS that prompt
+stays with the boot-mode row. A device with no `os`, or another one, has no mode rows, so it
+no longer gets the boot-mode refusal either. `_PROMPT_START` also accepts a private-mode escape
+sequence, such as `ESC[?25h`, before a loader, ROMMON, or Tcl continuation prompt.
 
 Why rows by `os` and not a connect that makes no state change. Both were run against the mock
 devices. With `mit=True` Unicon still typed `end` at a configuration prompt on all three
@@ -709,7 +725,7 @@ keeps for itself, not a documented argument, so the mock test is what holds it.
 
 Tests. `tests/test_live.py` checks the two tables and the two calculations on a fake Unicon, and
 `tests/test_live_unicon.py` runs the capture against a mock device in each mode (see "Test
-count"). In the WSL virtualenv, which has Unicon 26.8, all 69 of that module pass. Against
+count"). In the WSL virtualenv, which has Unicon 26.8, all 73 of that module pass. Against
 `68f85d8`'s `src/`, a run of 65 of them had 35 failures: 31 modes, each with Unicon's keystrokes
 in the device's log, the controller-managed mock with the operating-mode command, `pnpa service
 discovery stop`, and three more commands in its log, and the three state-machine tests, which
@@ -717,8 +733,8 @@ use names this change adds. The other 30 passed, among them the two NX-OS mainte
 tests, which hold a path that already worked. Four modes were left out of that run
 (`config_session`, `bash_root`, `syntax_check`, `acm_rules`): the mock device does not act on
 what Unicon types there, and without the guard Unicon retries for minutes; the reproduction's
-log has `end` or `exit` typed at each. With `GUARDED_MODES` and `CONNECT_ARGUMENTS` emptied, 41
-tests in `tests/test_live.py` fail.
+log has `end` or `exit` typed at each. With `GUARDED_MODES` and `CONNECT_ARGUMENTS` emptied,
+73 of the 219 tests `tests/test_live.py` then collects fail.
 
 A whole capture on a mock device needs `learn_hostname: False` and a prompt that carries the
 testbed's device name. The mock devices print an escape sequence before each prompt, Unicon
@@ -735,7 +751,7 @@ Not verified: anything on a real device. See "Open".
 
 ## Test count
 
-**844 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**898 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -784,7 +800,7 @@ the reset, and the VLAN 100 NOTIFICATION and its retransmission). `tests/test_la
 and `tests/test_check_findings.py` read the moved intent and expect files from their new place,
 with the same number of tests as before. That made 609.
 
-The connect-guard change adds 88. 60 are in `tests/test_live.py` (41 before, 101 now), on a
+PR #18 adds 88. 60 are in `tests/test_live.py` (41 before, 101 now), on a
 fake Unicon: 30 prompts that each get exactly their own refusal (6 before), 15 ordinary prompts
 the guard leaves alone, among them hostnames that end like a loader prompt (5 before), each of
 the nine refusals reaching the capture's error through either link of Unicon's chain of causes
@@ -798,22 +814,29 @@ and Unicon's connect dialog for each of three plugins. Those 28 need Unicon and 
 skipped without them, so CI skips them and so does Windows, where the 80 in
 `tests/test_lab_lib.py` are skipped too. That made 697.
 
-The mode rows add 147. 106 are in `tests/test_live.py` (101 before, 207 now), on a fake Unicon:
-38 mode prompts that each get exactly their mode's refusal from their platform's rows; 23
-prompts a platform's rows leave alone, among them NX-OS's `switch(maint-mode)#`; the 30 guarded
-prompts keeping exactly one refusal under each platform's rows (3); the capture passing the
-guard and the connect arguments of the device's `os` (4) and of a device with no `os` (1);
-`operating_mode` for `iosxe` only, new command lists per connect, the guard as the prompts
-followed by a platform's modes, and the wording of the eight mode refusals (4); and the tests
-that ran once, once per refusal, or once per guard row, which now also run for each platform,
-for the eight mode refusals, and for the eleven mode rows (33 more). 41 are in `tests/test_live_unicon.py` (28 before, 69 now),
-on real Unicon and its mock devices: 35 modes where the capture fails with the mode's refusal
-and nothing was typed, two of them a healthy switch whose hostname Unicon takes for a mode;
-an NX-OS connect at `switch(maint-mode)#` that types nothing; a whole capture of a mock NX-OS
-switch at `R3(maint-mode)#`; a controller-managed IOS XE mock that is sent no `pnpa service
-discovery stop`; and, for each of three plugins, every state of Unicon's state machine
-classified and every prompt in Unicon's mock data checked against the guard. Those 69 are
-skipped without Unicon and Genie.
+PR #20 adds 201. 156 are in `tests/test_live.py` (101 before, 257 now), on a fake Unicon:
+44 mode prompts that each get exactly their mode's refusal from their platform's rows, among
+them NX-OS's boot-mode prompts and IOS XE's and IOS's `(boot)(config)#`; 40 prompts a
+platform's rows leave alone, among them NX-OS's `switch(maint-mode)#`, IOS XE's and IOS's
+`R1(boot)#`, and 14 buffers, one or two per mode row, with that mode's prompt left behind by an
+earlier command and an ordinary prompt after it, so that each row's end anchor is pinned; 3 more such
+buffers for the ROMMON and Tcl continuation rows; each of the 26 configuration keywords of the
+three platforms refused; the guarded prompts keeping exactly one refusal under each
+platform's rows (3); the capture passing the guard and the connect arguments of the device's
+`os` (4) and of a device with no `os` (1); `operating_mode` for `iosxe` only, new command lists
+per connect, the guard as the prompts followed by a platform's modes, and the wording of the
+mode refusals (4); the tests that ran once, once per refusal, or once per guard row, which now
+also run for each platform and for the mode rows (33 more); and, net, 2 fewer guarded-prompt
+examples: the three boot-mode ones became NX-OS mode examples, and a ROMMON prompt after a
+private-mode escape sequence was added. 45 are in `tests/test_live_unicon.py` (28 before, 73
+now), on real Unicon and its mock devices: 35 modes where the capture fails with the mode's
+refusal and nothing was typed, two of them a healthy switch whose hostname Unicon takes for a
+mode; an NX-OS connect at `switch(maint-mode)#` that types nothing; a whole capture of a mock
+NX-OS switch at `R3(maint-mode)#`; a controller-managed IOS XE mock that is sent no `pnpa
+service discovery stop`; an IOS connect at a user prompt that types only `enable` and bare
+returns; and, for each of three plugins, every state of Unicon's state machine classified with
+every prompt in Unicon's mock data checked against the guard (3), and every keyword of Unicon's
+configuration pattern refused (3). Those 73 are skipped without Unicon and Genie. That made 898.
 
 ## Verify
 
@@ -821,8 +844,8 @@ skipped without Unicon and Genie.
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 775 passed, 69 skipped (on Windows: 695 passed, 149 skipped;
-                                       # with the lab extra installed: 844 passed)
+python3 -m pytest                      # 825 passed, 73 skipped (on Windows: 745 passed, 153 skipped;
+                                       # with the lab extra installed: 898 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -854,17 +877,18 @@ python -m venv .venv
   asserts `device.configure` is never called. ncv does not let Unicon's connect change the
   device either: `connect_for_capture` empties Unicon's initialization commands and passes it a
   `connect_reply` guard that fails the connection, with nothing sent, at every prompt in
-  `GUARDED_PROMPTS`: a first-boot setup dialog, a loader, ROMMON, or boot-mode prompt, the
-  admin-VDC, SNMP-port, and default-VDC questions, a new-password prompt, and a Tcl continuation
-  prompt. The guard also fails the connection at every mode `GUARDED_MODES` lists for the
-  device's `os`: configuration mode, a shell, a line card or debug prompt, and on IOS XE
+  `GUARDED_PROMPTS`: a first-boot setup dialog, a loader or ROMMON prompt, the admin-VDC,
+  SNMP-port, and default-VDC questions, a new-password prompt, and a Tcl continuation prompt.
+  The guard also fails the connection at every mode `GUARDED_MODES` lists for the device's
+  `os`: configuration mode, a shell, a line card or debug prompt, NX-OS boot mode, and on IOS XE
   maintenance mode, the Tcl shell, the configlet modes, and a macro prompt. Unicon would
   otherwise boot the device, answer the prompt, or leave the mode during a capture. On IOS XE
   the connect also passes `operating_mode=True`, which keeps Unicon's plugin from sending `pnpa
   service discovery stop` to a device in controller mode. A new prompt goes into
   `GUARDED_PROMPTS` and a new mode into `GUARDED_MODES`, each with its own refusal. The mode
-  rows stay per `os`: on NX-OS `switch(maint-mode)#` is an enable prompt and must stay
-  capturable. `tests/test_live_unicon.py` must still pass where the `lab` extra is installed.
+  rows stay per `os`: NX-OS's `switch(maint-mode)#` and IOS XE's and IOS's `R1(boot)#` are
+  enable prompts and must stay capturable. `tests/test_live_unicon.py` must still pass where
+  the `lab` extra is installed.
   Keep `SENDLINE_AFTER_CRED` out of the example testbeds: it presses return before the guard
   has seen the prompt.
 - **A learn that returns nothing fails the capture.** Never turn a missing Genie `info`
@@ -908,15 +932,16 @@ What is open:
   console log or the packets it sends on its link. The disk counter alone would not do: the
   running IOL routers R1 and R2 showed 0 bytes read and written, while the stuck R3 showed 512
   bytes read and none written.
-- **The connect guard is checked offline only** (`src/ncv/live.py`): every refusal in "The
-  connect guard at loader, boot-mode, and other unanswered prompts" was seen against Unicon
-  26.8's mock devices. No real device has been at a loader, boot-mode, or first-boot prompt with
-  ncv connected. The NX-OS prompts need the lab the first item asks for.
+- **The connect guard is checked offline only** (`src/ncv/live.py`): every refusal in "PR #18,
+  the connect guard at loader, boot-mode, and other unanswered prompts" was seen against
+  Unicon 26.8's mock devices, the Tcl continuation prompt on a stand-in device. No real device
+  has been at a loader, boot-mode, or first-boot prompt with ncv connected. The NX-OS prompts
+  need the lab the first item asks for.
 - **The mode rows are checked offline only, for three plugins** (`src/ncv/live.py`):
   `GUARDED_MODES` covers the states of Unicon 26.8's `nxos` (read as platform `n9k`), `iosxe`,
-  and `ios` plugins, each seen on a mock device (see "Modes refused at connect"). Not verified:
-  any real device in any of those modes; a platform plugin with states of its own, such as ACI
-  or SD-WAN, or a dual-RP connection; and any other `os`, which gets no mode rows. A Unicon
+  and `ios` plugins, each seen on a mock device (see "PR #20, modes refused at connect"). Not
+  verified: any real device in any of those modes; a platform plugin with states of its own,
+  such as ACI or SD-WAN, or a dual-RP connection; and any other `os`, which gets no mode rows. A Unicon
   release that adds a state fails `tests/test_live_unicon.py` where the `lab` extra is
   installed, and nowhere else. An NX-OS switch whose hostname ends like `module-1` or `bash-1`
   cannot be captured: Unicon would log it out, so ncv refuses it. The guard also cannot stop the
@@ -928,6 +953,14 @@ What is open:
   healthy IOS XE router in user mode with such a name, and `boot` at an IOS one. Decide whether
   those rows should match where Unicon's patterns do, as the mode rows do; `tests/test_live.py`
   currently pins that those hostnames are not refused.
+- **Prompt rows wider than Unicon's** (`src/ncv/live.py`): the first-boot, new-password, and
+  NX-OS question rows have no end anchor, and they and the loader row apply to every `os`. So
+  the words `Enter new password` or `Do you want to enable admin vdc` anywhere in a healthy
+  device's connect output, or a router named exactly `loader`, would fail the capture, with
+  nothing sent. No recorded text matches any row. Narrowing them to Unicon's own, longer
+  patterns (the questions with their `(yes/no) [..]:` endings, and the new-password prompt
+  anchored as Unicon anchors it), and the NX-OS questions to `GUARDED_MODES["nxos"]`, has not
+  been done.
 - **No IOS XE capture has run with `operating_mode=True`** (`src/ncv/live.py`): the argument
   was seen to skip the IOS XE plugin's controller-mode step on Unicon's mock devices only. Every
   recorded IOS XE capture connected without it, and that connect sent a return and `show
@@ -1014,7 +1047,7 @@ or PR #17 settled:
   offline to clear a leftover `Password:` prompt, a possible second cause of the 2026-11-20
   `CredentialsExhaustedError` failures, and not adopted there, because the published path works
   without it. No example testbed sets it now: the NX-OS R3 entry in
-  `testbeds/cml-console-r3.yaml.example` dropped it with the connect-guard change, because it
+  `testbeds/cml-console-r3.yaml.example` dropped it in PR #18, because it
   presses return before the guard has seen the device's prompt.
 - `lab_finish` warns when a password value appears in a run log; a very short password can
   give a false warning. No 2026-11-21 log has the warning.

@@ -345,10 +345,8 @@ GUARDED_PROMPT_EXAMPLES = [
     ("grub>", ROMMON_REFUSAL),
     ("switch: ", ROMMON_REFUSAL),
     ("\x1b[H\x1b[Jgrub> ", ROMMON_REFUSAL),  # after the escape sequences of a GRUB screen
+    ("\x1b[?25hrommon 1 > ", ROMMON_REFUSAL),  # after a private-mode escape sequence
     ("\x1b[6n+>", TCL_CONTINUATION_REFUSAL),
-    ("switch(boot)# ", BOOT_MODE_REFUSAL),
-    ("R3(boot)#", BOOT_MODE_REFUSAL),
-    ("switch(boot)(config)# ", BOOT_MODE_REFUSAL),
     ("Do you want to enable admin vdc (yes/no) [n]:", ADMIN_VDC_REFUSAL),
     ("Enable the SNMP port? (yes/no) [y]:", SNMP_PORT_REFUSAL),
     ("Boot up system with default vdc (yes/no) [y]:", DEFAULT_VDC_REFUSAL),
@@ -366,7 +364,7 @@ def test_the_guard_stops_at_each_guarded_prompt_with_that_prompts_refusal(fake_u
 
 @pytest.mark.parametrize("os_name", sorted(GUARDED_MODES))
 def test_a_platforms_modes_add_no_second_refusal_at_a_guarded_prompt(fake_unicon, os_name):
-    """`switch(boot)(config)#` among them: it keeps the boot-mode refusal on every platform."""
+    """A platform's mode rows never add a second refusal where a prompt row already refuses."""
     for prompt, refusal in GUARDED_PROMPT_EXAMPLES:
         assert _refusals_at(prompt, os_name) == [(refusal, False)], prompt
 
@@ -374,8 +372,13 @@ def test_a_platforms_modes_add_no_second_refusal_at_a_guarded_prompt(fake_unicon
 @pytest.mark.parametrize(
     "os_name, prompt, refusal",
     [
-        # NX-OS. Unicon alone sends `end`, and `no` when the device then asks about uncommitted
-        # changes; from the others `exit`, twice or more from a nested one.
+        # NX-OS. Unicon alone sends `load-nxos` from boot mode, after `end` from its configuration
+        # mode; `end` from configuration mode, and `no` when the device then asks about
+        # uncommitted changes; from the others `exit`, twice or more from a nested one.
+        ("nxos", "switch(boot)# ", BOOT_MODE_REFUSAL),
+        ("nxos", "R3(boot)#", BOOT_MODE_REFUSAL),
+        ("nxos", "switch(boot)(config)# ", BOOT_MODE_REFUSAL),
+        ("nxos", "\x1b[6nswitch(boot)#", BOOT_MODE_REFUSAL),  # as Unicon's mock device prints it
         ("nxos", "switch(config)# ", CONFIG_MODE_REFUSAL),
         ("nxos", "switch(config-if)# ", CONFIG_MODE_REFUSAL),
         ("nxos", "switch(config-dual-stage)# ", CONFIG_MODE_REFUSAL),
@@ -405,6 +408,9 @@ def test_a_platforms_modes_add_no_second_refusal_at_a_guarded_prompt(fake_unicon
         ("iosxe", "Router(ca-trustpoint)#", CONFIG_MODE_REFUSAL),
         ("iosxe", "Router(config-pki-hexmode)#", CONFIG_MODE_REFUSAL),
         ("iosxe", "\x1b[6nRouter(config)#", CONFIG_MODE_REFUSAL),
+        # Unicon's IOS XE and IOS configuration patterns take a boot-mode configuration prompt
+        # too, and send `end`; only NX-OS has a boot-mode row of its own.
+        ("iosxe", "Switch(boot)(config)#", CONFIG_MODE_REFUSAL),
         ("iosxe", "Router(maint-mode)#", MAINTENANCE_MODE_REFUSAL),
         ("iosxe", "[Router_RP_0:/]$ ", SHELL_REFUSAL),
         ("iosxe", "[guestshell@guestshell ~]$ ", SHELL_REFUSAL),
@@ -419,6 +425,7 @@ def test_a_platforms_modes_add_no_second_refusal_at_a_guarded_prompt(fake_unicon
         ("ios", "Router(config)#", CONFIG_MODE_REFUSAL),
         ("ios", "Router(config-line)#", CONFIG_MODE_REFUSAL),
         ("ios", "Router(ca-trustpoint)#", CONFIG_MODE_REFUSAL),
+        ("ios", "Router(boot)(config)#", CONFIG_MODE_REFUSAL),
     ],
 )
 def test_the_guard_stops_at_each_mode_with_that_modes_refusal(fake_unicon, os_name, prompt, refusal):
@@ -450,6 +457,27 @@ def test_the_guard_stops_at_each_mode_with_that_modes_refusal(fake_unicon, os_na
         ("ios", "Router#"),
         ("ios", "Router>"),
         ("ios", "Router(standby)#"),
+        # On IOS XE and IOS, and on any other platform, Unicon takes a boot-mode prompt for an
+        # ordinary enable prompt.
+        ("iosxe", "R1(boot)#"),
+        ("ios", "Switch(boot)#"),
+        (None, "switch(boot)#"),
+        # A mode prompt left behind by an earlier command, with the ordinary prompt after it:
+        # one for each mode row, so that each row's end anchor is pinned.
+        ("nxos", "switch(boot)# load-nxos\r\nswitch# "),
+        ("nxos", "switch(config)# end\r\nswitch# "),
+        ("nxos", "bash-4.2$ exit\r\nswitch# "),
+        ("nxos", "[admin@guestshell ~]$ exit\r\nswitch# "),
+        ("nxos", "module-1# exit\r\nswitch# "),
+        ("nxos", "Linux(debug)# exit\r\nswitch# "),
+        ("iosxe", "R1(config)#end\r\nR1#"),
+        ("iosxe", "Router(maint-mode)#stop maintenance\r\nRouter#"),
+        ("iosxe", "[Router_RP_0:/]$ exit\r\nRouter#"),
+        ("iosxe", "[root@guestshell ~]# exit\r\nRouter#"),
+        ("iosxe", "Router(tcl)#exit\r\nRouter#"),
+        ("iosxe", "Router(acm)#end\r\nRouter#"),
+        ("iosxe", "{..} >\r\nRouter#"),
+        ("ios", "R1(config)#end\r\nR1>"),
         # A mode row belongs to its platform alone.
         ("ios", "Router(maint-mode)#"),
         ("nxos", "Router(tcl)#"),
@@ -467,7 +495,6 @@ def test_each_refusal_names_its_prompt_in_ncvs_own_words():
         "device is at a first-boot setup dialog; ncv will not answer it",
         "device is at a loader prompt (loader >); ncv will not boot it",
         "device is at a ROMMON prompt (rommon >, grub> or switch:); ncv will not boot it",
-        "device is at a boot-mode prompt (switch(boot)#); ncv will not load NX-OS from it",
         'device is at the question "Do you want to enable admin vdc"; ncv will not answer it',
         'device is at the question "Enable the SNMP port?"; ncv will not answer it',
         'device is at the question "Boot up system with default vdc"; ncv will not answer it',
@@ -482,6 +509,7 @@ def test_each_mode_refusal_names_its_mode_in_ncvs_own_words():
     at_a_shell = "device is at a Linux shell prompt (bash or guest shell); ncv will not exit it"
     assert {os_name: [refusal for _, refusal in modes] for os_name, modes in GUARDED_MODES.items()} == {
         "nxos": [
+            "device is at a boot-mode prompt (switch(boot)#); ncv will not load NX-OS from it",
             in_configuration,
             at_a_shell,
             "device is at a line card prompt (module-1# or root@lc1); ncv will not exit it",
@@ -497,6 +525,43 @@ def test_each_mode_refusal_names_its_mode_in_ncvs_own_words():
         ],
         "ios": [in_configuration],
     }
+
+
+# The configuration keywords of each plugin's configuration pattern in Unicon 26.8, written out
+# here so that a keyword lost from the guard fails a test; tests/test_live_unicon.py reads them
+# from Unicon itself.
+CONFIG_KEYWORDS = {
+    "nxos": ["con", "cfg", "ipsec-profile"],
+    "iosxe": [
+        "con",
+        "cfg",
+        "ipsec-profile",
+        "ca-trustpoint",
+        "ca-certificate-map",
+        "cs-server",
+        "ca-profile",
+        "gkm-local-server",
+        "cloud",
+        "host-list",
+        "config-gkm-group",
+        "gkm-sa-ipsec",
+        "gdoi-coop-ks-config",
+        "wsma",
+        "enforce-rule",
+        "DDNS",
+        "ca-trustpool",
+        "cert-trustpool",
+    ],
+    "ios": ["con", "cfg", "ipsec-profile", "ca-trustpoint", "gkm-local-server"],
+}
+
+
+@pytest.mark.parametrize(
+    "os_name, keyword",
+    [(os_name, keyword) for os_name, keywords in CONFIG_KEYWORDS.items() for keyword in keywords],
+)
+def test_each_configuration_keyword_of_a_platform_is_refused(fake_unicon, os_name, keyword):
+    assert _refusals_at(f"R3({keyword})#", os_name) == [(CONFIG_MODE_REFUSAL, False)]
 
 
 @pytest.mark.parametrize("os_name", GUARDED_OSES)
@@ -631,6 +696,10 @@ def test_every_guard_action_takes_spawn_the_way_unicon_requires(fake_unicon, os_
         "lab-grub>",
         # The words of a guarded prompt inside ordinary output, which is not a prompt.
         "This switch: property of the lab\r\nR1>",
+        # A ROMMON or Tcl continuation prompt left behind, with the ordinary prompt after it.
+        "rommon 1 > boot\r\nRouter>",
+        "switch: boot\r\nRouter>",
+        "+>}\r\nR1#",
     ],
 )
 def test_the_guard_leaves_an_ordinary_prompt_to_unicon(fake_unicon, prompt):

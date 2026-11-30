@@ -33,16 +33,19 @@ TCL_CONTINUATION_REFUSAL = "device is at a Tcl shell continuation prompt (+>); n
 # Where a prompt starts: at the start of the output or of a line, or right after a terminal escape
 # sequence, which a GRUB screen and Unicon's mock devices print before a prompt. Without it a
 # healthy router named `core-uploader` would be refused at its `core-uploader>` prompt.
-_PROMPT_START = r"(?:^|[\r\n]|\x1b\[[\d;]*[A-Za-z])[ \t]*"
-# Every prompt at which Unicon's connect would send more than a login or a bare return, each with
-# what ncv says instead. The loader, ROMMON and boot-mode patterns follow the ones Unicon's own
-# state machines use for those states, so the guard stops wherever Unicon would send `boot` or
-# `load-nxos`. The refusals are ncv's own words: no device output goes into them.
+_PROMPT_START = r"(?:^|[\r\n]|\x1b\[[?\d;]*[A-Za-z])[ \t]*"
+# The prompts at which Unicon's connect would send more than a login or a bare return, on every
+# platform, each with what ncv says instead. (NX-OS's boot-mode prompt is in GUARDED_MODES: on
+# IOS XE and IOS, Unicon takes `R1(boot)#` for an ordinary enable prompt.) The loader and ROMMON
+# patterns follow the ones Unicon's own state machines use for those states, with one
+# difference: they match only where a prompt starts. So a healthy router whose hostname ends
+# like `rommon` or `grub` is left to Unicon, which on its mock devices took a `lab-rommon>`
+# prompt for ROMMON and sent `boot` (HANDOFF.md, "Open"). The refusals are ncv's own words: no
+# device output goes into them.
 GUARDED_PROMPTS: tuple[tuple[str, str], ...] = (
     (FIRST_BOOT_DIALOG, FIRST_BOOT_REFUSAL),
     (_PROMPT_START + r"[Ll]oader\s*>", LOADER_REFUSAL),
     (_PROMPT_START + r"(rommon[\s\d]*>|switch:|grub>)\s*(\x1b\S+)?$", ROMMON_REFUSAL),
-    (r"\(boot\)(\(\S*\))?#", BOOT_MODE_REFUSAL),
     (r"Do you want to enable admin vdc", ADMIN_VDC_REFUSAL),
     (r"Enable the SNMP port\?", SNMP_PORT_REFUSAL),
     (r"Boot up system with default vdc", DEFAULT_VDC_REFUSAL),
@@ -63,30 +66,35 @@ CONFIGLET_MODE_REFUSAL = (
 MACRO_REFUSAL = "device is at a macro prompt ({..} > or then.else.fi>); ncv will not type into it"
 
 
-def _config_mode(keywords: str) -> str:
+def _config_mode(keywords: str, *, boot_mode_row: bool = False) -> str:
     """The pattern of a configuration-mode prompt: one whose last parenthesised part holds one of
     a plugin's configuration keywords, as in `R1(config-if)#`. The keyword has to be inside that
     part, on the prompt's own line, so a router named `con-rtr` is not refused at
-    `con-rtr(standby)#`. `switch(boot)(config)#` is left to the boot-mode row."""
-    return rf"(?<!\(boot\))\([^()\s]*({keywords})[^()\s]*\)#[\s\x07]*$"
+    `con-rtr(standby)#`. On a platform with its own boot-mode row (NX-OS), `boot_mode_row` leaves
+    `switch(boot)(config)#` to that row; elsewhere this row refuses `R1(boot)(config)#` too, where
+    Unicon would send `end`."""
+    not_after_boot = r"(?<!\(boot\))" if boot_mode_row else ""
+    return rf"{not_after_boot}\([^()\s]*({keywords})[^()\s]*\)#[\s\x07]*$"
 
 
 _GUEST_SHELL = r"\[\S+@guestshell\s+.*\][#$]\s?$"
 # The modes Unicon's connect leaves by itself on its way to enable, by the device's `os`, each
 # with what ncv says instead. Unicon sends `end` from a configuration mode, and `no` when the
 # device then asks about uncommitted changes; `exit` from a shell, a line card or a debug prompt,
-# more than once from a nested one; `stop maintenance` and `yes` from IOS XE maintenance mode; and
-# a return and a show command into an IOS XE macro or certificate prompt. The rows are per `os`
-# because the same prompt differs by platform: on NX-OS `switch(maint-mode)#` is an ordinary
-# enable prompt, which a capture must still read. Each pattern follows the one that plugin's
-# state machine uses for the state, without its hostname part, so a row matches wherever Unicon
-# would take the prompt for that state; tests/test_live_unicon.py checks that against every
-# prompt in Unicon's own mock data. That includes a healthy NX-OS switch whose hostname ends like
-# `module-1` or `bash-1`: Unicon sends it `exit`, so ncv refuses it too. An `os` with no entry
-# here has no mode rows. User mode is not a row: a capture needs Unicon's `enable` from it.
+# more than once from a nested one; `load-nxos` from NX-OS boot mode, after `end` from its
+# configuration mode; `stop maintenance` and `yes` from IOS XE maintenance mode; and a return
+# and a show command into an IOS XE macro or certificate prompt. The rows are per `os` because
+# the same prompt differs by platform: on NX-OS `switch(maint-mode)#` is an ordinary enable
+# prompt, which a capture must still read, and on IOS XE and IOS so is `R1(boot)#`. Each
+# pattern follows the one that plugin's state machine uses for the state, without its hostname
+# part; tests/test_live_unicon.py checks that a row matches every prompt in Unicon's own mock
+# data that Unicon takes for that state. That includes a healthy NX-OS switch whose hostname
+# ends like `module-1` or `bash-1`: Unicon sends it `exit`, so ncv refuses it too. An `os` with
+# no entry here has no mode rows. User mode is not a row: a capture needs Unicon's `enable`.
 GUARDED_MODES: dict[str, tuple[tuple[str, str], ...]] = {
     "nxos": (
-        (_config_mode("con|cfg|ipsec-profile"), CONFIG_MODE_REFUSAL),
+        (r"\(boot\)(\(\S*\))?#[\s\x07]*$", BOOT_MODE_REFUSAL),
+        (_config_mode("con|cfg|ipsec-profile", boot_mode_row=True), CONFIG_MODE_REFUSAL),
         (rf"(bash-\S+|Linux)[#$]\s?$|{_GUEST_SHELL}", SHELL_REFUSAL),
         (r"(module-\d+(\(\w+-elam(-insel\d+)?\))?|root@lc\d+:\S+)#\s*$", LINE_CARD_REFUSAL),
         (r"(Linux\(debug\)#|sqlite>)\s*$|L2RIBCLIENT-.+>", DEBUG_PROMPT_REFUSAL),
@@ -112,8 +120,8 @@ GUARDED_MODES: dict[str, tuple[tuple[str, str], ...]] = {
 # Unicon's IOS XE plugin, on every connect, presses return, runs `show version | include
 # operating mode` and, when the answer is `Controller-Managed`, sends `pnpa service discovery
 # stop`, after which, its own comment says, the device may reload. The plugin skips all of that
-# when the connection's `operating_mode` is already set; it sets that itself after the step, so
-# as not to repeat it.
+# when the connection's `operating_mode` is already set. It sets that itself only when the device
+# is controller-managed, so on an autonomous device the step runs again on every connect.
 CONNECT_ARGUMENTS: dict[str, dict[str, Any]] = {"iosxe": {"operating_mode": True}}
 RUNNING_CONFIG_STEP = "show running-config"
 RUNNING_CONFIG_REFUSAL = "empty, non-text, or CLI error running-config response"

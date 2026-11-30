@@ -293,7 +293,6 @@ in the last column, and nothing is sent to the device:
 | a first-boot setup dialog: NX-OS POAP, its secure-password question or admin-password prompt, the IOS setup dialog, its management-setup question, `Enter enable secret`, or the closing `Enter your selection` | answer it: abort POAP, type a password or an enable secret, or save the dialog's configuration with `2` | `device is at a first-boot setup dialog; ncv will not answer it` |
 | an NX-OS loader prompt, `loader >` | send `boot` | `device is at a loader prompt (loader >); ncv will not boot it` |
 | an IOS or IOS XE ROMMON prompt: `rommon >`, `grub>`, or `switch:` | list the flash and send `boot` | `device is at a ROMMON prompt (rommon >, grub> or switch:); ncv will not boot it` |
-| an NX-OS boot-mode prompt, `switch(boot)#`, or its configuration mode | send `load-nxos` | `device is at a boot-mode prompt (switch(boot)#); ncv will not load NX-OS from it` |
 | `Do you want to enable admin vdc` | answer `no` | `device is at the question "Do you want to enable admin vdc"; ncv will not answer it` |
 | `Enable the SNMP port?` | press return | `device is at the question "Enable the SNMP port?"; ncv will not answer it` |
 | `Boot up system with default vdc` | answer `yes` | `device is at the question "Boot up system with default vdc"; ncv will not answer it` |
@@ -316,13 +315,15 @@ A device can also be left in a mode, and Unicon's connect leaves a mode by itsel
 enable. The guard has rows for those modes too. Which rows a capture uses depends on the
 device's `os` in the testbed, because the same prompt means different things on different
 platforms: on NX-OS `switch(maint-mode)#` is an ordinary enable prompt, and a capture still
-reads that switch, while on IOS XE `Router(maint-mode)#` is a mode Unicon would end. In each
+reads that switch, while on IOS XE `Router(maint-mode)#` is a mode Unicon would end. In the same
+way `R1(boot)#` is an ordinary enable prompt on IOS XE and IOS, and boot mode on NX-OS. In each
 mode below the capture fails at connect with the message in the last column, and nothing is
 sent to the device:
 
 | `os` | The device is in | Unicon alone would send | `ncv` fails with `lab capture failed for <device> during connect:` |
 |---|---|---|---|
-| `nxos`, `iosxe`, `ios` | configuration mode: a prompt like `(config)#` or `(config-if)#`, NX-OS's `(config-dual-stage)#`, or IOS XE's `(config-pki-hexmode)#` | `end`, and then `no` if the device asks whether to commit uncommitted changes; into the certificate prompt, a return and a show command | `device is in configuration mode (a prompt like (config)#); ncv will not leave it` |
+| `nxos` | boot mode: `switch(boot)#`, or its configuration mode, `switch(boot)(config)#` | `load-nxos` (from the configuration mode, `end` first) | `device is at a boot-mode prompt (switch(boot)#); ncv will not load NX-OS from it` |
+| `nxos`, `iosxe`, `ios` | configuration mode: a prompt like `(config)#` or `(config-if)#`, NX-OS's `(config-dual-stage)#`, IOS XE's `(config-pki-hexmode)#`, or on IOS XE and IOS `R1(boot)(config)#` | `end`, and then `no` if the device asks whether to commit uncommitted changes; into the certificate prompt, a return and a show command | `device is in configuration mode (a prompt like (config)#); ncv will not leave it` |
 | `iosxe` | maintenance mode, `Router(maint-mode)#` | a return, `stop maintenance`, then `yes` | `device is in maintenance mode ((maint-mode)#); ncv will not stop maintenance` |
 | `nxos`, `iosxe` | a Linux shell: bash (`bash-4.2$`, `[Router_RP_0:/]$`) or the guest shell | `exit` | `device is at a Linux shell prompt (bash or guest shell); ncv will not exit it` |
 | `nxos` | a line card: `module-1#`, its ELAM modes, or `root@lc1:~#` | `exit`, more than once from a nested prompt | `device is at a line card prompt (module-1# or root@lc1); ncv will not exit it` |
@@ -331,14 +332,17 @@ sent to the device:
 | `iosxe` | a configlet mode: `(acm)#`, `(syntax)#`, or `(rules)#` | a return, then `end` | `device is in a configlet mode ((acm)#, (syntax)# or (rules)#); ncv will not leave it` |
 | `iosxe` | a macro prompt: `{..} >` or `then.else.fi>` | a return and a show command, typed into the macro | `device is at a macro prompt ({..} > or then.else.fi>); ncv will not type into it` |
 
-The third column is what Unicon 26.8 typed at its own mock devices before these rows existed.
-Each row's pattern follows the one Unicon's state machine uses for that state, without its
-hostname part, so a row matches wherever Unicon would take the prompt for that state. That
-has one cost. Unicon takes a healthy NX-OS switch whose hostname ends like `module-1` or
-`bash-1` for a line card or a shell and sends it `exit`, so `ncv` refuses that switch as
-well; it cannot be captured under that name. User mode is not a row: Unicon types `enable`
+The third column is what Unicon 26.8 typed at its own mock devices before these rows existed
+(at a stand-in device for the commit questions). Each row's pattern follows the one Unicon's
+state machine uses for that state, without its hostname part, and a row matches every prompt
+in Unicon's mock data that Unicon takes for that state. That `end` at `R1(boot)(config)#` on
+IOS XE and IOS is read from Unicon's patterns; no mock device shows that prompt. The rows have
+one cost. Unicon takes a healthy NX-OS switch whose hostname ends like `module-1` or `bash-1`
+for a line card or a shell and sends it `exit`, so `ncv` refuses that switch as well; it
+cannot be captured under that name. User mode is not a row: Unicon types `enable`
 there, which a capture needs when a console was left at `Router>`. A device whose `os` is not
-one of the three gets no mode rows.
+one of the three gets no mode rows. To capture a device that was refused, leave the mode by
+hand on its console, then run the capture again.
 
 `tests/test_live_unicon.py` connects to a mock device in each of those modes and checks the
 message and that not one byte was typed. It captures a mock NX-OS switch at `R3(maint-mode)#`
@@ -356,7 +360,10 @@ mock of a controller-managed ISR the device received exactly that, followed by `
 `show inventory`, and `uname -a`. The plugin skips the whole step when the connection's
 `operating_mode` is already set, and with the argument the mock received none of it.
 `operating_mode` is an attribute the plugin keeps for itself, not a documented argument, so a
-Unicon release can change it; the test on that mock would then fail.
+Unicon release can change it; the test on that mock would then fail. The recorded IOS XE
+captures (R1 and R2, IOL IOS XE 17.15) connected without this argument, so their connects also
+sent that return and show command. No IOS XE capture has run with it on a real device; the mock
+devices are the only evidence.
 
 What the guard does not stop:
 
@@ -385,6 +392,12 @@ What the guard does not stop:
   only enable and user mode was measured and is not used: with it Unicon still typed `end`
   at a configuration prompt on all three plugins, with hostname learning on or off, and its
   IOS XE plugin still typed `enable` and the operating-mode command.
+- **A hostname that ends like a ROMMON prompt.** The ROMMON and loader rows match only where a
+  prompt starts, so that a router named `core-uploader` is not refused at `core-uploader>`. A
+  healthy IOS or IOS XE router named like `lab-rommon` or `lab-grub` is therefore not refused at
+  its user prompt, and on Unicon's mock devices Unicon took that prompt for ROMMON and typed
+  `boot` (on IOS XE, `dir bootflash:` first). Do not capture a device whose hostname ends in
+  `rommon`, with or without digits after it, or in `grub`.
 
 Device plugins and testbeds are trusted executable dependencies: this is not a security
 boundary against arbitrary custom plugins.

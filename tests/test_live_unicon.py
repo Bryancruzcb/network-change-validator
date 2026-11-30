@@ -118,6 +118,11 @@ encryption_selection:
 tcl_continuation:
   prompt: "+>"
   commands: {"}": {new_state: enable}}
+ios_user:
+  prompt: "R3>"
+  commands: {"enable": {new_state: ios_enable}}
+ios_enable:
+  prompt: "R3#"
 enable:
   prompt: "switch# "
 """
@@ -296,6 +301,25 @@ def test_an_iosxe_connect_at_a_user_prompt_still_reaches_enable_with_only_enable
         device.disconnect()
 
 
+def test_an_ios_connect_at_a_user_prompt_reaches_enable_with_only_enable(tmp_path):
+    """A healthy `ios` device, the `os` of the recorded IOSv R3: Unicon types `enable` at its user
+    prompt and nothing else, and the guard must leave that alone. The testbed names the device
+    instead of learning its hostname, for the reason given under the maintenance-mode capture."""
+
+    def name_the_device(testbed):
+        testbed["devices"]["R3"]["connections"]["cli"]["arguments"]["learn_hostname"] = False
+
+    testbed, sent = _mock_testbed(tmp_path, "ios", "ios_user", None, MOCK_PROMPTS, name_the_device)
+    device = _connected(testbed)
+    try:
+        assert device.state_machine.current_state == "enable"
+        typed = _typed_lines(sent)
+        assert "enable" in typed
+        assert [line for line in typed if line not in ("", "enable")] == []
+    finally:
+        device.disconnect()
+
+
 def test_a_connect_at_an_nxos_enable_prompt_in_maintenance_mode_sends_nothing(tmp_path):
     """On NX-OS `switch(maint-mode)#` is an ordinary enable prompt: the same words that mean a
     mode to leave on IOS XE. The guard's rows for `nxos` must not refuse it."""
@@ -411,6 +435,22 @@ def _mock_data_prompts(os_name: str) -> list[str]:
     return sorted(prompts)
 
 
+def _unicon_connection(tmp_path, os_name, platform):
+    """A Unicon connection for a plugin, built and never started: its state machine and its
+    connect dialog can be read without a device."""
+    from unicon import Connection
+
+    return Connection(
+        hostname="R3",
+        start=["true"],
+        os=os_name,
+        platform=platform,
+        credentials={"default": {"username": secrets.token_hex(4), "password": secrets.token_hex(8)}},
+        log_stdout=False,
+        logfile=str(tmp_path / "unicon.log"),
+    )
+
+
 @pytest.mark.parametrize("os_name, platform", list(STATE_REFUSALS))
 def test_every_state_unicon_would_leave_has_a_refusal_at_each_of_its_mock_prompts(
     tmp_path, os_name, platform
@@ -421,18 +461,7 @@ def test_every_state_unicon_would_leave_has_a_refusal_at_each_of_its_mock_prompt
     any other state's pattern takes is refused by the guard, with a refusal of one of those
     states, and no mode row touches a prompt that only enable or user mode take. A Unicon
     release that adds a state fails here until the state is classified."""
-    from unicon import Connection
-
-    connection = Connection(
-        hostname="R3",
-        start=["true"],
-        os=os_name,
-        platform=platform,
-        credentials={"default": {"username": secrets.token_hex(4), "password": secrets.token_hex(8)}},
-        log_stdout=False,
-        logfile=str(tmp_path / "unicon.log"),
-    )
-    machine = connection.state_machine
+    machine = _unicon_connection(tmp_path, os_name, platform).state_machine
     refusals = STATE_REFUSALS[(os_name, platform)]
     assert {state.name for state in machine.states} == set(refusals)
     ways_out = {
@@ -457,6 +486,23 @@ def test_every_state_unicon_would_leave_has_a_refusal_at_each_of_its_mock_prompt
             assert not any(re.search(pattern, prompt) for pattern, _ in modes), (prompt, sorted(taken_by))
     # There was a prompt for every refused state, so none of them was passed over above.
     assert refused_states == {name for name, refusal in refusals.items() if refusal is not None}
+
+
+@pytest.mark.parametrize("os_name, platform", list(STATE_REFUSALS))
+def test_every_keyword_of_unicons_configuration_pattern_is_refused(tmp_path, os_name, platform):
+    """Unicon's configuration state takes a prompt whose last parentheses hold one of a list of
+    keywords, and Unicon sends `end` there. Each keyword in the plugin's own pattern must get the
+    configuration refusal, so a keyword a Unicon release adds fails here."""
+    machine = _unicon_connection(tmp_path, os_name, platform).state_machine
+    config = next(state for state in machine.states if state.name == "config")
+    keywords = re.search(r"\((con\|[^()]*)\)", config.pattern).group(1).split("|")
+    assert len(keywords) >= 3
+    guard = live.guarded_prompts(os_name)
+    for keyword in keywords:
+        prompt = f"R3({keyword})#"
+        assert re.search(config.pattern, prompt), prompt
+        first = next((refusal for pattern, refusal in guard if re.search(pattern, prompt)), None)
+        assert first == CONFIG_MODE, prompt
 
 
 def _two_login_mock(console_password: str, device_password: str, after_console_login: str) -> str:
@@ -585,17 +631,7 @@ def test_the_guard_refuses_every_prompt_unicons_connect_would_answer(tmp_path, o
     """Unicon's own connect dialog, read from the plugin a capture would use: each statement in
     it either does something harmless or answers prompts that the guard refuses first. A Unicon
     release that adds an answer fails here until the answer is classified."""
-    from unicon import Connection
-
-    connection = Connection(
-        hostname="R3",
-        start=["true"],
-        os=os_name,
-        platform=platform,
-        credentials={"default": {"username": secrets.token_hex(4), "password": secrets.token_hex(8)}},
-        log_stdout=False,
-        logfile=str(tmp_path / "unicon.log"),
-    )
+    connection = _unicon_connection(tmp_path, os_name, platform)
     # The provider a connect would build; nothing is started or sent by asking it for its dialog.
     dialog = connection.connection_provider_class(connection).get_connection_dialog()
     guard_patterns = [pattern for pattern, _ in live.GUARDED_PROMPTS]
