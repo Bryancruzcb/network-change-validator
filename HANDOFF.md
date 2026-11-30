@@ -12,7 +12,7 @@ machine never loaded NX-OS, and Catalyst 8000V has not been tried.
   through [#11](https://github.com/Bryancruzcb/network-change-validator/pull/11) went in as
   fast-forwards, so every hash quoted in these notes is the hash the commit carries on
   `main`. Six commits on 2026-09-18 went straight to `main` without a PR (see "Direct
-  commits"). PR #19 is open; no open issues, and every merged branch is deleted.
+  commits"). No open PRs, no open issues, and every merged branch is deleted.
 - PR #12 went in as a squash (`e539627`). PRs #13, #14, and #15 went in as fast-forwards, so
   `ee58e95`, `017541c`, and `914431e` are the hashes their commits carry on `main`.
 - PR [#16](https://github.com/Bryancruzcb/network-change-validator/pull/16) holds eight pieces
@@ -33,8 +33,11 @@ machine never loaded NX-OS, and Catalyst 8000V has not been tried.
   `GUARDED_MODES`, chosen by the device's `os`, with nothing sent. An IOS XE connect also no
   longer runs the plugin's controller-mode step. Checked against Unicon's mock devices only.
   See "PR #20, modes refused at connect".
-- PRs #18 and #20 went in as fast-forwards: `68f85d8` is PR #18's commit on `main`, and PR
-  #20's two commits follow it.
+- PR #19 makes `cml_lab.py add-r3` read R3's console log once CML says R3 is BOOTED, and stop
+  when that console is silent. It has not run against a real CML. See "PR #19, a console check after
+  CML's BOOTED".
+- PRs #18, #20, and #19 went in as fast-forwards, in that order: `68f85d8` is PR #18's commit
+  on `main`, PR #20's two commits follow it, and PR #19's one commit follows those.
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -749,9 +752,62 @@ kind of case as `leaf-module-1#`. See "Open".
 
 Not verified: anything on a real device. See "Open".
 
+### PR #19, a console check after CML's BOOTED
+
+On 2026-11-21 CML set the NX-OS R3 BOOTED at its node definition's 480 s boot timeout, although
+its virtual machine never loaded NX-OS, and the run then waited ten minutes on R1 for a router
+that never ran (see "PR #16, the second-platform run"). Now, once CML says R3 is BOOTED,
+`cml_lab.py add-r3` reads R3's console log with one GET of
+`/labs/{lab_id}/nodes/{node_id}/consoles/0/log`, before it starts the R1-R3 link. It does so for
+a new R3 and for one that already existed, whether that one was BOOTED already or was waited for.
+
+Three calculations with no I/O sit apart from the call, which is passed in as the other CML
+calls are. `boot_lines` takes the node definition's boot lines, the console lines CML waits for,
+from the `boot` section of the `/node_definitions/` listing `add-r3` already reads.
+`console_reading` counts the characters R3 printed, whitespace not counted, and finds the first
+boot line in the log. `console_report` turns that into one line and whether to refuse:
+
+- a boot line in the log: `R3's console log holds CML's boot line "<line>"`, and `add-r3` goes
+  on, whatever the count;
+- fewer than `SILENT_CHARACTERS` (100) characters and no boot line: exit 1 with `R3 has not
+  booted: its console log holds only <N> characters besides whitespace; CML sets BOOTED when the
+  node definition's boot timeout runs out, not only on a boot line`, followed by the `remove-r3`
+  hint (running `add-r3` again reads the log again, and `SILENT_CHARACTERS = 0` turns the
+  refusal off);
+- more output and no boot line: `... and none of CML's boot lines; CML also sets BOOTED when the
+  node definition's boot timeout runs out, so R3 may still be starting`, and `add-r3` goes on
+  (when the node definition lists no boot lines, the line says that whether BOOTED came from one
+  or from the timeout is unknown, and a silent console is still refused);
+- a log that cannot be read (an HTTP error, named by its code only, another network error, a
+  reply cut short, or a reply that is not JSON or not a string): `R3's console log could not be
+  read (...); CML's BOOTED is all that is known of its boot`, and `add-r3` goes on. An HTTP 404,
+  which CML's API description gives for a console with no log, is one of these, so a node that
+  printed nothing at all may pass.
+
+The log never reaches the output: it can hold configuration lines with passwords, so only the
+count and a boot line, which comes from the node definition, leave `console_reading`. An
+existing R3 that is BOOTED now prints `R3 (<definition>) is already BOOTED` instead of `is
+already booted`, since the console check comes after that line. For the same reason a new R3
+that passes now ends with `R3 is BOOTED and linked to R1 Ethernet0/3; cml_lab.py remove-r3 takes
+it out` instead of `R3 is booted ...`, whatever its console showed: `BOOTED` there is CML's
+state. `_wait_booted` and every other refusal, message, and exit code are unchanged. `add-r3`
+still does not read CML's statistics, so the link's packet counters are not checked, and it
+reads the log once rather than waiting for a boot line.
+
+UNVERIFIED on a real CML: no `add-r3` has made the call. The call, its reply (one JSON string),
+and the place of the boot lines in the listing come from CML 2.7.2's API description and the
+one read of the stuck R3's log, made outside the repo. The 100-character limit rests on that
+stuck console, which held 12 characters, and on an assumption that a booting Cisco image prints
+far more; no console log of a virtual-machine node that had just booted has been read, so a slow
+image could be refused wrongly. Whether CML matches its boot lines as plain text, as `add-r3`
+does, is not known. Whether CML empties a node's console log when the node is started again is
+not known; if it does not, a boot line from an earlier boot of an existing R3 would pass a later
+boot that stuck. The whole log is read, so for an R3 that has run a long time it can be
+megabytes. `scripts/lab/README.md` and `docs/LIVE.md` describe the check.
+
 ## Test count
 
-**898 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**953 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -838,14 +894,28 @@ returns; and, for each of three plugins, every state of Unicon's state machine c
 every prompt in Unicon's mock data checked against the guard (3), and every keyword of Unicon's
 configuration pattern refused (3). Those 73 are skipped without Unicon and Genie. That made 898.
 
+PR #19 adds 55 in `tests/test_cml_lab.py` (65 before, 120 now): the count without
+whitespace, the 100-character limit on both sides, a limit of 0 turning the refusal off, each
+boot line of the `nxosv9000`, `iosv`, and `cat8000v` node definitions found, one after a
+timestamp found, the node definition's first of two boot lines named, a boot line in a short
+log counted as booted, the boot lines read from the listing or none; on a new R3 and on an
+existing one, a silent console refused with the `remove-r3` hint and its link not started, a
+boot line named, output without a boot line let pass with the timeout said, and each kind of
+unreadable log, a reply cut short included, let pass; an existing R3 still starting read once
+BOOTED; a node definition without boot lines, where output passes and silence is still refused;
+and that nothing the console log says reaches the output. Two existing tests were changed
+because their pinned output changed: the call order now has the console GET between the boot
+poll and the link, with the `R3 is BOOTED and linked` closing line, and the `already BOOTED`
+line. That made 953.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 825 passed, 73 skipped (on Windows: 745 passed, 153 skipped;
-                                       # with the lab extra installed: 898 passed)
+python3 -m pytest                      # 880 passed, 73 skipped (on Windows: 800 passed, 153 skipped;
+                                       # with the lab extra installed: 953 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -926,12 +996,18 @@ What is open:
   never talked to an NX-OS device, so its NX-OS handling still rests on Genie's test data and
   Unicon's mock devices. When the evening session ended R3, the NX-OS node, was still in the lab;
   on that reservation, `bash scripts/lab/run-session.sh remove-r3` takes it out.
-- **`add-r3` trusts CML's BOOTED state.** That state came from the node definition's boot
-  timeout, not from a console line, so the NX-OS run waited ten minutes on R1 for a router that
-  never ran. `add-r3` should check the boot by something better before that wait, such as R3's
-  console log or the packets it sends on its link. The disk counter alone would not do: the
-  running IOL routers R1 and R2 showed 0 bytes read and written, while the stuck R3 showed 512
-  bytes read and none written.
+- **`add-r3`'s console check has not met a real CML.** Its call, its reply shape, and
+  where the listing keeps the boot lines are from CML 2.7.2's API description and one read made
+  outside the repo. The next `add-r3` should show whether its line is the one expected: on a
+  healthy R3, a boot line named or a count well over 100. Its 100-character limit rests on one
+  stuck console (12 characters) and an assumption; read the console log of a virtual-machine
+  node that has just booted to check it, since a slow image that prints less by its boot timeout
+  would be refused wrongly. A console with 100 or more characters and no boot line still passes,
+  so an R3 that printed that much and then stuck (perhaps at `loader>`; how much that prints is
+  not known) is left to `wait-r3-up`'s ten minutes.
+  Still not built: a check of the packets R3 sends on its link, from CML's statistics. The disk
+  counter alone would not do: the running IOL routers R1 and R2 showed 0 bytes read and written,
+  while the stuck R3 showed 512 bytes read and none written.
 - **The connect guard is checked offline only** (`src/ncv/live.py`): every refusal in "PR #18,
   the connect guard at loader, boot-mode, and other unanswered prompts" was seen against
   Unicon 26.8's mock devices, the Tcl continuation prompt on a stand-in device. No real device
@@ -1034,7 +1110,7 @@ A run that did not come out as predicted is published the same way, with what ha
 stays as the prediction that was made.
 
 Still open from the design review and the examination of the branch, which no change in PR #16
-or PR #17 settled:
+or PR #17, nor the console check, settled:
 
 - OSPF neighbors are still keyed by router id only, so the same router id on two links is still
   refused. Keying them by interface or VRF, as BGP now is by VRF, has not started.

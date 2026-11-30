@@ -231,8 +231,8 @@ CML's events put its BOOTED 478 s after it started, and it never loaded its syst
 went BOOTED 177 s after it started by CML's events, 181 s after it was queued, so its BOOTED
 may have come from the timeout too. That is an inference from the timing only: its console log
 was not read before the node was deleted. That R3 did run: R1 saw it as its OSPF neighbor and
-BGP peer, and ncv captured it. So BOOTED is not proof that a node booted, and
-`cml_lab.py add-r3`'s `R3 BOOTED` line says only what CML's state was.
+BGP peer, and ncv captured it. So BOOTED is not proof that a node booted, and the
+`R3 BOOTED` line of `cml_lab.py add-r3`'s poll says only what CML's state was.
 
 Two GET calls of the CML 2.7.2 API show what a node has done:
 
@@ -250,8 +250,34 @@ In those samples the console log and the link counters told the stuck node from 
 ones.
 
 The `developer` login gets HTTP 403 from the `/diagnostics` calls, so it cannot see the
-hypervisor's view of a node. `scripts/lab` makes neither call today; the 2026-11-21 checks were
-ad-hoc read-only scripts outside the repo.
+hypervisor's view of a node. The 2026-11-21 checks were ad-hoc read-only scripts outside the
+repo.
+
+Since then, `cml_lab.py add-r3` makes the console log call, for console 0, once CML says R3 is
+BOOTED and before it starts R3's link. It never prints, saves, or logs the log, which can hold
+configuration lines with passwords. It counts the characters R3 printed, whitespace not counted,
+and looks for the node definition's boot lines (the `boot` section of `/node_definitions/`):
+
+- a boot line in the log: it names the line and goes on;
+- fewer than 100 characters and no boot line: it stops with exit 1, saying that R3 has not
+  booted, that its console log holds only that many characters, and that CML sets BOOTED at the
+  node definition's boot timeout too, followed by the `remove-r3` hint. The stuck NX-OS R3 would
+  most likely have stopped there instead of costing the run's ten-minute wait on R1: its log
+  held 12 characters when it was read, about 36 minutes after the start; what it held at the
+  boot timeout was not read;
+- more output but no boot line: it says so, that CML also sets BOOTED at the boot timeout, and
+  that R3 may still be starting, and goes on;
+- a log it cannot read, a reply cut short included: it says so, and that CML's BOOTED is all
+  that is known, and goes on. An HTTP 404, which CML's API description gives for a console with
+  no log, is one of these, so a node that printed nothing at all may pass.
+
+It does not make the statistics call, and it does not wait for a boot line. A new R3 that passes
+ends with `R3 is BOOTED and linked to R1 Ethernet0/3`, BOOTED being CML's state.
+`scripts/lab/README.md` has its exact messages. This check is UNVERIFIED on a real CML: no
+`add-r3` has made the call yet. The 100-character limit rests on the one stuck node whose
+console log was read, whose consoles held 12 each, and on an assumption that a booting Cisco
+image prints far more than that; no console log of a virtual-machine node that had just booted
+has been read.
 
 ### After a real run
 

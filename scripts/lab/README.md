@@ -34,7 +34,7 @@ for the second-platform run, and `cml_lab.py remove-r3` takes them out again.
 | `bgp_pcap.py` | Lists the BGP messages in a pcap of the lab link: TCP flags, retransmissions, and each message by name, with NOTIFICATION error codes spelled out. |
 | `link_pcap.py` | One timeline of the OSPF packets and BGP segments in a pcap of the lab link: each OSPF packet by type (a hello's timers, DR, BDR, and neighbor list; a database description's flags; an update's LSA count) and each BGP segment as `bgp_pcap.py` shows it, tagged with its VLAN when it has one. |
 | `cml_capture.py` | Starts and saves a packet capture of the R1-R2 link through the CML API (`start [--filter "<bpf expression>"]`, default `tcp port 179`, and `stop <file.pcap>`), with the CML login the run scripts already hold. |
-| `cml_lab.py` | The CML side of the lab. `inspect [<output dir>]` and `check-login` only read: the inventory gives the controller's version, node and image definitions, memory and CPU in use, and default-lab's nodes, interfaces, and links, ending with whether R1 Ethernet0/3 is free and which of `nxosv9000`, `cat8000v`, and `iosv` are available; after the login (a POST to `/authenticate`), every call is a GET, and configurations, notes, descriptions, canvas annotations, and VNC keys are dropped before anything is printed or saved. `check-login` exits 0 when CML accepts the login and 1 when it does not. `add-r3 <platform>` and `remove-r3` change the lab's topology: they add R3 with its day-0 configuration, link it to R1 Ethernet0/3, and boot it, or stop, wipe, and delete it and its link. `platform-os <platform>` prints the pyATS `os` R3's testbed entry needs, with no login and no call. |
+| `cml_lab.py` | The CML side of the lab. `inspect [<output dir>]` and `check-login` only read: the inventory gives the controller's version, node and image definitions, memory and CPU in use, and default-lab's nodes, interfaces, and links, ending with whether R1 Ethernet0/3 is free and which of `nxosv9000`, `cat8000v`, and `iosv` are available; after the login (a POST to `/authenticate`), every call is a GET, and configurations, notes, descriptions, canvas annotations, and VNC keys are dropped before anything is printed or saved. `check-login` exits 0 when CML accepts the login and 1 when it does not. `add-r3 <platform>` and `remove-r3` change the lab's topology: they add R3 with its day-0 configuration, link it to R1 Ethernet0/3, and boot it (`add-r3` then reads R3's console log once CML says it is `BOOTED`, and stops if that console is silent), or stop, wipe, and delete it and its link. `platform-os <platform>` prints the pyATS `os` R3's testbed entry needs, with no login and no call. |
 
 The runs compare against the intents kept with their evidence
 (`fixtures/lab-2026-09-12/intent-routes.yaml` and `intent-ospf.yaml`,
@@ -504,8 +504,9 @@ The topology change is `cml_lab.py add-r3 <platform>`, through the CML API, stop
 and a one-line reason at the first thing that is not as it needs:
 
 1. the platform's node definition exists and has an image;
-2. no node is labelled R3 (one that is already booted with the same node definition is exit 0,
-   one still starting is waited for, anything else is refused, naming `remove-r3`);
+2. no node is labelled R3 (one that is already `BOOTED` with the same node definition goes on to
+   steps 8 and 9, one still starting is waited for first, anything else is refused, naming
+   `remove-r3`);
 3. R1 Ethernet0/3 exists in the topology and is not connected;
 4. free memory, from `/system_stats`, is not plainly short of the node definition's RAM (it
    prints both numbers, and skips the check when either is missing);
@@ -518,7 +519,10 @@ and a one-line reason at the first thing that is not as it needs:
 7. it starts R3 and polls its state every 15 s, printing each, for at most 20 minutes, giving up
    after 3 minutes still `QUEUED` or `DEFINED_ON_CORE` (`CML has not started R3`) or `STOPPED`
    (`R3 is still STOPPED ... after the start`), since CML does not boot a stopped node by itself;
-8. once R3 is `BOOTED`, it starts the link if it is not `STARTED` and stops if it still is not.
+8. once R3 is `BOOTED`, it reads R3's console log once
+   (`GET /labs/{id}/nodes/{id}/consoles/0/log`, console 0 being R3's first serial line), prints
+   one line on what it shows, and stops if the console is silent (below);
+9. it starts the link if it is not `STARTED` and stops if it still is not.
 
 `BOOTED` is CML's state, and it is not proof that R3 booted. CML also sets it when the node
 definition's boot timeout runs out: 180 s for `iosv` and 480 s for `nxosv9000`, both well inside
@@ -534,8 +538,62 @@ running R1 and R2: CML's console log for each node (12 characters for R3, over a
 for R1 and R2) and the counters of the R1-R3 link (R3 had sent no packet). The disk counter
 alone did not: R1 and R2, which run as IOL processes, showed 0 bytes read and written, and R3's
 virtual machine 512 bytes read and none written, with one of its two virtual CPUs busy. No
-booted virtual-machine node was sampled to compare with. `add-r3` makes none of these checks
-today.
+booted virtual-machine node was sampled to compare with.
+
+So once CML says R3 is `BOOTED`, `add-r3` reads R3's console log, on a new R3 and on one that
+already existed, before it starts the link. It counts the characters R3 printed, whitespace not
+counted, and looks in the log for the node definition's boot lines: the console lines CML waits
+for, from the `boot` section of the `/node_definitions/` listing `add-r3` already reads. The log
+can hold configuration lines with passwords, so it is never printed, saved, or logged; only the
+count and a boot line, which comes from the node definition, are. One line says which of four
+cases it met:
+
+- **A boot line is in the log.** `R3's console log holds CML's boot line "<line>"`, and `add-r3`
+  goes on. A boot line found settles it whatever the count: R3 printed a line CML takes as
+  booted.
+- **Silent: fewer than 100 characters and no boot line.** `add-r3` stops with exit 1:
+  `R3 has not booted: its console log holds only <N> characters besides whitespace; CML sets
+  BOOTED when the node definition's boot timeout runs out, not only on a boot line`, followed by
+  `; R3 was created; cml_lab.py remove-r3 removes it` for a new R3, or by
+  `; cml_lab.py remove-r3 removes it` for one that already existed. `run-second-platform.sh`
+  then stops at its step 2, before the 600 s wait for R1 to see R3. The stuck NX-OS R3 of
+  2026-11-21 would most likely have stopped here: its log held 12 characters when it was read,
+  about 36 minutes after the start; what it held at the boot timeout was not read. Running
+  `add-r3` again reads the log again: it finds R3 and checks its console as for one that already
+  existed, so an R3 that was only slow then passes. If R3 answers on its console (ssh to the
+  console server, `open /default-lab/R3/0`) and is still refused, the limit is wrong: set
+  `SILENT_CHARACTERS` to 0 in `cml_lab.py` for that session, which turns the refusal off, and
+  record the count `add-r3` printed.
+- **Output but no boot line.** `R3's console log holds <N> characters besides whitespace and none
+  of CML's boot lines; CML also sets BOOTED when the node definition's boot timeout runs out, so
+  R3 may still be starting`, and `add-r3` goes on. When the node definition lists no boot lines,
+  the line is instead `R3's console log holds <N> characters besides whitespace, but the node
+  definition lists no boot lines, so whether CML's BOOTED came from one or from the boot timeout
+  is unknown`; a silent console is still refused then.
+- **The log cannot be read** (an HTTP error, named by its code only, another network error, a
+  reply cut short, or a reply that is not JSON or not a string). `R3's console log could not be
+  read (GET <path>: <reason>); CML's BOOTED is all that is known of its boot`, and `add-r3` goes
+  on. That includes HTTP 404, which CML's API description gives for a console with no log, so a
+  node that printed nothing at all may pass here rather than be refused; which of the two a real
+  CML does is not known.
+
+Whatever the case, a new R3 that passes ends with `R3 is BOOTED and linked to R1 Ethernet0/3;
+cml_lab.py remove-r3 takes it out`: `BOOTED` there is CML's state, not a boot the console showed.
+
+What it still does not do: it reads the log once and does not wait for a boot line, so an R3
+with output but no boot line is left to `wait-r3-up`; and it does not read CML's statistics, so
+the link's packet counters are not checked. It is UNVERIFIED on a real CML: no `add-r3` has made
+the call yet. The call, its reply (one JSON string), and where the listing keeps the boot lines
+come from CML 2.7.2's API description and the one read of the stuck R3's log, made outside the
+repo. The 100-character limit rests on that one stuck console, which held 12, and on an
+assumption that a Cisco image prints far more than 100 characters before its boot timeout. No
+console log of a virtual-machine node that had just booted has been read, so a slow image that
+printed less would be refused wrongly. Whether CML matches its boot lines as plain text in the
+log, as `add-r3` does, is not known either. Whether CML empties a node's console log when the
+node is started again is not known; if it does not, a boot line from an earlier boot of an
+existing R3 would pass a later boot that stuck. `add-r3` reads the whole log, so that a boot line
+printed early is not missed; for an R3 that has run a long time that can be megabytes (R1's was
+over a million characters).
 
 Every failure after the node exists ends with `R3 was created; cml_lab.py remove-r3 removes it`.
 The day-0 configuration holds R3's admin password (`NCV_LAB_PASS`), so it is echoed with
@@ -720,13 +778,16 @@ Assumptions the attempts had to check, each with how it fails and what 2026-11-2
   still open.
 - **The image's `boot nxos bootflash:...` line.** A custom day-0 configuration may replace CML's
   template, which carries that line and the management VRF. Symptom: R3's console sits at
-  `loader>` and the boot never completes. `add-r3`'s wait does not catch that, because CML
+  `loader>` and the boot never completes. `add-r3`'s poll does not catch that, because CML
   reports `BOOTED` at the node definition's 480 s boot timeout anyway; only R3's console shows
-  it. Not settled: `add-r3`'s poll saw the NX-OS R3 BOOTED after 483 s; CML's own event was 478 s
-  after its start, at that timeout, not a boot. That R3 never loaded NX-OS, and CML's console log for it held 12 characters, with no
-  `loader>` prompt. CML's own default day-0 configuration for `nxosv9000` carries a workaround
-  for a boot that stops at `loader>` (an EEM applet that sets `boot nxos`); the one `add-r3`
-  sends does not.
+  it. The console check after the poll stops `add-r3` there only when the console printed fewer
+  than 100 characters, and how much a boot that stops at `loader>` prints is not known; with
+  more and no boot line, it says that CML also sets `BOOTED` at the boot timeout, and goes on.
+  Not settled: `add-r3`'s poll saw the NX-OS R3 BOOTED after 483 s; CML's own event was 478 s
+  after its start, at that timeout, not a boot. That R3 never loaded NX-OS, and CML's console
+  log for it held 12 characters, with no `loader>` prompt. CML's own default day-0 configuration
+  for `nxosv9000` carries a workaround for a boot that stops at `loader>` (an EEM applet that
+  sets `boot nxos`); the one `add-r3` sends does not.
 - **The interface labels.** `Ethernet1/1`, `GigabitEthernet1`, and `GigabitEthernet0/0` come
   from CML's documentation. If R3 has no interface by that label, `add-r3` stops and lists the
   labels it has. `GigabitEthernet0/0` (IOSv) and `Ethernet1/1` (NX-OS) were on the nodes

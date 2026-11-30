@@ -13,6 +13,7 @@ controller; the HTTP calls go through a fake `request` passed to main.
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import io
 import json
@@ -336,13 +337,56 @@ R3_STATE = f"/labs/{LAB}/nodes/n3/state"
 R3_START = f"/labs/{LAB}/nodes/n3/state/start"
 # How add-r3 reads the new node back: with its configuration, the way virl2_client 2.7.1 reads one.
 READBACK = f"/labs/{LAB}/nodes/n3?exclude_configurations=false"
+# R3's console log once CML says BOOTED: console 0, its first serial line.
+CONSOLE_LOG = f"/labs/{LAB}/nodes/n3/consoles/0/log"
+# The boot lines of three node definitions, as the sandbox's CML 2.7.2 lists them in each node
+# definition's boot section at /node_definitions/; no test here reads a real listing.
+BOOT_LINES = {
+    "nxosv9000": ["There is no admin password in the bootstrap file", "User Access Verification"],
+    "iosv": ["%PLATFORM-5-SIGNATURE_VERIFIED:", "Would you like to enter the initial configuration dialog?"],
+    "cat8000v": [
+        "Would you like to enter the initial configuration dialog?",
+        "Press RETURN to get started!",
+        "%CVAC-4-CONFIG_DONE:",
+    ],
+}
+# The 12 characters, on one line, that CML's console log held for the stuck NX-OS R3 on 2026-11-21.
+STUCK_LOG = "|0000000000|"
+# Invented console output with none of the boot lines: 30 lines of 22 printed characters.
+CHATTER = "\r\n".join(f"invented boot output {n:04d}" for n in range(30)) + "\r\n"
+# An invented console log of a node that booted: output, then one of the nxosv9000 boot lines.
+HEALTHY_LOG = CHATTER + "User Access Verification\r\nR3 login: "
+SILENT = (
+    "R3 has not booted: its console log holds only 12 characters besides whitespace; CML sets "
+    "BOOTED when the node definition's boot timeout runs out, not only on a boot line"
+)
+BOOT_LINE_SAID = "R3's console log holds CML's boot line \"User Access Verification\""
+TIMEOUT_SAID = (
+    "R3's console log holds 660 characters besides whitespace and none of CML's boot lines; CML "
+    "also sets BOOTED when the node definition's boot timeout runs out, so R3 may still be starting"
+)
+# add-r3's last line on a new R3 that passed, whatever its console showed: BOOTED is CML's state.
+LINKED = "R3 is BOOTED and linked to R1 Ethernet0/3; cml_lab.py remove-r3 takes it out\n"
+
+
+def _unread(reason):
+    return (
+        f"R3's console log could not be read (GET {CONSOLE_LOG}: {reason}); "
+        "CML's BOOTED is all that is known of its boot"
+    )
 
 
 def _r3_inventory():
-    """INVENTORY plus what add-r3 reads: an nxosv9000 definition with its RAM and an image, and
-    the controller's memory in bytes (32 GiB, 8 GiB used)."""
+    """INVENTORY plus what add-r3 reads: an nxosv9000 definition with its RAM, its boot section,
+    and an image, and the controller's memory in bytes (32 GiB, 8 GiB used)."""
     inventory = json.loads(json.dumps(INVENTORY))
-    inventory["/node_definitions/"].append({"id": "nxosv9000", "sim": {"linux_native": {"ram": 10240}}})
+    inventory["/node_definitions/"].append(
+        {
+            "id": "nxosv9000",
+            "sim": {"linux_native": {"ram": 10240}},
+            "boot": {"timeout": 480, "completed": BOOT_LINES["nxosv9000"]},
+        }
+    )
     inventory["/image_definitions/"].append({"id": "nxosv9000-10-4-3", "node_definition_id": "nxosv9000"})
     inventory["/system_stats"] = {"all": {"memory": {"used": 8 * 2**30, "total": 32 * 2**30}}}
     return inventory
@@ -354,7 +398,8 @@ class FakeCML:
     answers come from `states` in turn (the last repeats), the link's from `link_states`.
     `errors` maps (method, path) to the HTTP status to fail with, or to an exception. With
     `as_files`, the node keeps its configuration as a list of named files, the other form CML may
-    store it in."""
+    store it in. R3's console log is `console`, a healthy one unless a test gives another; bytes
+    are sent as they are, for a reply that is not JSON."""
 
     def __init__(
         self,
@@ -364,10 +409,12 @@ class FakeCML:
         errors=None,
         keeps=True,
         as_files=False,
+        console=HEALTHY_LOG,
     ):
         self.table = inventory or _r3_inventory()
         self.states, self.link_states = list(states), list(link_states)
         self.errors, self.keeps, self.as_files = errors or {}, keeps, as_files
+        self.console = console
         self.sent = []
 
     @property
@@ -400,6 +447,8 @@ class FakeCML:
         if error:
             raise urllib.error.HTTPError(f"https://{host}/api/v0{path}", error, "refused", None, None)
         reply = self._answer(method, path, body)
+        if isinstance(reply, bytes):
+            return reply
         return b"" if reply is None else json.dumps(reply).encode()
 
     def _answer(self, method, path, body):
@@ -418,6 +467,8 @@ class FakeCML:
             return {"state": self._next(self.states)}
         if method == "GET" and path == f"/labs/{LAB}/links/l3":
             return {"id": "l3", "state": self._next(self.link_states)}
+        if method == "GET" and path == CONSOLE_LOG:
+            return self.console
         if method == "GET":
             if path not in self.table:
                 raise urllib.error.URLError("timed out")
@@ -544,6 +595,7 @@ def test_add_r3_issues_the_calls_in_order_with_the_right_bodies(r3_env, capsys):
         ("GET", R3_STATE),
         ("GET", R3_STATE),
         ("GET", R3_STATE),
+        ("GET", CONSOLE_LOG),
         ("GET", f"/labs/{LAB}/links/l3"),
     ]
     bodies = {path: body for method, path, body in fake.sent if method == "POST" and path != "/authenticate"}
@@ -561,7 +613,7 @@ def test_add_r3_issues_the_calls_in_order_with_the_right_bodies(r3_env, capsys):
     assert "  username admin password <removed> role network-admin\n" in out
     assert "controller memory free: 24576 MiB; the nxosv9000 node definition asks for 10240 MiB\n" in out
     assert "R3 DEFINED_ON_CORE after 0 s\nR3 STARTED after 15 s\nR3 BOOTED after 30 s\n" in out
-    assert out.endswith("R3 is booted and linked to R1 Ethernet0/3; cml_lab.py remove-r3 takes it out\n")
+    assert out.endswith(f"R3 BOOTED after 30 s\n{BOOT_LINE_SAID}\nthe R1-R3 link is STARTED\n{LINKED}")
 
 
 def _no_image(fake):
@@ -770,7 +822,7 @@ def test_an_existing_r3_that_is_booted_is_done_and_one_still_starting_is_waited_
     fake.add_r3_node()
     assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 0
     assert _writes(fake) == []
-    assert "R3 (nxosv9000) is already booted\n" in capsys.readouterr().out
+    assert "R3 (nxosv9000) is already BOOTED\n" in capsys.readouterr().out
     fake = FakeCML(states=("STARTED", "STARTED", "BOOTED"))
     fake.add_r3_node()
     code, clock = _r3(r3_env, fake, "add-r3", "nxosv9000")
@@ -814,6 +866,263 @@ def test_an_existing_r3_without_its_link_is_refused(r3_env, capsys):
     fake.add_r3_node(linked=False)
     assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 1
     assert "no link joins R1 Ethernet0/3 and its Ethernet1/1; cml_lab.py remove-r3" in capsys.readouterr().out
+
+
+# R3's console once CML says BOOTED. The call, its reply (one JSON string), and the 12-character
+# log are from 2026-11-21, read outside add-r3; no add-r3 has made this call on a real CML, and
+# how much a node that did boot has printed when CML says BOOTED is not known.
+@pytest.mark.parametrize(
+    ("log", "printed"),
+    [
+        (STUCK_LOG, 12),
+        ("x" * 99, 99),
+        ("x" * 100, 100),
+        (" \r\n\t \r\n", 0),
+        ("", 0),
+        ("a b\r\n c\t", 3),
+    ],
+)
+def test_console_reading_counts_what_the_node_printed_without_whitespace(cml_lab, log, printed):
+    assert cml_lab.console_reading(log, BOOT_LINES["nxosv9000"]) == (printed, None)
+
+
+@pytest.mark.parametrize(
+    ("log", "silent"),
+    [(STUCK_LOG, True), ("x" * 99, True), ("x" * 100, False), (" \r\n\t ", True), ("", True)],
+)
+def test_a_console_below_the_silent_limit_is_refused_and_one_at_it_is_not(cml_lab, log, silent):
+    assert cml_lab.SILENT_CHARACTERS == 100
+    lines = tuple(BOOT_LINES["nxosv9000"])
+    line, refused = cml_lab.console_report(cml_lab.console_reading(log, lines), lines)
+    assert refused is silent
+    printed = cml_lab.console_reading(log, lines).printed
+    if silent:
+        assert line == SILENT.replace("holds only 12 ", f"holds only {printed} ")
+    else:
+        assert line == TIMEOUT_SAID.replace("holds 660 ", f"holds {printed} ")
+    if log == STUCK_LOG:
+        assert line == SILENT
+
+
+@pytest.mark.parametrize(
+    ("definition", "line"), [(name, line) for name, lines in BOOT_LINES.items() for line in lines]
+)
+def test_each_boot_line_of_each_node_definition_is_found(cml_lab, definition, line):
+    lines = BOOT_LINES[definition]
+    reading = cml_lab.console_reading(f"{CHATTER}{line}\r\n", lines)
+    assert reading.completed == line
+    assert cml_lab.console_report(reading, tuple(lines)) == (
+        f"R3's console log holds CML's boot line \"{line}\"",
+        False,
+    )
+
+
+def test_a_boot_line_in_an_otherwise_short_log_counts_as_booted(cml_lab):
+    lines = tuple(BOOT_LINES["nxosv9000"])
+    reading = cml_lab.console_reading("\r\nUser Access Verification\r\n", lines)
+    assert reading == (22, "User Access Verification")
+    assert reading.printed < cml_lab.SILENT_CHARACTERS
+    assert cml_lab.console_report(reading, lines) == (BOOT_LINE_SAID, False)
+
+
+def test_a_boot_line_after_a_timestamp_is_found(cml_lab):
+    """A boot line counts anywhere in the log, not only at the start of a line: IOS prints its
+    syslog lines after a timestamp."""
+    lines = tuple(BOOT_LINES["iosv"])
+    log = (
+        f"{CHATTER}*Nov 21 10:00:00.123: %PLATFORM-5-SIGNATURE_VERIFIED: "
+        "Cisco IOS image signature verification\r\n"
+    )
+    reading = cml_lab.console_reading(log, lines)
+    assert reading.completed == "%PLATFORM-5-SIGNATURE_VERIFIED:"
+    assert cml_lab.console_report(reading, lines) == (
+        "R3's console log holds CML's boot line \"%PLATFORM-5-SIGNATURE_VERIFIED:\"",
+        False,
+    )
+
+
+def test_of_two_boot_lines_in_the_log_the_node_definitions_first_is_named(cml_lab):
+    log = "User Access Verification\r\nThere is no admin password in the bootstrap file\r\n"
+    reading = cml_lab.console_reading(log, BOOT_LINES["nxosv9000"])
+    assert reading.completed == "There is no admin password in the bootstrap file"
+
+
+def test_a_silent_limit_of_0_turns_the_refusal_off(cml_lab, monkeypatch):
+    monkeypatch.setattr(cml_lab, "SILENT_CHARACTERS", 0)
+    lines = tuple(BOOT_LINES["nxosv9000"])
+    for log in (STUCK_LOG, ""):
+        reading = cml_lab.console_reading(log, lines)
+        line, refused = cml_lab.console_report(reading, lines)
+        assert refused is False
+        assert line == TIMEOUT_SAID.replace("holds 660 ", f"holds {reading.printed} ")
+
+
+def test_boot_lines_come_from_the_node_definitions_boot_section_or_are_none(cml_lab):
+    listing = _r3_inventory()["/node_definitions/"]
+    assert cml_lab.boot_lines(listing, "nxosv9000") == tuple(BOOT_LINES["nxosv9000"])
+    assert cml_lab.boot_lines(listing, "iosv") is None  # listed as a bare id
+    assert cml_lab.boot_lines(listing, "cat8000v") is None  # no boot section
+    assert cml_lab.boot_lines(listing, "csr1000v") is None  # not listed
+    assert cml_lab.boot_lines([{"id": "x", "boot": {"completed": "User Access"}}], "x") is None
+    assert cml_lab.boot_lines([{"id": "x", "boot": {"completed": []}}], "x") is None
+    assert cml_lab.boot_lines([{"id": "x", "boot": {"completed": ["ok", 7]}}], "x") is None
+
+
+def _console_lines(out):
+    return [line for line in out.splitlines() if line.startswith(("R3's console log", "R3 has not booted:"))]
+
+
+def test_a_new_r3_whose_console_is_silent_is_refused_and_its_link_is_not_started(r3_env, capsys):
+    fake = FakeCML(console=STUCK_LOG, link_states=("STOPPED",))
+    assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 1
+    out = capsys.readouterr().out
+    assert out.splitlines()[-1] == f"{SILENT}; R3 was created; cml_lab.py remove-r3 removes it"
+    assert out.splitlines()[-2] == "R3 BOOTED after 0 s"
+    assert _calls(fake)[-2:] == [("GET", R3_STATE), ("GET", CONSOLE_LOG)]
+    assert _writes(fake)[-1] == ("PUT", R3_START)
+    assert ("GET", f"/labs/{LAB}/links/l3") not in _calls(fake)
+    assert "R3 is BOOTED and linked" not in out
+
+
+def test_a_new_r3_whose_console_holds_a_boot_line_says_which(r3_env, capsys):
+    fake = FakeCML()
+    assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 0
+    out = capsys.readouterr().out
+    assert _console_lines(out) == [BOOT_LINE_SAID]
+    assert f"R3 BOOTED after 0 s\n{BOOT_LINE_SAID}\nthe R1-R3 link is STARTED\n" in out
+
+
+def test_a_new_r3_with_output_but_no_boot_line_passes_with_the_timeout_said(r3_env, capsys):
+    fake = FakeCML(console=CHATTER)
+    assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 0
+    out = capsys.readouterr().out
+    assert _console_lines(out) == [TIMEOUT_SAID]
+    assert out.endswith(LINKED)
+
+
+# Each way the console log can fail to be read; none stops add-r3.
+UNREADABLE = [
+    ({"errors": {("GET", CONSOLE_LOG): 404}}, _unread("HTTP 404")),
+    (
+        {"errors": {("GET", CONSOLE_LOG): urllib.error.URLError("timed out")}},
+        _unread("<urlopen error timed out>"),
+    ),
+    ({"errors": {("GET", CONSOLE_LOG): TimeoutError("read timed out")}}, _unread("read timed out")),
+    # A reply cut short: http.client raises it from the read, and it is not an OSError.
+    ({"errors": {("GET", CONSOLE_LOG): http.client.IncompleteRead(b"x", 9)}}, _unread("IncompleteRead")),
+    ({"console": b"|0000000000"}, _unread("the reply is not JSON")),
+    ({"console": {"log": STUCK_LOG}}, _unread("the reply is not a string")),
+    ({"console": [STUCK_LOG]}, _unread("the reply is not a string")),
+    ({"console": None}, _unread("the reply is not a string")),
+]
+
+
+@pytest.mark.parametrize(("options", "said"), UNREADABLE)
+def test_a_new_r3_whose_console_log_cannot_be_read_passes_with_that_said(r3_env, capsys, options, said):
+    fake = FakeCML(**options)
+    assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 0
+    out = capsys.readouterr().out
+    assert _console_lines(out) == [said]
+    assert f"R3 BOOTED after 0 s\n{said}\nthe R1-R3 link is STARTED\n" in out
+    assert out.endswith(LINKED)
+    assert "|0000000000" not in out
+
+
+def _no_boot_section(fake):
+    for entry in fake.table["/node_definitions/"]:
+        if isinstance(entry, dict):
+            entry.pop("boot", None)
+
+
+def test_without_boot_lines_a_console_with_output_passes_and_a_silent_one_is_still_refused(r3_env, capsys):
+    """The node definition's boot lines tell a boot line from the timeout; a silent console
+    needs none of them to show that R3 has not booted."""
+    fake = FakeCML()
+    _no_boot_section(fake)
+    assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 0
+    assert _console_lines(capsys.readouterr().out) == [
+        "R3's console log holds 690 characters besides whitespace, but the node definition lists no "
+        "boot lines, so whether CML's BOOTED came from one or from the boot timeout is unknown"
+    ]
+    fake = FakeCML(console=STUCK_LOG)
+    _no_boot_section(fake)
+    assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 1
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"{SILENT}; R3 was created; cml_lab.py remove-r3 removes it"
+    )
+
+
+EXISTING_CALLS = [
+    ("GET", "/labs"),
+    ("GET", "/labs/lab-0"),
+    ("GET", f"/labs/{LAB}"),
+    ("GET", "/node_definitions/"),
+    ("GET", "/image_definitions/"),
+    ("GET", TOPOLOGY),
+    ("GET", R3_STATE),
+    ("GET", CONSOLE_LOG),
+    ("GET", f"/labs/{LAB}/links/l3"),
+]
+
+
+@pytest.mark.parametrize(
+    ("options", "said"),
+    [({}, BOOT_LINE_SAID), ({"console": CHATTER}, TIMEOUT_SAID), *UNREADABLE],
+)
+def test_an_existing_booted_r3_gets_its_console_read_before_its_link(r3_env, capsys, options, said):
+    fake = FakeCML(states=("BOOTED",), **options)
+    fake.add_r3_node()
+    assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 0
+    assert _calls(fake) == EXISTING_CALLS
+    assert capsys.readouterr().out.endswith(
+        f"R3 (nxosv9000) is already BOOTED\n{said}\nthe R1-R3 link is STARTED\n"
+    )
+
+
+def test_an_existing_booted_r3_whose_console_is_silent_is_refused_naming_remove_r3(r3_env, capsys):
+    fake = FakeCML(states=("BOOTED",), console=STUCK_LOG, link_states=("STOPPED",))
+    fake.add_r3_node()
+    assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 1
+    assert _calls(fake) == EXISTING_CALLS[:-1]
+    assert _writes(fake) == []
+    out = capsys.readouterr().out
+    assert out.splitlines()[-1] == f"{SILENT}; cml_lab.py remove-r3 removes it"
+    assert "R3 was created" not in out
+
+
+def test_an_existing_r3_still_starting_gets_its_console_read_once_booted(r3_env, capsys):
+    fake = FakeCML(states=("STARTED", "STARTED", "BOOTED"), console=STUCK_LOG)
+    fake.add_r3_node()
+    code, clock = _r3(r3_env, fake, "add-r3", "nxosv9000")
+    assert code == 1 and clock.sleeps == [15]
+    assert _calls(fake)[-3:] == [("GET", R3_STATE), ("GET", R3_STATE), ("GET", CONSOLE_LOG)]
+    assert capsys.readouterr().out.endswith(
+        f"R3 BOOTED after 15 s\n{SILENT}; cml_lab.py remove-r3 removes it\n"
+    )
+
+
+MARKER = "console-secret-marker"
+
+
+@pytest.mark.parametrize(
+    "console",
+    [
+        f"{HEALTHY_LOG}\r\nusername admin password {MARKER} role network-admin\r\n",
+        f"{CHATTER}username admin password {MARKER}\r\n",
+        f"pw {MARKER}",  # short enough to count as silent
+        f"User Access Verification {MARKER}",
+    ],
+)
+@pytest.mark.parametrize("existing", [False, True])
+def test_nothing_the_console_log_says_reaches_the_output(r3_env, capsys, console, existing):
+    fake = FakeCML(console=console)
+    if existing:
+        fake.add_r3_node()
+    _r3(r3_env, fake, "add-r3", "nxosv9000")
+    out = capsys.readouterr().out
+    assert len(_console_lines(out)) == 1
+    assert MARKER not in out
+    assert "invented boot output" not in out
 
 
 @pytest.mark.parametrize("state", ["BOOTED", "STARTED"])  # booted, and still booting

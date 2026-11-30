@@ -32,12 +32,18 @@ that is not as it needs, and once R3 exists every such line ends by naming remov
 request paths and bodies come from Cisco's own client (virl2_client 2.7). Two of its
 assumptions were settled on the sandbox's CML 2.7.2 on 2026-11-21, by an IOSv R3 and then an
 NX-OS R3: the server kept `configuration` sent as one string, and it linked a running IOL R1 to
-the new node. The notes where the calls are made say so. Exit 2 is bad usage or a missing
-login. Standard library only, and outside ncv like the rest of scripts/lab.
+the new node. The notes where the calls are made say so. Once CML says R3 is BOOTED, add-r3
+reads R3's console log (a GET of /labs/{id}/nodes/{id}/consoles/0/log) and says only how many
+characters it holds and which of the node definition's boot lines, if any, is in it; the log
+itself can hold configuration lines with passwords, so it is never printed, saved, or logged. A
+silent console stops add-r3 with exit 1. That call is UNVERIFIED on a real CML: no add-r3 has
+made it yet (see SILENT_CHARACTERS). Exit 2 is bad usage or a missing login. Standard library
+only, and outside ncv like the rest of scripts/lab.
 """
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -394,8 +400,19 @@ POLL_SECONDS = 15
 # 177 s after STARTED (the iosv timeout is 180 s), and add-r3's poll first saw it at 181 s. That
 # R3 did boot; its console log was not read, so that its BOOTED came from the timeout is inferred
 # from the timing only. Both timeouts are shorter than BOOT_SECONDS, so on those platforms this
-# limit cannot catch a stuck boot.
+# limit cannot catch a stuck boot. That is why add-r3 reads R3's console log once CML says BOOTED
+# (see _check_console): a silent console is refused, and a console without any of the node
+# definition's boot lines is said so, with the reminder that BOOTED also comes from the timeout.
 BOOT_SECONDS = 20 * 60  # an NX-OS 9000v is said to take 5 to 15 minutes; IOSv one to three
+# The console add-r3 reads R3's log from: 0 is the first serial line.
+CONSOLE = 0
+# Fewer printed characters than this on R3's console, whitespace not counted, and the console
+# counts as silent: R3 has not booted, whatever CML's state says. The first number is observed:
+# on 2026-11-21 the stuck NX-OS R3's console log held 12 characters, `|0000000000|`, 36 minutes
+# after its start. That a Cisco image prints far more than 100 characters while it boots is an
+# assumption no capture has checked: no console log of a virtual-machine node that had just
+# booted has been read, so this limit is UNVERIFIED on a real CML. 0 turns the refusal off.
+SILENT_CHARACTERS = 100
 # Still QUEUED, DEFINED_ON_CORE, or STOPPED this long after the start: R3 will not boot.
 NOT_STARTED_SECONDS = 3 * 60
 STOP_SECONDS = 3 * 60
@@ -575,6 +592,63 @@ def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _definition(definitions, node_definition: str):
+    """The entry for `node_definition` in the /node_definitions/ listing, or None."""
+    return next((d for d in definitions if isinstance(d, dict) and d.get("id") == node_definition), None)
+
+
+def boot_lines(definitions, node_definition: str) -> tuple[str, ...] | None:
+    """The console lines that make CML set `node_definition`'s node BOOTED before its boot
+    timeout, from the boot section the /node_definitions/ listing gives it, or None when the
+    listing gives none. They are the node definition's, not the node's, so they may be printed."""
+    lines = _dig(_definition(definitions, node_definition), "boot", "completed")
+    if not isinstance(lines, list) or not lines or not all(isinstance(x, str) and x for x in lines):
+        return None
+    return tuple(lines)
+
+
+class ConsoleReading(NamedTuple):
+    """What a console log shows, without anything it says: how many characters the node printed,
+    whitespace not counted, and the first of the node definition's boot lines found in it."""
+
+    printed: int
+    completed: str | None
+
+
+def console_reading(log: str, completed) -> ConsoleReading:
+    """The reading of console log `log` against the boot lines `completed`. A console log can
+    hold configuration lines with passwords, so only the count and a boot line, which comes from
+    the node definition, leave here."""
+    printed = sum(1 for char in log if not char.isspace())
+    found = next((line for line in completed if line and line in log), None)
+    return ConsoleReading(printed, found)
+
+
+def console_report(reading: ConsoleReading, lines: tuple[str, ...] | None) -> tuple[str, bool]:
+    """(the line to print, whether R3 has plainly not booted) once CML says BOOTED, from the
+    reading of R3's console log and the node definition's boot lines (None when it lists none).
+    A boot line found settles it whatever the size: R3 printed a line CML takes as booted.
+    Without one, fewer than SILENT_CHARACTERS printed characters means R3 has not booted."""
+    if reading.completed is not None:
+        return f"{R3}'s console log holds CML's boot line \"{reading.completed}\"", False
+    held = f"{R3}'s console log holds {reading.printed} characters besides whitespace"
+    if reading.printed < SILENT_CHARACTERS:
+        return (
+            f"{R3} has not booted: its console log holds only {reading.printed} characters besides "
+            "whitespace; CML sets BOOTED when the node definition's boot timeout runs out, not only "
+            "on a boot line"
+        ), True
+    if lines is None:
+        return (
+            f"{held}, but the node definition lists no boot lines, so whether CML's BOOTED came "
+            "from one or from the boot timeout is unknown"
+        ), False
+    return (
+        f"{held} and none of CML's boot lines; CML also sets BOOTED when the node definition's "
+        f"boot timeout runs out, so {R3} may still be starting"
+    ), False
+
+
 class Refusal(Exception):
     """add-r3 or remove-r3 met something not as it needs: the message says what, in one line."""
 
@@ -672,10 +746,7 @@ def _existing_link(nodes, interfaces, links, node_id: str, platform: Platform):
 
 
 def _check_memory(call, definitions, platform: Platform, say) -> None:
-    entry = next(
-        (d for d in definitions if isinstance(d, dict) and d.get("id") == platform.node_definition), None
-    )
-    ram = _dig(entry, "sim", "linux_native", "ram")
+    ram = _dig(_definition(definitions, platform.node_definition), "sim", "linux_native", "ram")
     try:
         stats = call("GET", "/system_stats")
     except (OSError, ValueError) as err:
@@ -742,8 +813,8 @@ def _wait_booted(call, lab_id: str, node_id: str, say, sleep, now) -> None:
     STOPPED then means it stopped and will not boot without another start. A STOPPED seen earlier
     than that is let pass: the start may not have reached the node yet. BOOTED is only CML's
     state, which it also sets at the node definition's boot timeout (see BOOT_SECONDS), so a
-    return from here does not prove that R3 booted. Nothing here reads R3's console or CML's
-    statistics for it."""
+    return from here does not prove that R3 booted. This poll reads only R3's state; add-r3 reads
+    R3's console log afterwards, in _check_console, and nothing reads CML's statistics for it."""
     path = f"{_node_path(lab_id, node_id)}/state"
     began = now()
     while True:
@@ -764,6 +835,48 @@ def _wait_booted(call, lab_id: str, node_id: str, say, sleep, now) -> None:
         sleep(POLL_SECONDS)
 
 
+def _console_log_path(lab_id: str, node_id: str) -> str:
+    return f"{_node_path(lab_id, node_id)}/consoles/{CONSOLE}/log"
+
+
+def _unread(reason: str) -> str:
+    return f"{R3}'s console log could not be read ({reason}); CML's BOOTED is all that is known of its boot"
+
+
+def _check_console(call, lab_id: str, node_id: str, lines: tuple[str, ...] | None, say) -> None:
+    """Once CML says BOOTED: read R3's console log and say in one line what it shows, refusing
+    when the console is silent (console_report). The log never reaches `say`: only what
+    console_reading takes from it does. A log that cannot be read is said and let pass, an HTTP
+    error by its code only and a reply cut short by its type only. That includes a 404, which
+    CML gives when a console has no log: it may mean R3 printed nothing, and it is let pass, since
+    on a call no add-r3 has made it may as well mean a wrong path. UNVERIFIED on a real CML: the
+    call and its reply, one JSON string, are from CML 2.7.2's API description and one read of the
+    stuck NX-OS R3's log on 2026-11-21, made outside add-r3."""
+    path = _console_log_path(lab_id, node_id)
+    try:
+        log = call("GET", path)
+    except urllib.error.HTTPError as err:
+        say(_unread(f"GET {path}: HTTP {err.code}"))
+        return
+    except OSError as err:
+        say(_unread(f"GET {path}: {err}"))
+        return
+    except http.client.HTTPException as err:  # IncompleteRead, BadStatusLine: not OSErrors
+        # The type only: an IncompleteRead carries the part of the log it read.
+        say(_unread(f"GET {path}: {type(err).__name__}"))
+        return
+    except ValueError:
+        say(_unread(f"GET {path}: the reply is not JSON"))
+        return
+    if not isinstance(log, str):
+        say(_unread(f"GET {path}: the reply is not a string"))
+        return
+    line, silent = console_report(console_reading(log, lines or ()), lines)
+    if silent:
+        raise Refusal(line)
+    say(line)
+
+
 def _start_link(call, lab_id: str, link_id: str, say) -> None:
     """Make sure the R1-R3 link is STARTED: start it once if it is not, and refuse if it still
     is not. A link added while R1 runs may stay down otherwise."""
@@ -778,9 +891,10 @@ def _start_link(call, lab_id: str, link_id: str, say) -> None:
     say(f"the R1-{R3} link is STARTED")
 
 
-def _resume(call, lab_id: str, node_id: str, topology, platform: Platform, say, sleep, now) -> int:
+def _resume(call, lab_id: str, node_id: str, topology, platform: Platform, lines, say, sleep, now) -> int:
     """An R3 that already exists: done when it is the requested platform and BOOTED, the boot
-    poll resumed when it is that platform and still starting, refused otherwise."""
+    poll resumed when it is that platform and still starting, refused otherwise. Its console is
+    checked once it is BOOTED, as for a new R3."""
     nodes, interfaces, links = topology
     definition = nodes[node_id].get("node_definition")
     state = _state_of(_ask(call, "GET", f"{_node_path(lab_id, node_id)}/state"))
@@ -795,17 +909,22 @@ def _resume(call, lab_id: str, node_id: str, topology, platform: Platform, say, 
             "cml_lab.py remove-r3 removes it"
         )
     if state == "BOOTED":
-        say(f"{R3} ({definition}) is already booted")
+        say(f"{R3} ({definition}) is already BOOTED")
     else:
         say(f"{R3} ({definition}) is {state}; waiting for it to boot")
         _wait_booted(call, lab_id, node_id, say, sleep, now)
+    try:
+        _check_console(call, lab_id, node_id, lines, say)
+    except Refusal as why:
+        raise Refusal(f"{why}; cml_lab.py remove-r3 removes it") from None
     _start_link(call, lab_id, link_id, say)
     return 0
 
 
 def add_r3(call, title: str, name: str, password: str, say, sleep=time.sleep, now=time.monotonic) -> int:
-    """add-r3 <name>: R3 on that platform, linked to R1 Ethernet0/3 and booted. Exit 0 when R3 is
-    BOOTED and its link STARTED, 1 at the first thing that is not as needed."""
+    """add-r3 <name>: R3 on that platform, linked to R1 Ethernet0/3 and BOOTED by CML's state.
+    Exit 0 when R3 is BOOTED, its console not found silent, and its link STARTED, 1 at the first
+    thing that is not as needed."""
     platform = PLATFORM_TABLE[name]
     definition = platform.node_definition
     created = False
@@ -826,11 +945,12 @@ def add_r3(call, title: str, name: str, password: str, say, sleep=time.sleep, no
         if not images:
             raise Refusal(f"node definition {definition} has no image")
         say(f"node definition {definition}: images {', '.join(images)}")
+        lines = boot_lines(listings["node_definitions"], definition)
         topology = _read_topology(call, lab_id)
         nodes, interfaces, links = topology
         existing = _labelled_r3(nodes)
         if existing is not None:
-            return _resume(call, lab_id, existing, topology, platform, say, sleep, now)
+            return _resume(call, lab_id, existing, topology, platform, lines, say, sleep, now)
         spare = _free_spare(nodes, interfaces, links)
         say(f"{SPARE[0]} {SPARE[1]} is free")
         _check_memory(call, listings["node_definitions"], platform, say)
@@ -851,8 +971,9 @@ def add_r3(call, title: str, name: str, password: str, say, sleep=time.sleep, no
         _ask(call, "PUT", f"{_node_path(lab_id, node_id)}/state/start")
         say(f"started {R3}; polling every {POLL_SECONDS} s for up to {BOOT_SECONDS // 60} minutes")
         _wait_booted(call, lab_id, node_id, say, sleep, now)
+        _check_console(call, lab_id, node_id, lines, say)
         _start_link(call, lab_id, link_id, say)
-        say(f"{R3} is booted and linked to {SPARE[0]} {SPARE[1]}; cml_lab.py remove-r3 takes it out")
+        say(f"{R3} is BOOTED and linked to {SPARE[0]} {SPARE[1]}; cml_lab.py remove-r3 takes it out")
         return 0
     except Refusal as why:
         say(f"{why}; {CREATED}" if created else str(why))
