@@ -263,7 +263,7 @@ def _refusals_at(prompt: str, os_name: str | None = None) -> list[tuple[str, boo
     after it."""
     found = []
     for statement in connect_guard(os_name).statements:
-        if re.search(statement.pattern, prompt):
+        if re.search(statement.pattern, prompt, re.DOTALL):
             with pytest.raises(ConnectGuardError) as raised:
                 statement.action(object())
             found.append((str(raised.value), statement.loop_continue))
@@ -333,17 +333,29 @@ GUARDED_PROMPT_EXAMPLES = [
     ("Would you like to enter the initial configuration dialog? [yes/no]:", FIRST_BOOT_REFUSAL),
     ("Would you like to enter the basic configuration dialog (yes/no):", FIRST_BOOT_REFUSAL),
     ("Would you like to enter basic management setup? [yes/no]: ", FIRST_BOOT_REFUSAL),
+    # Forms Unicon's own statements miss, which its prompt recovery or password handler would
+    # still answer: the rows are wider than Unicon's patterns on purpose.
+    ("Would you like to enter the initial configuration dialog? (yes/no) [no]:", FIRST_BOOT_REFUSAL),
+    ("Confirm password for admin:", NEW_PASSWORD_REFUSAL),
+    ("Do you want to enable admin vdc (yes/no) [y]:", ADMIN_VDC_REFUSAL),
+    ("Enable the SNMP port? (yes/no) [n]:", SNMP_PORT_REFUSAL),
+    ("Boot up system with default vdc (yes/no) [n]:", DEFAULT_VDC_REFUSAL),
     ("Enter enable secret:", FIRST_BOOT_REFUSAL),
     ("  Confirm enable secret: ", FIRST_BOOT_REFUSAL),
     ("Enter your selection [2]: ", FIRST_BOOT_REFUSAL),
     ("Enter your encryption selection [2]: ", FIRST_BOOT_REFUSAL),
-    ("loader > ", LOADER_REFUSAL),
-    ("booting...\r\nLoader>", LOADER_REFUSAL),
-    ("\x1b[6nloader > ", LOADER_REFUSAL),  # as Unicon's mock device prints it
     ("rommon 1 > ", ROMMON_REFUSAL),
     ("rommon1>", ROMMON_REFUSAL),
     ("grub>", ROMMON_REFUSAL),
     ("switch: ", ROMMON_REFUSAL),
+    ("\x1b[?25hswitch: ", ROMMON_REFUSAL),  # after a private-mode escape sequence
+    ("booting...\r\nrommon 2 > ", ROMMON_REFUSAL),
+    ("grub> \x1b[?25h", ROMMON_REFUSAL),  # an escape sequence after it, as Unicon's pattern allows
+    # A healthy router whose user prompt ends like a ROMMON prompt. Unicon takes it for ROMMON
+    # and sends `boot`, so the guard refuses it as well.
+    ("lab-rommon>", ROMMON_REFUSAL),
+    ("lab-rommon1>", ROMMON_REFUSAL),
+    ("lab-grub>", ROMMON_REFUSAL),
     ("\x1b[H\x1b[Jgrub> ", ROMMON_REFUSAL),  # after the escape sequences of a GRUB screen
     ("\x1b[?25hrommon 1 > ", ROMMON_REFUSAL),  # after a private-mode escape sequence
     ("\x1b[6n+>", TCL_CONTINUATION_REFUSAL),
@@ -375,6 +387,10 @@ def test_a_platforms_modes_add_no_second_refusal_at_a_guarded_prompt(fake_unicon
         # NX-OS. Unicon alone sends `load-nxos` from boot mode, after `end` from its configuration
         # mode; `end` from configuration mode, and `no` when the device then asks about
         # uncommitted changes; from the others `exit`, twice or more from a nested one.
+        ("nxos", "loader > ", LOADER_REFUSAL),
+        ("nxos", "booting...\r\nLoader>", LOADER_REFUSAL),
+        ("nxos", "\x1b[6nloader > ", LOADER_REFUSAL),  # as Unicon's mock device prints it
+        ("nxos", "core-uploader>", LOADER_REFUSAL),  # a hostname Unicon takes for the loader
         ("nxos", "switch(boot)# ", BOOT_MODE_REFUSAL),
         ("nxos", "R3(boot)#", BOOT_MODE_REFUSAL),
         ("nxos", "switch(boot)(config)# ", BOOT_MODE_REFUSAL),
@@ -460,6 +476,9 @@ def test_the_guard_stops_at_each_mode_with_that_modes_refusal(fake_unicon, os_na
         # On IOS XE and IOS, and on any other platform, Unicon takes a boot-mode prompt for an
         # ordinary enable prompt.
         ("iosxe", "R1(boot)#"),
+        ("iosxe", "loader>"),
+        ("iosxe", "core-uploader>"),
+        ("ios", "Loader >"),
         ("ios", "Switch(boot)#"),
         (None, "switch(boot)#"),
         # A mode prompt left behind by an earlier command, with the ordinary prompt after it:
@@ -493,7 +512,6 @@ def test_the_guard_leaves_each_platforms_ordinary_prompts_to_unicon(fake_unicon,
 def test_each_refusal_names_its_prompt_in_ncvs_own_words():
     assert [refusal for _, refusal in GUARDED_PROMPTS] == [
         "device is at a first-boot setup dialog; ncv will not answer it",
-        "device is at a loader prompt (loader >); ncv will not boot it",
         "device is at a ROMMON prompt (rommon >, grub> or switch:); ncv will not boot it",
         'device is at the question "Do you want to enable admin vdc"; ncv will not answer it',
         'device is at the question "Enable the SNMP port?"; ncv will not answer it',
@@ -509,6 +527,7 @@ def test_each_mode_refusal_names_its_mode_in_ncvs_own_words():
     at_a_shell = "device is at a Linux shell prompt (bash or guest shell); ncv will not exit it"
     assert {os_name: [refusal for _, refusal in modes] for os_name, modes in GUARDED_MODES.items()} == {
         "nxos": [
+            "device is at a loader prompt (loader >); ncv will not boot it",
             "device is at a boot-mode prompt (switch(boot)#); ncv will not load NX-OS from it",
             in_configuration,
             at_a_shell,
@@ -689,11 +708,13 @@ def test_every_guard_action_takes_spawn_the_way_unicon_requires(fake_unicon, os_
         "R1(config-if)#",
         "Router(maint-mode)#",
         "bash-4.3# ",
-        # Hostnames that end like a loader prompt, at an ordinary user prompt.
+        # Hostnames that end like a loader prompt, at an ordinary user prompt: only NX-OS has a
+        # loader state.
         "core-uploader>",
         "bootloader> ",
-        "lab-rommon>",
-        "lab-grub>",
+        "loader>",
+        # A login prompt that ends like a Catalyst boot loader's `switch:`.
+        "Password for switch:",
         # The words of a guarded prompt inside ordinary output, which is not a prompt.
         "This switch: property of the lab\r\nR1>",
         # A ROMMON or Tcl continuation prompt left behind, with the ordinary prompt after it.

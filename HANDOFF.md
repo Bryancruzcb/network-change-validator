@@ -38,6 +38,11 @@ machine never loaded NX-OS, and Catalyst 8000V has not been tried.
   CML's BOOTED".
 - PRs #18, #20, and #19 went in as fast-forwards, in that order: `68f85d8` is PR #18's commit
   on `main`, PR #20's two commits follow it, and PR #19's one commit follows those.
+- PR #21 makes the guard refuse a healthy router at `lab-rommon>` and an NX-OS switch at
+  `core-uploader>`, where Unicon would send `boot`, and keeps its question rows wider than
+  Unicon's own statements, a decision measured on the mock devices. It went in as a
+  fast-forward. See "PR #21, the guard's ROMMON and loader rows, and why its question rows
+  stay wide".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -805,9 +810,56 @@ not known; if it does not, a boot line from an earlier boot of an existing R3 wo
 boot that stuck. The whole log is read, so for an R3 that has run a long time it can be
 megabytes. `scripts/lab/README.md` and `docs/LIVE.md` describe the check.
 
+### PR #21, the guard's ROMMON and loader rows, and why its question rows stay wide
+
+This closes the two guard items "Open" listed after PR #20, offline only. Nothing here touched a
+lab.
+
+What changed in `src/ncv/live.py`. The ROMMON row of `GUARDED_PROMPTS` is now the pattern of the
+ROMMON state that Unicon 26.8's generic, IOS, and IOS XE plugins share,
+`^(.*?)(rommon[\s\d]*>|switch:|grub>)\s*(\x1b\S+)?$`, written as
+`(rommon[\s\d]*>|grub>)\s*(\x1b\S+)?$` found anywhere, which matches the same text under
+Unicon's `re.DOTALL`. So a healthy router at `lab-rommon>`, `lab-rommon1>`, or `lab-grub>` is
+refused where Unicon would send `boot`. One part stays narrower than Unicon's: the bare `switch:`
+of a Catalyst boot loader must still start a line, so that a login prompt such as `Password for
+switch:` is not refused. The loader row moved into `GUARDED_MODES["nxos"]` as the pattern of
+Unicon's NX-OS loader state, `[Ll]oader\s*>` found anywhere, which has no end anchor. Unicon's
+other plugins have no loader state, so on IOS XE and IOS a router named `loader` or
+`core-uploader` is no longer refused, while an NX-OS switch at `core-uploader>` is, like the
+`leaf-module-1` switch of PR #20. Against `main` at `d963881`, the three new mock-device tests
+failed with Unicon's keystrokes in the device's log: `dir bootflash:` and more at an IOS XE
+`lab-rommon>`, `boot` at an IOS one, and `boot` at an NX-OS `core-uploader>`.
+
+Why the question rows stay wider than Unicon's. The first-boot, new-password, and NX-OS question
+rows match their words anywhere, and on every platform, while Unicon's own statements for those
+prompts are longer and only the NX-OS plugin has the NX-OS ones. Narrowing the rows was measured,
+on Unicon 26.8's mock devices with the guard changed for each case, and it lets keys through. With
+the setup-dialog part of the first-boot row narrowed to Unicon's own pattern, a question that
+pattern misses, `Would you like to enter the initial configuration dialog? (yes/no) [no]:`, got a
+return, Ctrl-U, Ctrl-Z, and Ctrl-^ from Unicon's prompt recovery. With the admin-VDC row left out,
+the NX-OS question on a device whose testbed says `iosxe` got a return, Ctrl-^, and Ctrl-C. A
+return takes the question's default. With the new-password row narrowed to Unicon's
+`^(Enter new password|Confirm password):\s*$`, a `Confirm password:` below another line was still
+refused and nothing was typed, so that case shows no gap; the row stays wide because Unicon's
+password handler, `^.*[Pp]assword( for )?(\S+)?: ?$`, also takes forms such as `Confirm password
+for admin:` and would type the login password there, which is read from the pattern, not
+measured. So the rows stay as they are, and tests now pin them. Their cost stays too: those words
+anywhere in a healthy device's connect output fail the capture, with nothing sent. No recorded text
+matches any row.
+
+Tests. `tests/test_live.py` matches the guard's patterns with `re.DOTALL`, as Unicon does, and
+pins each new decision: every change above, undone one at a time on a copy of `src/`, fails at
+least one test (10 changes). `tests/test_live_unicon.py` has five more mock-device cases, the
+three hostnames above and the two questions measured above, and its check of Unicon's mock data
+now holds every guard row, not only the mode rows, away from a prompt that only enable or user
+mode take (see "Test count").
+
+Not verified: anything on a real device. What a real NX-OS console prints around a loader prompt,
+and whether a real login prompt ends in `switch:` at the start of a line, are not known.
+
 ## Test count
 
-**953 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**973 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -908,14 +960,28 @@ because their pinned output changed: the call order now has the console GET betw
 poll and the link, with the `R3 is BOOTED and linked` closing line, and the `already BOOTED`
 line. That made 953.
 
+PR #21 adds 20. 15 are in `tests/test_live.py` (257 before, 272 now), on a fake Unicon: 8 more
+guarded-prompt examples, 11 new less the three loader examples that moved to the NX-OS modes
+(`lab-rommon>`, `lab-rommon1>`, and `lab-grub>`; a `switch:` after a private-mode escape
+sequence; a ROMMON prompt below another line and one followed by an escape sequence; the
+setup-dialog question and three NX-OS questions in forms Unicon's own patterns miss; and
+`Confirm password for admin:`); 4 NX-OS loader examples among the mode prompts, one of them
+`core-uploader>`; and 3 prompts IOS XE and IOS leave alone, `loader>`, `core-uploader>`, and
+`Loader >`. Among the ordinary prompts of every platform, `loader>` and `Password for switch:`
+took the place of `lab-rommon>` and `lab-grub>`. 5 are in `tests/test_live_unicon.py` (73
+before, 78 now), on real Unicon and its mock devices: a healthy router at `lab-rommon>` on IOS
+XE and on IOS, an NX-OS switch at `core-uploader>`, the setup-dialog question on IOS, and the
+NX-OS admin-VDC question on a device whose testbed says `iosxe`, each refused with nothing
+typed. Those 78 are skipped without Unicon and Genie. That made 973.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 880 passed, 73 skipped (on Windows: 800 passed, 153 skipped;
-                                       # with the lab extra installed: 953 passed)
+python3 -m pytest                      # 895 passed, 78 skipped (on Windows: 815 passed, 158 skipped;
+                                       # with the lab extra installed: 973 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -947,15 +1013,19 @@ python -m venv .venv
   asserts `device.configure` is never called. ncv does not let Unicon's connect change the
   device either: `connect_for_capture` empties Unicon's initialization commands and passes it a
   `connect_reply` guard that fails the connection, with nothing sent, at every prompt in
-  `GUARDED_PROMPTS`: a first-boot setup dialog, a loader or ROMMON prompt, the admin-VDC,
+  `GUARDED_PROMPTS`: a first-boot setup dialog, a ROMMON prompt, the admin-VDC,
   SNMP-port, and default-VDC questions, a new-password prompt, and a Tcl continuation prompt.
   The guard also fails the connection at every mode `GUARDED_MODES` lists for the device's
-  `os`: configuration mode, a shell, a line card or debug prompt, NX-OS boot mode, and on IOS XE
+  `os`: configuration mode, a shell, a line card or debug prompt, the NX-OS loader and boot
+  mode, and on IOS XE
   maintenance mode, the Tcl shell, the configlet modes, and a macro prompt. Unicon would
   otherwise boot the device, answer the prompt, or leave the mode during a capture. On IOS XE
   the connect also passes `operating_mode=True`, which keeps Unicon's plugin from sending `pnpa
   service discovery stop` to a device in controller mode. A new prompt goes into
-  `GUARDED_PROMPTS` and a new mode into `GUARDED_MODES`, each with its own refusal. The mode
+  `GUARDED_PROMPTS` and a new mode into `GUARDED_MODES`, each with its own refusal. The
+  question rows stay wider than Unicon's own statements and apply to every `os`: Unicon's prompt
+  recovery and password handler answer forms its statements miss (see "PR #21, the guard's
+  ROMMON and loader rows, and why its question rows stay wide"). The mode
   rows stay per `os`: NX-OS's `switch(maint-mode)#` and IOS XE's and IOS's `R1(boot)#` are
   enable prompts and must stay capturable. `tests/test_live_unicon.py` must still pass where
   the `lab` extra is installed.
@@ -1019,24 +1089,12 @@ What is open:
   verified: any real device in any of those modes; a platform plugin with states of its own,
   such as ACI or SD-WAN, or a dual-RP connection; and any other `os`, which gets no mode rows. A Unicon
   release that adds a state fails `tests/test_live_unicon.py` where the `lab` extra is
-  installed, and nowhere else. An NX-OS switch whose hostname ends like `module-1` or `bash-1`
-  cannot be captured: Unicon would log it out, so ncv refuses it. The guard also cannot stop the
+  installed, and nowhere else. An NX-OS switch whose hostname ends like `module-1` or `bash-1`,
+  or whose prompt ends like `loader>`, and an IOS or IOS XE router whose user prompt ends like
+  `rommon>` or `grub>`, cannot be captured: Unicon would log it out or boot it, so ncv refuses
+  it. The guard also cannot stop the
   return Unicon presses on a console that prints nothing, whatever mode that console is in
   (`docs/LIVE.md`, "Collection behavior").
-- **A hostname that ends like a ROMMON prompt** (`src/ncv/live.py`): the ROMMON and loader rows
-  of `GUARDED_PROMPTS` match only where a prompt starts, so the guard leaves `lab-rommon>` and
-  `lab-grub>` to Unicon. On the mock devices Unicon then typed `dir bootflash:` and `boot` at a
-  healthy IOS XE router in user mode with such a name, and `boot` at an IOS one. Decide whether
-  those rows should match where Unicon's patterns do, as the mode rows do; `tests/test_live.py`
-  currently pins that those hostnames are not refused.
-- **Prompt rows wider than Unicon's** (`src/ncv/live.py`): the first-boot, new-password, and
-  NX-OS question rows have no end anchor, and they and the loader row apply to every `os`. So
-  the words `Enter new password` or `Do you want to enable admin vdc` anywhere in a healthy
-  device's connect output, or a router named exactly `loader`, would fail the capture, with
-  nothing sent. No recorded text matches any row. Narrowing them to Unicon's own, longer
-  patterns (the questions with their `(yes/no) [..]:` endings, and the new-password prompt
-  anchored as Unicon anchors it), and the NX-OS questions to `GUARDED_MODES["nxos"]`, has not
-  been done.
 - **No IOS XE capture has run with `operating_mode=True`** (`src/ncv/live.py`): the argument
   was seen to skip the IOS XE plugin's controller-mode step on Unicon's mock devices only. Every
   recorded IOS XE capture connected without it, and that connect sent a return and `show

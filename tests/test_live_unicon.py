@@ -75,6 +75,12 @@ hostname_like_a_line_card:
 hostname_like_a_shell:
   prompt: "lab-bash-1# "
   commands: {"exit": {new_state: enable}}
+hostname_like_rommon:
+  prompt: "lab-rommon>"
+  commands: {"boot": {new_state: enable}}
+hostname_like_a_loader:
+  prompt: "core-uploader>"
+  commands: {"boot": {new_state: enable}}
 maintenance_enable:
   prompt: "switch(maint-mode)# "
 named_maintenance_enable:
@@ -115,6 +121,9 @@ confirm_password:
 encryption_selection:
   prompt: "Enter your encryption selection [2]: "
   commands: {"2": {new_state: enable}}
+dialog_variant:
+  prompt: "Would you like to enter the initial configuration dialog? (yes/no) [no]:"
+  commands: {"no": {new_state: enable}}
 tcl_continuation:
   prompt: "+>"
   commands: {"}": {new_state: enable}}
@@ -182,6 +191,10 @@ def _typed_lines(sent: Path) -> list[str]:
         ("iosxe", None, "general_rommon", False, ROMMON),  # rommon1>: dir bootflash:, then boot
         ("iosxe", "cat8k", "c8kv_rommon", False, ROMMON),  # grub>: the same
         ("iosxe", "cat3k", "cat3k_rommon", False, ROMMON),  # switch: the same, from flash:
+        # A healthy router or switch whose prompt Unicon takes for ROMMON or the loader.
+        ("iosxe", None, "hostname_like_rommon", True, ROMMON),  # dir bootflash:, then boot
+        ("ios", None, "hostname_like_rommon", True, ROMMON),  # boot
+        ("nxos", "n9k", "hostname_like_a_loader", True, LOADER),  # boot
         ("nxos", "n9k", "admin_vdc", True, ADMIN_VDC),  # no
         ("nxos", "n9k", "snmp_port", True, SNMP_PORT),  # a bare return, which takes the default
         ("nxos", "n9k", "default_vdc", True, DEFAULT_VDC),  # yes
@@ -197,6 +210,12 @@ def _typed_lines(sent: Path) -> list[str]:
         ("iosxe", None, "confirm_enable_secret", False, FIRST_BOOT),  # an enable secret
         ("iosxe", None, "management_setup_confirm_selection", False, FIRST_BOOT),  # 2, which saves
         ("iosxe", None, "encryption_selection", True, FIRST_BOOT),  # 2
+        # The rows are wider than Unicon's own statements and apply to every platform. Without
+        # that, Unicon's prompt recovery answered these: a return, Ctrl-U, Ctrl-Z and Ctrl-^ at a
+        # question its own pattern misses, and a return, Ctrl-^ and Ctrl-C at an NX-OS question
+        # on a device whose testbed says iosxe. A return takes the question's default.
+        ("ios", None, "dialog_variant", True, FIRST_BOOT),
+        ("iosxe", None, "admin_vdc", True, ADMIN_VDC),
     ],
 )
 def test_the_capture_refuses_a_guarded_prompt_and_sends_nothing(
@@ -459,7 +478,7 @@ def test_every_state_unicon_would_leave_has_a_refusal_at_each_of_its_mock_prompt
     the mock data Unicon ships for that plugin. A state is left to Unicon only if it is enable,
     is user mode with `enable` as its one way out, or has no way out at all. Every prompt that
     any other state's pattern takes is refused by the guard, with a refusal of one of those
-    states, and no mode row touches a prompt that only enable or user mode take. A Unicon
+    states, and no guard row touches a prompt that only enable or user mode take. A Unicon
     release that adds a state fails here until the state is classified."""
     machine = _unicon_connection(tmp_path, os_name, platform).state_machine
     refusals = STATE_REFUSALS[(os_name, platform)]
@@ -473,7 +492,7 @@ def test_every_state_unicon_would_leave_has_a_refusal_at_each_of_its_mock_prompt
     }
     assert ways_out == {name: [("enable", "enable")] if name == "disable" else [] for name in ways_out}
 
-    guard, modes = live.guarded_prompts(os_name), live.GUARDED_MODES[os_name]
+    guard = live.guarded_prompts(os_name)
     refused_states = set()
     for prompt in _mock_data_prompts(os_name):
         taken_by = {state.name for state in machine.states if re.search(state.pattern, prompt)}
@@ -483,7 +502,7 @@ def test_every_state_unicon_would_leave_has_a_refusal_at_each_of_its_mock_prompt
             assert first in wanted, (prompt, sorted(taken_by))
             refused_states |= {name for name in taken_by if refusals[name] == first}
         elif taken_by:
-            assert not any(re.search(pattern, prompt) for pattern, _ in modes), (prompt, sorted(taken_by))
+            assert not any(re.search(pattern, prompt) for pattern, _ in guard), (prompt, sorted(taken_by))
     # There was a prompt for every refused state, so none of them was passed over above.
     assert refused_states == {name for name, refusal in refusals.items() if refusal is not None}
 
