@@ -24,6 +24,7 @@ import pytest
 import yaml
 
 from ncv import live
+from ncv.snapshot import load_snapshot
 
 MOCK_DEVICE = Path(sys.executable).with_name("mock_device_cli")
 pytestmark = pytest.mark.skipif(
@@ -43,11 +44,61 @@ NEW_PASSWORD = (
     "device is at a new-password prompt (Enter new password or Confirm password); ncv will not set a password"
 )
 TCL_CONTINUATION = "device is at a Tcl shell continuation prompt (+>); ncv will not type into it"
+CONFIG_MODE = "device is in configuration mode (a prompt like (config)#); ncv will not leave it"
+MAINTENANCE_MODE = "device is in maintenance mode ((maint-mode)#); ncv will not stop maintenance"
+SHELL = "device is at a Linux shell prompt (bash or guest shell); ncv will not exit it"
+LINE_CARD = "device is at a line card prompt (module-1# or root@lc1); ncv will not exit it"
+DEBUG_PROMPT = "device is at a debug prompt (Linux(debug)#, sqlite> or L2RIBCLIENT>); ncv will not exit it"
+TCL_SHELL = "device is in the Tcl shell ((tcl)#); ncv will not exit it"
+CONFIGLET_MODE = "device is in a configlet mode ((acm)#, (syntax)# or (rules)#); ncv will not leave it"
+MACRO = "device is at a macro prompt ({..} > or then.else.fi>); ncv will not type into it"
 
 # Prompts Unicon's own mock data does not have. Each question accepts the answer Unicon would
 # give and then shows an enable prompt, so a guard that misses it fails its test in seconds
 # instead of repeating the answer until the connection times out.
 MOCK_PROMPTS = """\
+dual_stage_uncommitted:
+  prompt: "switch(config-dual-stage)# "
+  commands: {"end": {new_state: commit_question}}
+commit_question:
+  prompt: "Uncommitted changes found, commit them before exiting (yes/no/cancel)? [cancel] "
+  commands: {"no": {new_state: enable}}
+xe_config_uncommitted:
+  prompt: "Router(config)#"
+  commands: {"end": {new_state: xe_commit_question}}
+xe_commit_question:
+  prompt: "Uncommitted changes found, commit them? [yes/no/CANCEL] "
+  commands: {"no": {new_state: enable}}
+hostname_like_a_line_card:
+  prompt: "leaf-module-1# "
+  commands: {"exit": {new_state: enable}}
+hostname_like_a_shell:
+  prompt: "lab-bash-1# "
+  commands: {"exit": {new_state: enable}}
+maintenance_enable:
+  prompt: "switch(maint-mode)# "
+named_maintenance_enable:
+  prompt: "R3(maint-mode)# "
+  commands:
+    "show interface": |
+      mgmt0 is up
+      admin state is up,
+        Hardware: Ethernet, address: 5254.0012.3456 (bia 5254.0012.3456)
+        MTU 1500 bytes, BW 1000000 Kbit , DLY 10 usec
+        reliability 255/255, txload 1/255, rxload 1/255
+        Encapsulation ARPA, medium is broadcast
+        full-duplex, 1000 Mb/s
+        1 minute input rate 0 bits/sec, 0 packets/sec
+        1 minute output rate 0 bits/sec, 0 packets/sec
+        Rx
+          2 input packets 0 unicast packets 2 multicast packets
+          0 broadcast packets 120 bytes
+        Tx
+          22 output packets 0 unicast packets 18 multicast packets
+          4 broadcast packets 4726 bytes
+    "show running-config": |
+      hostname R3
+      system mode maintenance
 admin_vdc:
   prompt: "Do you want to enable admin vdc (yes/no) [n]:"
   commands: {"no": {new_state: enable}}
@@ -146,6 +197,10 @@ def _typed_lines(sent: Path) -> list[str]:
 def test_the_capture_refuses_a_guarded_prompt_and_sends_nothing(
     tmp_path, os_name, platform, state, custom, refusal
 ):
+    _capture_is_refused_with_nothing_typed(tmp_path, os_name, platform, state, custom, refusal)
+
+
+def _capture_is_refused_with_nothing_typed(tmp_path, os_name, platform, state, custom, refusal):
     testbed, sent = _mock_testbed(tmp_path, os_name, state, platform, MOCK_PROMPTS if custom else None)
     out = tmp_path / "out"
     with pytest.raises(RuntimeError) as raised:
@@ -156,6 +211,56 @@ def test_the_capture_refuses_a_guarded_prompt_and_sends_nothing(
         f"lab capture failed for R3 during connect: {refusal}",
     )
     assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    "os_name, platform, state, custom, refusal",
+    [
+        # Unicon leaves each of these modes, when nothing stops it, by typing the text in the
+        # comment. Where the mock device does not know that text, Unicon goes on to its prompt
+        # recovery: a return, Ctrl-U, Ctrl-Z and Ctrl-^.
+        ("nxos", "n9k", "config", False, CONFIG_MODE),  # end
+        ("nxos", "n9k", "config_line", False, CONFIG_MODE),  # end
+        ("nxos", "n9k", "config_dual", False, CONFIG_MODE),  # end
+        ("nxos", "n9k", "dual_stage_uncommitted", True, CONFIG_MODE),  # end, then no to the commit
+        ("nxos", "n9k", "config_maint", False, CONFIG_MODE),  # end
+        ("nxos", "n9k", "config_session", False, CONFIG_MODE),  # end, then prompt recovery
+        ("nxos", "n9k", "bash", False, SHELL),  # exit
+        ("nxos", "n9k", "bash_root", False, SHELL),  # exit, then prompt recovery
+        ("nxos", "n9k", "bash_n3k", False, SHELL),  # exit
+        ("nxos", "n9k", "guestshell", False, SHELL),  # exit
+        ("nxos", "n9k", "attach_module", False, LINE_CARD),  # exit
+        ("nxos", "n9k", "attach_module_elam", False, LINE_CARD),  # exit
+        ("nxos", "n9k", "attach_module_elam_insel", False, LINE_CARD),  # exit, twice
+        ("nxos", "n9k", "lc_shell", False, LINE_CARD),  # exit, twice
+        ("nxos", "n9k", "debug", False, DEBUG_PROMPT),  # exit
+        ("nxos", "n9k", "sqlite", False, DEBUG_PROMPT),  # .exit, then exit
+        ("nxos", "n9k", "nxos_l2rib_pycl_random", False, DEBUG_PROMPT),  # exit, twice
+        # A healthy switch at its enable prompt, with a hostname Unicon takes for a mode.
+        ("nxos", "n9k", "hostname_like_a_line_card", True, LINE_CARD),  # exit
+        ("nxos", "n9k", "hostname_like_a_shell", True, SHELL),  # exit
+        ("iosxe", None, "general_config", False, CONFIG_MODE),  # end
+        ("iosxe", None, "c9k_config_line", False, CONFIG_MODE),  # end
+        ("iosxe", None, "xe_config_uncommitted", True, CONFIG_MODE),  # end, then no to the commit
+        ("iosxe", None, "config_pki_hexmode", False, CONFIG_MODE),  # a return and a show command
+        ("iosxe", None, "general_maintenance_mode", False, MAINTENANCE_MODE),  # stop maintenance, yes
+        ("iosxe", None, "general_bash", False, SHELL),  # exit
+        ("iosxe", None, "guestshell", False, SHELL),  # exit
+        ("iosxe", None, "tclsh", False, TCL_SHELL),  # a return, then exit
+        ("iosxe", None, "acm_configlet", False, CONFIGLET_MODE),  # a return, then end
+        ("iosxe", None, "syntax_check", False, CONFIGLET_MODE),  # a return, end, Ctrl-^ and Ctrl-C
+        ("iosxe", None, "acm_rules", False, CONFIGLET_MODE),  # a return, end, Ctrl-^ and Ctrl-C
+        ("iosxe", None, "macro_prompt_brace", False, MACRO),  # a return and a show command
+        ("iosxe", None, "macro_prompt_then_else_fi", False, MACRO),  # a return and a show command
+        ("ios", None, "config", False, CONFIG_MODE),  # end
+        ("ios", None, "config_line", False, CONFIG_MODE),  # end
+        ("ios", None, "config_ca_trustpoint", False, CONFIG_MODE),  # end
+    ],
+)
+def test_the_capture_refuses_a_mode_unicon_would_leave_and_sends_nothing(
+    tmp_path, os_name, platform, state, custom, refusal
+):
+    _capture_is_refused_with_nothing_typed(tmp_path, os_name, platform, state, custom, refusal)
 
 
 def _connected(testbed: Path):
@@ -189,6 +294,169 @@ def test_an_iosxe_connect_at_a_user_prompt_still_reaches_enable_with_only_enable
         assert [line for line in typed if line not in ("", "enable") and not line.startswith("show ")] == []
     finally:
         device.disconnect()
+
+
+def test_a_connect_at_an_nxos_enable_prompt_in_maintenance_mode_sends_nothing(tmp_path):
+    """On NX-OS `switch(maint-mode)#` is an ordinary enable prompt: the same words that mean a
+    mode to leave on IOS XE. The guard's rows for `nxos` must not refuse it."""
+    testbed, sent = _mock_testbed(tmp_path, "nxos", "maintenance_enable", "n9k", MOCK_PROMPTS)
+    device = _connected(testbed)
+    try:
+        assert device.state_machine.current_state == "enable"
+        assert sent.read_bytes() == b""
+    finally:
+        device.disconnect()
+
+
+def test_an_nxos_device_in_maintenance_mode_is_still_captured(tmp_path):
+    """A whole capture from `R3(maint-mode)#`: the interface Genie learns and the running config
+    are in the snapshot, and only show commands were typed.
+
+    The testbed names the device here instead of learning its hostname. The mock device prints
+    an escape sequence before each prompt, Unicon learns that as part of the hostname, and its
+    first command then fails on a prompt pattern that no longer compiles."""
+
+    def name_the_device(testbed):
+        testbed["devices"]["R3"]["connections"]["cli"]["arguments"]["learn_hostname"] = False
+
+    testbed, sent = _mock_testbed(
+        tmp_path, "nxos", "named_maintenance_enable", "n9k", MOCK_PROMPTS, name_the_device
+    )
+    out = tmp_path / "out"
+    live.snapshot_live(str(testbed), str(out), True, features=("interface",))
+    snapshot = load_snapshot(out)
+    assert snapshot["interface"]["R3"]["interfaces"]["Mgmt0"]["oper_status"] == "up"
+    assert "system mode maintenance" in snapshot["config"]["R3"]["running"]
+    typed = _typed_lines(sent)
+    assert "show interface" in typed and "show running-config" in typed
+    assert [line for line in typed if line and not line.startswith("show ")] == []
+
+
+def test_an_iosxe_connect_to_a_device_in_controller_mode_does_not_stop_its_pnp_discovery(tmp_path):
+    """Unicon's mock ISR answers `show version | include operating mode` with
+    `Controller-Managed`. Left to itself, Unicon 26.8's IOS XE plugin asked it that on connect and
+    then sent `pnpa service discovery stop`, `show version`, `show inventory` and `uname -a`."""
+    testbed, sent = _mock_testbed(tmp_path, "iosxe", "isr_exec_1")
+    device = _connected(testbed)
+    try:
+        assert device.state_machine.current_state == "enable"
+        typed = _typed_lines(sent)
+        # One comparison, so that a failure shows everything that was typed at the device.
+        assert [line for line in typed if line not in ("", "enable", "show install summary")] == []
+    finally:
+        device.disconnect()
+
+
+# What ncv does about each state of the state machine a capture's connection would use: None
+# where the state is left to Unicon, and otherwise the refusal of the guard row that stops a
+# capture there.
+STATE_REFUSALS = {
+    ("nxos", "n9k"): {
+        "enable": None,
+        "config": CONFIG_MODE,
+        "shell": SHELL,
+        "guestshell": SHELL,
+        "module": LINE_CARD,
+        "module_elam": LINE_CARD,
+        "module_elam_insel": LINE_CARD,
+        "lc_shell": LINE_CARD,
+        "debug": DEBUG_PROMPT,
+        "sqlite": DEBUG_PROMPT,
+        "l2rib_pycl": DEBUG_PROMPT,
+        "rommon": LOADER,
+        "boot": BOOT_MODE,
+        "boot_config": BOOT_MODE,
+    },
+    ("iosxe", None): {
+        "enable": None,
+        "disable": None,
+        "standby_locked": None,
+        "config": CONFIG_MODE,
+        "config_pki_hexmode": CONFIG_MODE,
+        "maintenance": MAINTENANCE_MODE,
+        "shell": SHELL,
+        "guestshell": SHELL,
+        "tclsh": TCL_SHELL,
+        "acm": CONFIGLET_MODE,
+        "syntax": CONFIGLET_MODE,
+        "rules": CONFIGLET_MODE,
+        "macro": MACRO,
+        "rommon": ROMMON,
+    },
+    ("ios", None): {
+        "enable": None,
+        "disable": None,
+        "standby_locked": None,
+        "config": CONFIG_MODE,
+        "rommon": ROMMON,
+    },
+}
+
+
+# Prompts for the one state Unicon's mock data has none for: its `ios` data never shows ROMMON.
+PROMPTS_THE_MOCK_DATA_LACKS = {"ios": ["rommon 1 > ", "switch: "]}
+
+
+def _mock_data_prompts(os_name: str) -> list[str]:
+    """Every prompt in the mock data Unicon ships for a plugin, as a device named R3 prints it,
+    and the prompts above."""
+    import unicon
+
+    mock_data = Path(unicon.__file__).parent / "plugins" / "tests" / "mock_data" / os_name
+    prompts = set(PROMPTS_THE_MOCK_DATA_LACKS.get(os_name, []))
+    for path in sorted(mock_data.glob("*.yaml")):
+        for state in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).values():
+            if isinstance(state, dict) and isinstance(state.get("prompt"), str):
+                prompts.add(state["prompt"].replace("%N", "R3"))
+    return sorted(prompts)
+
+
+@pytest.mark.parametrize("os_name, platform", list(STATE_REFUSALS))
+def test_every_state_unicon_would_leave_has_a_refusal_at_each_of_its_mock_prompts(
+    tmp_path, os_name, platform
+):
+    """Unicon's own state machine, read from the plugin a capture would use, and every prompt in
+    the mock data Unicon ships for that plugin. A state is left to Unicon only if it is enable,
+    is user mode with `enable` as its one way out, or has no way out at all. Every prompt that
+    any other state's pattern takes is refused by the guard, with a refusal of one of those
+    states, and no mode row touches a prompt that only enable or user mode take. A Unicon
+    release that adds a state fails here until the state is classified."""
+    from unicon import Connection
+
+    connection = Connection(
+        hostname="R3",
+        start=["true"],
+        os=os_name,
+        platform=platform,
+        credentials={"default": {"username": secrets.token_hex(4), "password": secrets.token_hex(8)}},
+        log_stdout=False,
+        logfile=str(tmp_path / "unicon.log"),
+    )
+    machine = connection.state_machine
+    refusals = STATE_REFUSALS[(os_name, platform)]
+    assert {state.name for state in machine.states} == set(refusals)
+    ways_out = {
+        name: sorted(
+            (path.to_state.name, str(path.command)) for path in machine.paths if path.from_state.name == name
+        )
+        for name, refusal in refusals.items()
+        if refusal is None and name != "enable"
+    }
+    assert ways_out == {name: [("enable", "enable")] if name == "disable" else [] for name in ways_out}
+
+    guard, modes = live.guarded_prompts(os_name), live.GUARDED_MODES[os_name]
+    refused_states = set()
+    for prompt in _mock_data_prompts(os_name):
+        taken_by = {state.name for state in machine.states if re.search(state.pattern, prompt)}
+        wanted = {refusals[name] for name in taken_by} - {None}
+        if wanted:
+            first = next((refusal for pattern, refusal in guard if re.search(pattern, prompt)), None)
+            assert first in wanted, (prompt, sorted(taken_by))
+            refused_states |= {name for name in taken_by if refusals[name] == first}
+        elif taken_by:
+            assert not any(re.search(pattern, prompt) for pattern, _ in modes), (prompt, sorted(taken_by))
+    # There was a prompt for every refused state, so none of them was passed over above.
+    assert refused_states == {name for name, refusal in refusals.items() if refusal is not None}
 
 
 def _two_login_mock(console_password: str, device_password: str, after_console_login: str) -> str:

@@ -17,20 +17,45 @@ from ncv.cli import main
 from ncv.live import (
     ADMIN_VDC_REFUSAL,
     BOOT_MODE_REFUSAL,
+    CONFIG_MODE_REFUSAL,
+    CONFIGLET_MODE_REFUSAL,
+    DEBUG_PROMPT_REFUSAL,
     DEFAULT_VDC_REFUSAL,
     FIRST_BOOT_REFUSAL,
+    GUARDED_MODES,
     GUARDED_PROMPTS,
+    LINE_CARD_REFUSAL,
     LOADER_REFUSAL,
+    MACRO_REFUSAL,
+    MAINTENANCE_MODE_REFUSAL,
     NEW_PASSWORD_REFUSAL,
     ROMMON_REFUSAL,
+    SHELL_REFUSAL,
     SNMP_PORT_REFUSAL,
     TCL_CONTINUATION_REFUSAL,
+    TCL_SHELL_REFUSAL,
     ConnectGuardError,
     cause_of,
+    connect_arguments,
+    connect_for_capture,
     connect_guard,
+    guarded_prompts,
     snapshot_live,
 )
 from ncv.snapshot import load_snapshot
+
+# Every `os` the guard has mode rows for, and None for a device of any other `os`.
+GUARDED_OSES = (None, *GUARDED_MODES)
+# Each refusal once, the prompts' first: one mode's refusal can stand in several platforms' rows.
+ALL_REFUSALS = list(
+    dict.fromkeys(refusal for os_name in GUARDED_OSES for _, refusal in guarded_prompts(os_name))
+)
+# Each row of the guard once: the prompts' rows, then each platform's own mode rows.
+GUARD_ROWS = [(None, row) for row in range(len(GUARDED_PROMPTS))] + [
+    (os_name, len(GUARDED_PROMPTS) + row)
+    for os_name, modes in GUARDED_MODES.items()
+    for row in range(len(modes))
+]
 
 
 def test_live_refuses_without_lab_flag(tmp_path):
@@ -232,11 +257,12 @@ def test_the_capture_connects_with_a_guard_ahead_of_unicons_own_answers(tmp_path
     assert kwargs == {"log_stdout": False, "init_exec_commands": [], "init_config_commands": []}
 
 
-def _refusals_at(prompt: str) -> list[tuple[str, bool]]:
-    """What the guard does at a prompt: for every statement whose pattern finds the prompt, the
-    refusal its action raises and whether the dialog would go on after it."""
+def _refusals_at(prompt: str, os_name: str | None = None) -> list[tuple[str, bool]]:
+    """What the guard for a device of the given `os` does at a prompt: for every statement whose
+    pattern finds the prompt, the refusal its action raises and whether the dialog would go on
+    after it."""
     found = []
-    for statement in connect_guard().statements:
+    for statement in connect_guard(os_name).statements:
         if re.search(statement.pattern, prompt):
             with pytest.raises(ConnectGuardError) as raised:
                 statement.action(object())
@@ -245,46 +271,195 @@ def _refusals_at(prompt: str) -> list[tuple[str, bool]]:
 
 
 @pytest.mark.parametrize(
-    "prompt, refusal",
-    [
-        (
-            "Abort Power On Auto Provisioning [yes - continue with normal setup, skip - bypass password "
-            "and basic configuration, no - continue with Power On Auto Provisioning] (yes/skip/no)[no]:",
-            FIRST_BOOT_REFUSAL,
-        ),
-        ("Do you want to enforce secure password standard (yes/no) [y]:", FIRST_BOOT_REFUSAL),
-        ('Enter the password for "admin":', FIRST_BOOT_REFUSAL),
-        ('Confirm the password for "admin":', FIRST_BOOT_REFUSAL),
-        ("Would you like to enter the initial configuration dialog? [yes/no]:", FIRST_BOOT_REFUSAL),
-        ("Would you like to enter the basic configuration dialog (yes/no):", FIRST_BOOT_REFUSAL),
-        ("Would you like to enter basic management setup? [yes/no]: ", FIRST_BOOT_REFUSAL),
-        ("Enter enable secret:", FIRST_BOOT_REFUSAL),
-        ("  Confirm enable secret: ", FIRST_BOOT_REFUSAL),
-        ("Enter your selection [2]: ", FIRST_BOOT_REFUSAL),
-        ("Enter your encryption selection [2]: ", FIRST_BOOT_REFUSAL),
-        ("loader > ", LOADER_REFUSAL),
-        ("booting...\r\nLoader>", LOADER_REFUSAL),
-        ("\x1b[6nloader > ", LOADER_REFUSAL),  # as Unicon's mock device prints it
-        ("rommon 1 > ", ROMMON_REFUSAL),
-        ("rommon1>", ROMMON_REFUSAL),
-        ("grub>", ROMMON_REFUSAL),
-        ("switch: ", ROMMON_REFUSAL),
-        ("\x1b[H\x1b[Jgrub> ", ROMMON_REFUSAL),  # after the escape sequences of a GRUB screen
-        ("\x1b[6n+>", TCL_CONTINUATION_REFUSAL),
-        ("switch(boot)# ", BOOT_MODE_REFUSAL),
-        ("R3(boot)#", BOOT_MODE_REFUSAL),
-        ("switch(boot)(config)# ", BOOT_MODE_REFUSAL),
-        ("Do you want to enable admin vdc (yes/no) [n]:", ADMIN_VDC_REFUSAL),
-        ("Enable the SNMP port? (yes/no) [y]:", SNMP_PORT_REFUSAL),
-        ("Boot up system with default vdc (yes/no) [y]:", DEFAULT_VDC_REFUSAL),
-        ("Enter new password:", NEW_PASSWORD_REFUSAL),
-        ("Confirm password:", NEW_PASSWORD_REFUSAL),
-        ("+>", TCL_CONTINUATION_REFUSAL),
-        ("+> ", TCL_CONTINUATION_REFUSAL),
-    ],
-)
+    "os_name", ["nxos", "iosxe", "ios", "iosxr"]
+)  # iosxr stands for any `os` with no row of its own
+def test_the_capture_connects_with_the_guard_and_the_arguments_of_the_devices_os(
+    tmp_path, fake_lab, fake_unicon, os_name
+):
+    device, _ = fake_lab
+    device.os = os_name
+    snapshot_live("lab.yaml", str(tmp_path / "out"), True)
+    device.connect.assert_called_once()
+    kwargs = device.connect.call_args.kwargs
+    guard = kwargs.pop("connect_reply")
+    assert [statement.pattern for statement in guard.statements] == [
+        pattern for pattern, _ in guarded_prompts(os_name)
+    ]
+    assert kwargs == {"log_stdout": False, **connect_arguments(os_name)}
+    # The testbed's own arguments, which Unicon reads ahead of the keyword arguments, get the same.
+    assert device.connections["cli"]["arguments"] == connect_arguments(os_name)
+
+
+def test_a_device_with_no_os_connects_with_the_prompts_rows_alone(fake_unicon):
+    device = SimpleNamespace(connections={}, connect=Mock())
+    connect_for_capture(device)
+    kwargs = device.connect.call_args.kwargs
+    assert len(kwargs.pop("connect_reply").statements) == len(GUARDED_PROMPTS)
+    assert kwargs == {"log_stdout": False, "init_exec_commands": [], "init_config_commands": []}
+
+
+def test_only_an_iosxe_connect_is_told_its_operating_mode_is_known():
+    """Which keeps Unicon's IOS XE plugin from asking for it and, on a device in controller
+    mode, from sending `pnpa service discovery stop`."""
+    plain = {"init_exec_commands": [], "init_config_commands": []}
+    assert connect_arguments("iosxe") == {**plain, "operating_mode": True}
+    assert [connect_arguments(os_name) for os_name in (None, "nxos", "ios", "iosxr")] == [plain] * 4
+
+
+def test_each_connect_gets_its_own_empty_command_lists():
+    first, second = connect_arguments("iosxe"), connect_arguments("iosxe")
+    assert first == second
+    assert first["init_exec_commands"] is not second["init_exec_commands"]
+    assert first["init_config_commands"] is not second["init_config_commands"]
+
+
+def test_a_devices_guard_is_the_prompts_and_then_the_modes_of_its_os():
+    assert sorted(GUARDED_MODES) == ["ios", "iosxe", "nxos"]
+    assert guarded_prompts() == GUARDED_PROMPTS
+    assert guarded_prompts("iosxr") == GUARDED_PROMPTS
+    for os_name, modes in GUARDED_MODES.items():
+        assert guarded_prompts(os_name) == GUARDED_PROMPTS + modes
+
+
+GUARDED_PROMPT_EXAMPLES = [
+    (
+        "Abort Power On Auto Provisioning [yes - continue with normal setup, skip - bypass password "
+        "and basic configuration, no - continue with Power On Auto Provisioning] (yes/skip/no)[no]:",
+        FIRST_BOOT_REFUSAL,
+    ),
+    ("Do you want to enforce secure password standard (yes/no) [y]:", FIRST_BOOT_REFUSAL),
+    ('Enter the password for "admin":', FIRST_BOOT_REFUSAL),
+    ('Confirm the password for "admin":', FIRST_BOOT_REFUSAL),
+    ("Would you like to enter the initial configuration dialog? [yes/no]:", FIRST_BOOT_REFUSAL),
+    ("Would you like to enter the basic configuration dialog (yes/no):", FIRST_BOOT_REFUSAL),
+    ("Would you like to enter basic management setup? [yes/no]: ", FIRST_BOOT_REFUSAL),
+    ("Enter enable secret:", FIRST_BOOT_REFUSAL),
+    ("  Confirm enable secret: ", FIRST_BOOT_REFUSAL),
+    ("Enter your selection [2]: ", FIRST_BOOT_REFUSAL),
+    ("Enter your encryption selection [2]: ", FIRST_BOOT_REFUSAL),
+    ("loader > ", LOADER_REFUSAL),
+    ("booting...\r\nLoader>", LOADER_REFUSAL),
+    ("\x1b[6nloader > ", LOADER_REFUSAL),  # as Unicon's mock device prints it
+    ("rommon 1 > ", ROMMON_REFUSAL),
+    ("rommon1>", ROMMON_REFUSAL),
+    ("grub>", ROMMON_REFUSAL),
+    ("switch: ", ROMMON_REFUSAL),
+    ("\x1b[H\x1b[Jgrub> ", ROMMON_REFUSAL),  # after the escape sequences of a GRUB screen
+    ("\x1b[6n+>", TCL_CONTINUATION_REFUSAL),
+    ("switch(boot)# ", BOOT_MODE_REFUSAL),
+    ("R3(boot)#", BOOT_MODE_REFUSAL),
+    ("switch(boot)(config)# ", BOOT_MODE_REFUSAL),
+    ("Do you want to enable admin vdc (yes/no) [n]:", ADMIN_VDC_REFUSAL),
+    ("Enable the SNMP port? (yes/no) [y]:", SNMP_PORT_REFUSAL),
+    ("Boot up system with default vdc (yes/no) [y]:", DEFAULT_VDC_REFUSAL),
+    ("Enter new password:", NEW_PASSWORD_REFUSAL),
+    ("Confirm password:", NEW_PASSWORD_REFUSAL),
+    ("+>", TCL_CONTINUATION_REFUSAL),
+    ("+> ", TCL_CONTINUATION_REFUSAL),
+]
+
+
+@pytest.mark.parametrize("prompt, refusal", GUARDED_PROMPT_EXAMPLES)
 def test_the_guard_stops_at_each_guarded_prompt_with_that_prompts_refusal(fake_unicon, prompt, refusal):
     assert _refusals_at(prompt) == [(refusal, False)]
+
+
+@pytest.mark.parametrize("os_name", sorted(GUARDED_MODES))
+def test_a_platforms_modes_add_no_second_refusal_at_a_guarded_prompt(fake_unicon, os_name):
+    """`switch(boot)(config)#` among them: it keeps the boot-mode refusal on every platform."""
+    for prompt, refusal in GUARDED_PROMPT_EXAMPLES:
+        assert _refusals_at(prompt, os_name) == [(refusal, False)], prompt
+
+
+@pytest.mark.parametrize(
+    "os_name, prompt, refusal",
+    [
+        # NX-OS. Unicon alone sends `end`, and `no` when the device then asks about uncommitted
+        # changes; from the others `exit`, twice or more from a nested one.
+        ("nxos", "switch(config)# ", CONFIG_MODE_REFUSAL),
+        ("nxos", "switch(config-if)# ", CONFIG_MODE_REFUSAL),
+        ("nxos", "switch(config-dual-stage)# ", CONFIG_MODE_REFUSAL),
+        ("nxos", "switch(config-s)# ", CONFIG_MODE_REFUSAL),
+        ("nxos", "switch(maint-mode)(config)# ", CONFIG_MODE_REFUSAL),
+        ("nxos", "\x1b[6nswitch(config)#", CONFIG_MODE_REFUSAL),  # as Unicon's mock device prints it
+        ("nxos", "bash-4.2$ ", SHELL_REFUSAL),
+        ("nxos", "bash-4.3# ", SHELL_REFUSAL),
+        ("nxos", "Linux$ ", SHELL_REFUSAL),
+        ("nxos", "[admin@guestshell ~]$ ", SHELL_REFUSAL),
+        ("nxos", "module-1# ", LINE_CARD_REFUSAL),
+        ("nxos", "module-1(TAH-elam)# ", LINE_CARD_REFUSAL),
+        ("nxos", "module-1(TAH-elam-insel9)# ", LINE_CARD_REFUSAL),
+        ("nxos", "root@lc1:~# ", LINE_CARD_REFUSAL),
+        ("nxos", "Linux(debug)# ", DEBUG_PROMPT_REFUSAL),
+        ("nxos", "sqlite> ", DEBUG_PROMPT_REFUSAL),
+        ("nxos", "L2RIBCLIENT-90001>", DEBUG_PROMPT_REFUSAL),
+        # A healthy switch whose hostname ends like a line card or shell prompt. Unicon takes it
+        # for one and sends `exit`, so the guard refuses it as well.
+        ("nxos", "leaf-module-1# ", LINE_CARD_REFUSAL),
+        ("nxos", "lab-bash-1# ", SHELL_REFUSAL),
+        # IOS XE. Unicon alone sends `end`, `stop maintenance` and then `yes`, `exit`, or a return
+        # and a show command into the macro or the certificate being typed.
+        ("iosxe", "Router(config)#", CONFIG_MODE_REFUSAL),
+        ("iosxe", "Router(config-line)#", CONFIG_MODE_REFUSAL),
+        ("iosxe", "Router(conf)#", CONFIG_MODE_REFUSAL),
+        ("iosxe", "Router(ca-trustpoint)#", CONFIG_MODE_REFUSAL),
+        ("iosxe", "Router(config-pki-hexmode)#", CONFIG_MODE_REFUSAL),
+        ("iosxe", "\x1b[6nRouter(config)#", CONFIG_MODE_REFUSAL),
+        ("iosxe", "Router(maint-mode)#", MAINTENANCE_MODE_REFUSAL),
+        ("iosxe", "[Router_RP_0:/]$ ", SHELL_REFUSAL),
+        ("iosxe", "[guestshell@guestshell ~]$ ", SHELL_REFUSAL),
+        ("iosxe", "[root@guestshell ~]# ", SHELL_REFUSAL),
+        ("iosxe", "Router(tcl)#", TCL_SHELL_REFUSAL),
+        ("iosxe", "Router(acm)#", CONFIGLET_MODE_REFUSAL),
+        ("iosxe", "Router(syntax-if)#", CONFIGLET_MODE_REFUSAL),
+        ("iosxe", "Router(rules-match-action)#", CONFIGLET_MODE_REFUSAL),
+        ("iosxe", "{..} >", MACRO_REFUSAL),
+        ("iosxe", "then.else.fi>", MACRO_REFUSAL),
+        # IOS. Unicon alone sends `end`.
+        ("ios", "Router(config)#", CONFIG_MODE_REFUSAL),
+        ("ios", "Router(config-line)#", CONFIG_MODE_REFUSAL),
+        ("ios", "Router(ca-trustpoint)#", CONFIG_MODE_REFUSAL),
+    ],
+)
+def test_the_guard_stops_at_each_mode_with_that_modes_refusal(fake_unicon, os_name, prompt, refusal):
+    assert _refusals_at(prompt, os_name) == [(refusal, False)]
+
+
+@pytest.mark.parametrize(
+    "os_name, prompt",
+    [
+        # An NX-OS switch in maintenance mode says so in its ordinary enable prompt, and a
+        # capture must still read it.
+        ("nxos", "switch(maint-mode)# "),
+        ("nxos", "switch# "),
+        ("nxos", "switch(standby)# "),
+        ("nxos", "R3 login: "),
+        ("nxos", "Password: "),
+        # A configuration keyword in the hostname alone, also below a line that holds a bracket.
+        ("nxos", "con-sw1(maint-mode)# "),
+        ("nxos", "Nexus (tm) software\r\ncon-sw1(maint-mode)# "),
+        ("iosxe", "Router#"),
+        ("iosxe", "Router>"),
+        ("iosxe", "Router(standby)#"),
+        ("iosxe", "Router(recovery-mode)#"),
+        ("iosxe", "Router(rp-rec-mode)#"),
+        ("iosxe", "(unlicensed)Router#"),
+        ("iosxe", "Router-stby#"),
+        ("iosxe", "con-rtr(standby)#"),
+        ("iosxe", "Destination filename [startup-config]? "),
+        ("ios", "Router#"),
+        ("ios", "Router>"),
+        ("ios", "Router(standby)#"),
+        # A mode row belongs to its platform alone.
+        ("ios", "Router(maint-mode)#"),
+        ("nxos", "Router(tcl)#"),
+        # A device of any other `os`, or of none, gets the prompts' rows only.
+        ("iosxr", "RP/0/RP0/CPU0:R1(config)#"),
+        (None, "R1(config)#"),
+    ],
+)
+def test_the_guard_leaves_each_platforms_ordinary_prompts_to_unicon(fake_unicon, os_name, prompt):
+    assert _refusals_at(prompt, os_name) == []
 
 
 def test_each_refusal_names_its_prompt_in_ncvs_own_words():
@@ -302,16 +477,39 @@ def test_each_refusal_names_its_prompt_in_ncvs_own_words():
     ]
 
 
-def test_a_refusal_holds_none_of_the_output_the_device_printed(fake_unicon):
+def test_each_mode_refusal_names_its_mode_in_ncvs_own_words():
+    in_configuration = "device is in configuration mode (a prompt like (config)#); ncv will not leave it"
+    at_a_shell = "device is at a Linux shell prompt (bash or guest shell); ncv will not exit it"
+    assert {os_name: [refusal for _, refusal in modes] for os_name, modes in GUARDED_MODES.items()} == {
+        "nxos": [
+            in_configuration,
+            at_a_shell,
+            "device is at a line card prompt (module-1# or root@lc1); ncv will not exit it",
+            "device is at a debug prompt (Linux(debug)#, sqlite> or L2RIBCLIENT>); ncv will not exit it",
+        ],
+        "iosxe": [
+            in_configuration,
+            "device is in maintenance mode ((maint-mode)#); ncv will not stop maintenance",
+            at_a_shell,
+            "device is in the Tcl shell ((tcl)#); ncv will not exit it",
+            "device is in a configlet mode ((acm)#, (syntax)# or (rules)#); ncv will not leave it",
+            "device is at a macro prompt ({..} > or then.else.fi>); ncv will not type into it",
+        ],
+        "ios": [in_configuration],
+    }
+
+
+@pytest.mark.parametrize("os_name", GUARDED_OSES)
+def test_a_refusal_holds_none_of_the_output_the_device_printed(fake_unicon, os_name):
     """Unicon hands an action the spawn, whose buffer is the device's output so far."""
     spawn = SimpleNamespace(buffer="enable password 0 MARKER-PASSWORD\r\nloader > ")
     spawn.match = SimpleNamespace(match_output=spawn.buffer)
     refusals = []
-    for statement in connect_guard().statements:
+    for statement in connect_guard(os_name).statements:
         with pytest.raises(ConnectGuardError) as raised:
             statement.action(spawn)
         refusals.append(str(raised.value))
-    assert refusals == [refusal for _, refusal in GUARDED_PROMPTS]
+    assert refusals == [refusal for _, refusal in guarded_prompts(os_name)]
 
 
 def _wrapped_the_way_unicon_wraps(link: str, refusal: str) -> Exception:
@@ -327,7 +525,7 @@ def _wrapped_the_way_unicon_wraps(link: str, refusal: str) -> Exception:
 
 
 @pytest.mark.parametrize("link", ["cause", "context"])
-@pytest.mark.parametrize("refusal", [refusal for _, refusal in GUARDED_PROMPTS])
+@pytest.mark.parametrize("refusal", ALL_REFUSALS)
 def test_a_connect_the_guard_stopped_names_the_prompt(tmp_path, fake_lab, capsys, link, refusal):
     """Real Unicon 26.8 reports it as `failed to connect to R3`, with the guard's refusal two
     causes down; without this the operator cannot tell it from a wrong console path."""
@@ -358,13 +556,15 @@ def test_a_connect_that_failed_for_another_reason_keeps_its_own_message(tmp_path
     assert str(raised.value) == "lab capture failed for r1 during connect: failed to connect to r1"
 
 
-@pytest.mark.parametrize("row", range(len(GUARDED_PROMPTS)))
-def test_the_guards_own_refusal_is_the_one_the_capture_recognises(tmp_path, fake_lab, fake_unicon, row):
+@pytest.mark.parametrize("os_name, row", GUARD_ROWS)
+def test_the_guards_own_refusal_is_the_one_the_capture_recognises(
+    tmp_path, fake_lab, fake_unicon, os_name, row
+):
     """The guard's action and the capture's message meet only through the exception's type, so
     this takes the exception from the action itself and wraps it as real Unicon 26.8 does: a
     connection error raised from a state machine error raised from the refusal."""
     device, _ = fake_lab
-    statement = connect_guard().statements[row]
+    statement = connect_guard(os_name).statements[row]
     with pytest.raises(ConnectGuardError) as refused:
         statement.action(object())
     state_machine, failed = RuntimeError("state machine"), ConnectionError("failed to connect to r1")
@@ -372,7 +572,8 @@ def test_the_guards_own_refusal_is_the_one_the_capture_recognises(tmp_path, fake
     device.connect.side_effect = failed
     with pytest.raises(RuntimeError) as raised:
         snapshot_live("lab.yaml", str(tmp_path / "out"), True)
-    assert str(raised.value) == f"lab capture failed for r1 during connect: {GUARDED_PROMPTS[row][1]}"
+    refusal = guarded_prompts(os_name)[row][1]
+    assert str(raised.value) == f"lab capture failed for r1 during connect: {refusal}"
 
 
 def test_cause_of_reads_the_whole_chain():
@@ -398,11 +599,12 @@ def test_cause_of_ends_on_a_loop_of_causes():
     assert answers == [None]
 
 
-def test_every_guard_action_takes_spawn_the_way_unicon_requires(fake_unicon):
+@pytest.mark.parametrize("os_name", GUARDED_OSES)
+def test_every_guard_action_takes_spawn_the_way_unicon_requires(fake_unicon, os_name):
     """Unicon 26.8 refuses to build a Statement whose action has `spawn` with a default value
     (StatementValidationError, found with the real Unicon); the fake here does not check that."""
-    statements = connect_guard().statements
-    assert len(statements) == len(GUARDED_PROMPTS)
+    statements = connect_guard(os_name).statements
+    assert len(statements) == len(GUARDED_PROMPTS) + len(GUARDED_MODES.get(os_name, ()))
     for statement in statements:
         spawn = inspect.signature(statement.action).parameters["spawn"]
         assert spawn.default is inspect.Parameter.empty

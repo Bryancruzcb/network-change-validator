@@ -312,6 +312,52 @@ offline: no real device has been at any of these prompts with `ncv` connected. O
 no connect error. `ncv` has not reached an NX-OS console; one ad-hoc read-only connection to
 the NX-OS R3's console got an empty buffer.
 
+A device can also be left in a mode, and Unicon's connect leaves a mode by itself to reach
+enable. The guard has rows for those modes too. Which rows a capture uses depends on the
+device's `os` in the testbed, because the same prompt means different things on different
+platforms: on NX-OS `switch(maint-mode)#` is an ordinary enable prompt, and a capture still
+reads that switch, while on IOS XE `Router(maint-mode)#` is a mode Unicon would end. In each
+mode below the capture fails at connect with the message in the last column, and nothing is
+sent to the device:
+
+| `os` | The device is in | Unicon alone would send | `ncv` fails with `lab capture failed for <device> during connect:` |
+|---|---|---|---|
+| `nxos`, `iosxe`, `ios` | configuration mode: a prompt like `(config)#` or `(config-if)#`, NX-OS's `(config-dual-stage)#`, or IOS XE's `(config-pki-hexmode)#` | `end`, and then `no` if the device asks whether to commit uncommitted changes; into the certificate prompt, a return and a show command | `device is in configuration mode (a prompt like (config)#); ncv will not leave it` |
+| `iosxe` | maintenance mode, `Router(maint-mode)#` | a return, `stop maintenance`, then `yes` | `device is in maintenance mode ((maint-mode)#); ncv will not stop maintenance` |
+| `nxos`, `iosxe` | a Linux shell: bash (`bash-4.2$`, `[Router_RP_0:/]$`) or the guest shell | `exit` | `device is at a Linux shell prompt (bash or guest shell); ncv will not exit it` |
+| `nxos` | a line card: `module-1#`, its ELAM modes, or `root@lc1:~#` | `exit`, more than once from a nested prompt | `device is at a line card prompt (module-1# or root@lc1); ncv will not exit it` |
+| `nxos` | a debug prompt: `Linux(debug)#`, `sqlite>`, or `L2RIBCLIENT-...>` | `exit`, twice from the L2RIB client, and after `.exit` from sqlite | `device is at a debug prompt (Linux(debug)#, sqlite> or L2RIBCLIENT>); ncv will not exit it` |
+| `iosxe` | the Tcl shell, `Router(tcl)#` | a return, then `exit` | `device is in the Tcl shell ((tcl)#); ncv will not exit it` |
+| `iosxe` | a configlet mode: `(acm)#`, `(syntax)#`, or `(rules)#` | a return, then `end` | `device is in a configlet mode ((acm)#, (syntax)# or (rules)#); ncv will not leave it` |
+| `iosxe` | a macro prompt: `{..} >` or `then.else.fi>` | a return and a show command, typed into the macro | `device is at a macro prompt ({..} > or then.else.fi>); ncv will not type into it` |
+
+The third column is what Unicon 26.8 typed at its own mock devices before these rows existed.
+Each row's pattern follows the one Unicon's state machine uses for that state, without its
+hostname part, so a row matches wherever Unicon would take the prompt for that state. That
+has one cost. Unicon takes a healthy NX-OS switch whose hostname ends like `module-1` or
+`bash-1` for a line card or a shell and sends it `exit`, so `ncv` refuses that switch as
+well; it cannot be captured under that name. User mode is not a row: Unicon types `enable`
+there, which a capture needs when a console was left at `Router>`. A device whose `os` is not
+one of the three gets no mode rows.
+
+`tests/test_live_unicon.py` connects to a mock device in each of those modes and checks the
+message and that not one byte was typed. It captures a mock NX-OS switch at `R3(maint-mode)#`
+whole, with only show commands typed. It also reads the state machine of the `nxos` (platform
+`n9k`), `iosxe`, and `ios` plugins and every prompt in the mock data Unicon ships for them: a
+prompt that any state other than enable or user mode takes must be refused, a mode row must
+not touch a prompt that only enable or user mode take, and a state Unicon adds later fails the
+test until it is classified. Like the rest of that module this is offline. No real device has
+been in any of these modes with `ncv` connected.
+
+On IOS XE `ncv` also passes `operating_mode=True` to Unicon's connect. Without it, Unicon's
+IOS XE plugin presses return on every connect, runs `show version | include operating mode`,
+and, when the answer is `Controller-Managed`, sends `pnpa service discovery stop`. On Unicon's
+mock of a controller-managed ISR the device received exactly that, followed by `show version`,
+`show inventory`, and `uname -a`. The plugin skips the whole step when the connection's
+`operating_mode` is already set, and with the argument the mock received none of it.
+`operating_mode` is an attribute the plugin keeps for itself, not a documented argument, so a
+Unicon release can change it; the test on that mock would then fail.
+
 What the guard does not stop:
 
 - **A return on a silent console.** The guard sees a prompt only once the device has printed
@@ -325,15 +371,20 @@ What the guard does not stop:
   sent. No example testbed sets Unicon's `SENDLINE_AFTER_CRED`, which presses return right
   after a password, before Unicon has read what the device shows: on the mock devices that
   return reached a first-boot question the guard would otherwise have refused untouched.
-- **Modes Unicon leaves on its way to enable.** The guard refuses prompts that ask for an
-  answer or that only booting can leave. Unicon still moves a device from user mode to
-  enable with `enable`, which a capture needs when a console was left in user mode. It also
-  still leaves
-  configuration mode with `end`, a shell with `exit`, and IOS XE maintenance mode with
-  `stop maintenance`, and on IOS XE it runs `show version | include operating mode` and, for
-  a device in controller mode, `pnpa service discovery stop`. These come from reading
-  Unicon 26.8's plugins and, for `end` and `stop maintenance`, from its mock devices. A
-  device left in one of those modes is open for `src/ncv/live.py`.
+- **Modes Unicon leaves on its way to enable.** The rows above refuse the modes of three
+  plugins, read from Unicon 26.8: `nxos` (checked as platform `n9k`), `iosxe`, and `ios`. A
+  platform plugin that adds states of its own, and any other `os`, is not covered. Unicon
+  still moves a device from user mode to enable with `enable`. On the IOS XE mock device a
+  connect at `Router>` or at `Router#` typed `enable` twice and `show install summary`, and
+  nothing else. A mode whose prompt is not on the screen gets the return described in the
+  first item before the guard sees it; in a macro or a certificate prompt that return would
+  be an empty line of input, which is how those prompts read and was not measured. A console
+  that says `Standby console disabled` is not refused by name: Unicon has no way out of that
+  state, typed nothing at it on a stand-in mock device, and the capture fails with Unicon's
+  own `failed to connect`. Connecting with `mit=True` and then allowing
+  only enable and user mode was measured and is not used: with it Unicon still typed `end`
+  at a configuration prompt on all three plugins, with hostname learning on or off, and its
+  IOS XE plugin still typed `enable` and the operating-mode command.
 
 Device plugins and testbeds are trusted executable dependencies: this is not a security
 boundary against arbitrary custom plugins.

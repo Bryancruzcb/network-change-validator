@@ -49,6 +49,72 @@ GUARDED_PROMPTS: tuple[tuple[str, str], ...] = (
     (r"Enter new password|Confirm password", NEW_PASSWORD_REFUSAL),
     (_PROMPT_START + r"\+>\s?$", TCL_CONTINUATION_REFUSAL),
 )
+CONFIG_MODE_REFUSAL = "device is in configuration mode (a prompt like (config)#); ncv will not leave it"
+MAINTENANCE_MODE_REFUSAL = "device is in maintenance mode ((maint-mode)#); ncv will not stop maintenance"
+SHELL_REFUSAL = "device is at a Linux shell prompt (bash or guest shell); ncv will not exit it"
+LINE_CARD_REFUSAL = "device is at a line card prompt (module-1# or root@lc1); ncv will not exit it"
+DEBUG_PROMPT_REFUSAL = (
+    "device is at a debug prompt (Linux(debug)#, sqlite> or L2RIBCLIENT>); ncv will not exit it"
+)
+TCL_SHELL_REFUSAL = "device is in the Tcl shell ((tcl)#); ncv will not exit it"
+CONFIGLET_MODE_REFUSAL = (
+    "device is in a configlet mode ((acm)#, (syntax)# or (rules)#); ncv will not leave it"
+)
+MACRO_REFUSAL = "device is at a macro prompt ({..} > or then.else.fi>); ncv will not type into it"
+
+
+def _config_mode(keywords: str) -> str:
+    """The pattern of a configuration-mode prompt: one whose last parenthesised part holds one of
+    a plugin's configuration keywords, as in `R1(config-if)#`. The keyword has to be inside that
+    part, on the prompt's own line, so a router named `con-rtr` is not refused at
+    `con-rtr(standby)#`. `switch(boot)(config)#` is left to the boot-mode row."""
+    return rf"(?<!\(boot\))\([^()\s]*({keywords})[^()\s]*\)#[\s\x07]*$"
+
+
+_GUEST_SHELL = r"\[\S+@guestshell\s+.*\][#$]\s?$"
+# The modes Unicon's connect leaves by itself on its way to enable, by the device's `os`, each
+# with what ncv says instead. Unicon sends `end` from a configuration mode, and `no` when the
+# device then asks about uncommitted changes; `exit` from a shell, a line card or a debug prompt,
+# more than once from a nested one; `stop maintenance` and `yes` from IOS XE maintenance mode; and
+# a return and a show command into an IOS XE macro or certificate prompt. The rows are per `os`
+# because the same prompt differs by platform: on NX-OS `switch(maint-mode)#` is an ordinary
+# enable prompt, which a capture must still read. Each pattern follows the one that plugin's
+# state machine uses for the state, without its hostname part, so a row matches wherever Unicon
+# would take the prompt for that state; tests/test_live_unicon.py checks that against every
+# prompt in Unicon's own mock data. That includes a healthy NX-OS switch whose hostname ends like
+# `module-1` or `bash-1`: Unicon sends it `exit`, so ncv refuses it too. An `os` with no entry
+# here has no mode rows. User mode is not a row: a capture needs Unicon's `enable` from it.
+GUARDED_MODES: dict[str, tuple[tuple[str, str], ...]] = {
+    "nxos": (
+        (_config_mode("con|cfg|ipsec-profile"), CONFIG_MODE_REFUSAL),
+        (rf"(bash-\S+|Linux)[#$]\s?$|{_GUEST_SHELL}", SHELL_REFUSAL),
+        (r"(module-\d+(\(\w+-elam(-insel\d+)?\))?|root@lc\d+:\S+)#\s*$", LINE_CARD_REFUSAL),
+        (r"(Linux\(debug\)#|sqlite>)\s*$|L2RIBCLIENT-.+>", DEBUG_PROMPT_REFUSAL),
+    ),
+    "iosxe": (
+        (
+            _config_mode(
+                "con|cfg|ipsec-profile|ca-trustpoint|ca-certificate-map|cs-server|ca-profile|"
+                "gkm-local-server|cloud|host-list|config-gkm-group|gkm-sa-ipsec|gdoi-coop-ks-config|"
+                "wsma|enforce-rule|DDNS|ca-trustpool|cert-trustpool"
+            ),
+            CONFIG_MODE_REFUSAL,
+        ),
+        (r"\(maint-mode\)#[\s\x07]*$", MAINTENANCE_MODE_REFUSAL),
+        (rf"\[[^\[\]\r\n]+\]\$\s?$|{_GUEST_SHELL}", SHELL_REFUSAL),
+        (r"\(tcl[^()\s]*\)#[\s\x07]*$", TCL_SHELL_REFUSAL),
+        (r"\((acm|syntax|rules)[^()\s]*\)#[\s\x07]*$", CONFIGLET_MODE_REFUSAL),
+        (r"(\{\.\.\}|then.else.fi)\s*>\s*$", MACRO_REFUSAL),
+    ),
+    "ios": ((_config_mode("con|cfg|ipsec-profile|ca-trustpoint|gkm-local-server"), CONFIG_MODE_REFUSAL),),
+}
+# What a capture's connect passes to Unicon for one `os`, on top of what every capture passes.
+# Unicon's IOS XE plugin, on every connect, presses return, runs `show version | include
+# operating mode` and, when the answer is `Controller-Managed`, sends `pnpa service discovery
+# stop`, after which, its own comment says, the device may reload. The plugin skips all of that
+# when the connection's `operating_mode` is already set; it sets that itself after the step, so
+# as not to repeat it.
+CONNECT_ARGUMENTS: dict[str, dict[str, Any]] = {"iosxe": {"operating_mode": True}}
 RUNNING_CONFIG_STEP = "show running-config"
 RUNNING_CONFIG_REFUSAL = "empty, non-text, or CLI error running-config response"
 
@@ -56,7 +122,21 @@ RUNNING_CONFIG_REFUSAL = "empty, non-text, or CLI error running-config response"
 class ConnectGuardError(RuntimeError):
     """The connect guard's refusal. It has its own type so that a connect the guard stopped can
     be told apart from every other failed connect, however Unicon wraps it. Its text is one of
-    the refusals in GUARDED_PROMPTS, never device output."""
+    the refusals in GUARDED_PROMPTS or GUARDED_MODES, never device output."""
+
+
+def guarded_prompts(os_name: Any = None) -> tuple[tuple[str, str], ...]:
+    """Every pattern the guard stops at for a device of the given `os`, each with its refusal:
+    the prompts guarded on every platform, then that platform's modes. The prompts come first
+    because Unicon acts on the first statement that matches."""
+    return GUARDED_PROMPTS + GUARDED_MODES.get(os_name, ())
+
+
+def connect_arguments(os_name: Any = None) -> dict[str, Any]:
+    """What a capture passes to Unicon's connect for a device of the given `os`, apart from the
+    guard: Unicon's initialization commands emptied, and that platform's CONNECT_ARGUMENTS. The
+    lists are new on every call, since Unicon keeps the ones it is given."""
+    return {"init_exec_commands": [], "init_config_commands": [], **CONNECT_ARGUMENTS.get(os_name, {})}
 
 
 def cause_of(exc: BaseException, kind: type[BaseException]) -> BaseException | None:
@@ -104,9 +184,9 @@ def _refusing(refusal: str) -> Any:
     return refuse
 
 
-def connect_guard() -> Any | None:
-    """A Unicon dialog that fails the connection at each prompt in GUARDED_PROMPTS, or None when
-    Unicon cannot be imported.
+def connect_guard(os_name: Any = None) -> Any | None:
+    """A Unicon dialog that fails the connection at each prompt in GUARDED_PROMPTS and at each
+    mode GUARDED_MODES lists for the given `os`, or None when Unicon cannot be imported.
 
     Left alone, Unicon's connect acts on those prompts itself. On NX-OS it sends `boot` at a
     loader prompt and `load-nxos` at a boot-mode prompt, aborts POAP, declines the
@@ -114,11 +194,11 @@ def connect_guard() -> Any | None:
     and default-VDC questions. On IOS and IOS XE it sends `boot` at a ROMMON prompt. Its generic
     statements, which every plugin shares, answer the setup dialog, type an enable secret, save
     the dialog's configuration at `Enter your selection`, type a password at `Enter new
-    password`, and type `}` at a Tcl continuation prompt. Each of those changes the device or
-    someone's open session during a capture, which ncv never does. Passed as
-    `connect_reply`, this dialog comes before Unicon's own statements and before its state
-    machine acts on the prompt, so the connect fails with nothing sent. Checked offline against
-    Unicon 26.8's mock devices only.
+    password`, and type `}` at a Tcl continuation prompt. And its state machine leaves the modes
+    in GUARDED_MODES to reach enable. Each of those changes the device or someone's open
+    session during a capture, which ncv never does. Passed as `connect_reply`, this dialog comes
+    before Unicon's own statements and before its state machine acts on the prompt, so the
+    connect fails with nothing sent. Checked offline against Unicon 26.8's mock devices only.
     """
     try:
         from unicon.eal.dialogs import Dialog, Statement
@@ -127,24 +207,25 @@ def connect_guard() -> Any | None:
     return Dialog(
         [
             Statement(pattern=pattern, action=_refusing(refusal), loop_continue=False)
-            for pattern, refusal in GUARDED_PROMPTS
+            for pattern, refusal in guarded_prompts(os_name)
         ]
     )
 
 
 def connect_for_capture(device: Any) -> None:
     """Open a device's session the one way a capture does: with Unicon's initialization commands
-    emptied and the connect guard ahead of Unicon's own answers."""
+    emptied, the connect arguments of the device's `os`, and the connect guard for that `os`
+    ahead of Unicon's own answers."""
+    os_name = getattr(device, "os", None)
     # Unicon defaults can initialize configuration. Disable initialization, including testbed
     # arguments which otherwise take precedence over kwargs.
     for connection in device.connections.values():
         if isinstance(connection, dict):
-            arguments = connection.setdefault("arguments", {})
-            arguments.update(init_exec_commands=[], init_config_commands=[])
+            connection.setdefault("arguments", {}).update(connect_arguments(os_name))
     # A fresh guard per device: a Unicon dialog is not documented as reusable.
-    guard = connect_guard()
+    guard = connect_guard(os_name)
     refuse_guarded_prompts = {} if guard is None else {"connect_reply": guard}
-    device.connect(log_stdout=False, init_exec_commands=[], init_config_commands=[], **refuse_guarded_prompts)
+    device.connect(log_stdout=False, **connect_arguments(os_name), **refuse_guarded_prompts)
 
 
 def snapshot_live(

@@ -290,9 +290,10 @@ the sanitizer that prepared their evidence, are in [scripts/lab](scripts/lab/REA
 Those scripts push configuration to the lab by design; `ncv` itself never does.
 Nor does it let Unicon's connect change a device: a capture fails at connect, with
 nothing sent, when the device shows a first-boot setup dialog, a loader or ROMMON prompt,
-or NX-OS's boot-mode prompt, each of which Unicon would otherwise answer or boot. That
-guard is checked against Unicon's mock devices only; see "Collection behavior" in
-[docs/LIVE.md](docs/LIVE.md).
+or NX-OS's boot-mode prompt, each of which Unicon would otherwise answer or boot. It fails
+the same way, naming the mode, when the device was left in configuration mode, a shell, or
+another mode that Unicon would leave by itself. That guard is checked against Unicon's mock
+devices only; see "Collection behavior" in [docs/LIVE.md](docs/LIVE.md).
 
 Tests use synthetic data and mocked connections. They verify the lab flag,
 initialization safeguards, normalization, cleanup, and failure reporting **without
