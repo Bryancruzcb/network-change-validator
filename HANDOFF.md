@@ -23,6 +23,10 @@ machine never loaded NX-OS, and Catalyst 8000V has not been tried.
 - PR #17 publishes those four runs: their sanitized captures in `fixtures/lab-2026-11-21`, three
   link captures, their reports in `docs/artifacts`, and each run's intent and expect file moved
   beside its evidence. See "PR #17, the 2026-11-21 evidence".
+- The connect-guard change makes a capture refuse a device at a loader, ROMMON, or boot-mode
+  prompt, and at every question Unicon's connect would answer, with nothing sent. It is checked
+  against Unicon's mock devices only. See "The connect guard at loader, boot-mode, and other
+  unanswered prompts".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -577,9 +581,69 @@ from there. `run-second-platform.sh` picks the directory per platform with one `
 `fixtures/lab-2026-11-21`, `nxosv9000` and `cat8000v` from `scripts/lab`, which have no recorded
 run.
 
+### The connect guard at loader, boot-mode, and other unanswered prompts
+
+This closes the item the 2026-11-21 evening left open, offline only. Nothing here touched a lab.
+
+What was reproduced. `snapshot_live` at `e8d130c` was pointed at Unicon 26.8's mock n9k device
+in its `n9k_loader` state, behind a wrapper that logs every byte typed at the device. The device
+received `boot`. The same way it received `load-nxos` at `switch(boot)#`, `end` at
+`switch(boot)(config)#`, `no` at `Do you want to enable admin vdc`, a bare return at `Enable
+the SNMP port?`, `yes` at `Boot up system with default vdc`, and the login's password at `Enter
+new password` and at `Confirm password`. Reading the statements of Unicon's connect dialog and
+the states of its state machines for the `nxos`, `iosxe`, and `ios` plugins found more of the
+same kind, and each was then seen on a mock device: a flash listing and `boot` at an IOS or IOS
+XE ROMMON prompt (`rommon >`, `grub>`, `switch:`), the login's password at `Confirm the password
+for "admin"`, an enable secret at `Confirm enable secret`, Ctrl-C at `Would you like to enter
+basic management setup?`, and `2` at `Enter your selection [2]:`, which saves the setup dialog's
+configuration, and at `Enter your encryption selection [2]:`. At a Tcl shell continuation prompt,
+`+>`, Unicon typed `}`. That one was seen on a stand-in device that prints the bare prompt: the
+mock devices print an escape sequence before each prompt, and there Unicon took `+>` for a user
+prompt and typed `enable`.
+
+What changed in `src/ncv/live.py`. The guard is a table, `GUARDED_PROMPTS`, of prompt patterns
+and refusals, and `connect_guard()` (it was `first_boot_guard()`) builds one Unicon statement
+per row. The first-boot pattern gained the five setup-dialog prompts above. Eight rows are new,
+each with its own refusal that names the prompt; the table in `docs/LIVE.md`, "Collection
+behavior", lists them. The loader, ROMMON, and boot-mode patterns are the ones Unicon's state
+machines use for those states, so the guard stops where Unicon would send `boot` or `load-nxos`.
+The loader, ROMMON, and Tcl patterns match only where a prompt starts, so a router named
+`core-uploader` is not refused at `core-uploader>`. `ConnectGuardError` (it was
+`FirstBootDialogError`) carries the refusal, `cause_of` (it was `caused_by`) finds it in
+Unicon's chain of causes, and `failure_detail` prints it: ncv's own sentence, never the device's
+output. `connect_for_capture(device)` is the connect step moved out of `snapshot_live`
+unchanged, so that a test can run it alone.
+
+Why the guard and not `mit=True`. Both were run against the mock devices. `mit=True` does keep
+Unicon from sending `boot` and `load-nxos`, but with it Unicon still answered `Do you want to
+enable admin vdc` with `no`: that answer comes from its connect dialog, not from a state change,
+so the guard had to grow in either case. What `mit` does also depends on the plugin: the IOS XE
+plugin still sent `enable` and a show command with it. And it would change the connect of every
+device, the recorded IOS XE path included, which cannot be checked again without a lab. The guard
+changes nothing for a device at an ordinary prompt: on the mock devices an NX-OS connect at an
+enable prompt types nothing, and an IOS XE connect at `Router>` still types `enable` and reaches
+enable.
+
+`SENDLINE_AFTER_CRED`. `testbeds/cml-console-r3.yaml.example` no longer sets it. On a mock of
+the two-credential login the example's R3 entry logs in without it and types only the CML
+password, `admin`, and the device password. With it, a return went out right after the CML
+password and reached a first-boot question before the guard had seen the question. A console
+left at a stale `Password:` prompt, the case the setting was added for, did not log in with it
+or without it on that mock.
+
+Tests. `tests/test_live.py` checks the table on a fake Unicon. The new
+`tests/test_live_unicon.py` runs real Unicon against its own mock devices, each behind
+`tests/console_tap.py`, which logs what is typed at the device (see "Test count"). It needs the
+`lab` extra, so CI and Windows skip it. In the WSL virtualenv, which has Unicon 26.8, all 28
+pass. Against `e8d130c`'s `src/` 23 of them fail: the 17 prompts the old guard did not cover,
+each with Unicon's keystrokes in the device's log, and 6 that use names this change adds. With
+the table cut back to the old pattern, 25 tests in `tests/test_live.py` fail.
+
+Not verified: anything on a real device. See "Open".
+
 ## Test count
 
-**609 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**697 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -626,7 +690,21 @@ summaries is what `link_pcap.py` reads from its pcap, with the timeline facts `S
 on pinned (the Hello neighbor lists and the DR/BDR swap, the iBGP gap, the late NOTIFICATION and
 the reset, and the VLAN 100 NOTIFICATION and its retransmission). `tests/test_lab_scripts.py`
 and `tests/test_check_findings.py` read the moved intent and expect files from their new place,
-with the same number of tests as before.
+with the same number of tests as before. That made 609.
+
+The connect-guard change adds 88. 60 are in `tests/test_live.py` (41 before, 101 now), on a
+fake Unicon: 30 prompts that each get exactly their own refusal (6 before), 15 ordinary prompts
+the guard leaves alone, among them hostnames that end like a loader prompt (5 before), each of
+the nine refusals reaching the capture's error through either link of Unicon's chain of causes
+(18, 2 before) and from its own statement's action (9, 1 before), the wording of the nine
+refusals, and no refusal holding the device's output. 28 are in the new
+`tests/test_live_unicon.py`, on real Unicon and its mock devices: 21 prompts where the capture
+fails with the prompt's refusal and nothing was typed at the device, an NX-OS connect at an
+enable prompt that types nothing, an IOS XE connect at a user prompt that still reaches enable,
+the R3 example's two-credential login, the same login with a first-boot question on the screen,
+and Unicon's connect dialog for each of three plugins. Those 28 need Unicon and Genie and are
+skipped without them, so CI skips them and so does Windows, where the 80 in
+`tests/test_lab_lib.py` are skipped too.
 
 ## Verify
 
@@ -634,7 +712,8 @@ with the same number of tests as before.
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 609 passed (on Windows: 529 passed, 80 skipped)
+python3 -m pytest                      # 669 passed, 28 skipped (on Windows: 589 passed, 108 skipped;
+                                       # with the lab extra installed: 697 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -663,11 +742,15 @@ python -m venv .venv
 - **Live capture is opt-in.** `--i-am-in-a-lab` is mandatory; `snapshot_live` raises
   `PermissionError` without it, before importing Genie and before creating output.
 - **No configuration push.** There is no `configure`/push path, and the fake-lab test
-  asserts `device.configure` is never called. ncv never answers a first-boot setup dialog
-  either: `snapshot_live` passes Unicon a `connect_reply` guard that fails the connection at
-  NX-OS POAP, its secure-password or admin-password prompt, the IOS setup dialog, or `Enter
-  enable secret`,
-  because Unicon would otherwise answer them and so configure the device during a capture.
+  asserts `device.configure` is never called. ncv does not let Unicon's connect change the
+  device either: `connect_for_capture` empties Unicon's initialization commands and passes it a
+  `connect_reply` guard that fails the connection, with nothing sent, at every prompt in
+  `GUARDED_PROMPTS`: a first-boot setup dialog, a loader, ROMMON, or boot-mode prompt, the
+  admin-VDC, SNMP-port, and default-VDC questions, a new-password prompt, and a Tcl continuation
+  prompt. Unicon would otherwise boot the device or answer the prompt during a capture. A new
+  prompt goes into that table with its own refusal, and `tests/test_live_unicon.py` must still
+  pass where the `lab` extra is installed. Keep `SENDLINE_AFTER_CRED` out of the example
+  testbeds: it presses return before the guard has seen the prompt.
 - **A learn that returns nothing fails the capture.** Never turn a missing Genie `info`
   into an empty section: it would hide a parser failure as a lost neighbor.
 - **`docs/artifacts` is what the code writes.** Rebuild it with
@@ -709,11 +792,19 @@ What is open:
   console log or the packets it sends on its link. The disk counter alone would not do: the
   running IOL routers R1 and R2 showed 0 bytes read and written, while the stuck R3 showed 512
   bytes read and none written.
-- **Unicon at an NX-OS loader prompt** (`src/ncv/live.py`): found the same evening, offline
-  against Unicon 26.8's mock n9k device only. With ncv's connect arguments, Unicon's NX-OS plugin
-  answers a device at a loader prompt by sending `boot`, and one at a boot-mode prompt by sending
-  `load-nxos`, and ncv's first-boot guard does not cover those prompts. No real device was
-  affected. This branch does not fix it.
+- **The connect guard is checked offline only** (`src/ncv/live.py`): every refusal in "The
+  connect guard at loader, boot-mode, and other unanswered prompts" was seen against Unicon
+  26.8's mock devices. No real device has been at a loader, boot-mode, or first-boot prompt with
+  ncv connected. The NX-OS prompts need the lab the first item asks for.
+- **Modes Unicon leaves at connect** (`src/ncv/live.py`): the guard refuses prompts, not modes.
+  Unicon still sends `end` to a device left in configuration mode, `exit` to one left in a shell,
+  and `stop maintenance` to an IOS XE device in maintenance mode, and its IOS XE plugin sends
+  `pnpa service discovery stop` to a device in controller mode. `end` and `stop maintenance` were
+  seen on the mock devices; the rest is read from Unicon 26.8's plugins. Connecting with
+  `mit=True` and refusing every state but enable and user mode would cover these, but that
+  changes the connect every recorded capture used, and the IOS XE plugin still sent `enable`
+  and a show command with it, so it needs a lab. The guard also cannot stop the return Unicon
+  presses on a console that prints nothing (`docs/LIVE.md`, "Collection behavior").
 - **Catalyst 8000V**: still untried. The probe lists `cat8000v` (`cat8000v-17-15-01a`, 4096 MiB). Its
   intent and expect file are in `scripts/lab/`, and `testbeds/lab-r3.yaml` must give R3 `os:
   iosxe`. With no R3 in the lab, `bash scripts/lab/run-session.sh second-platform:cat8000v
@@ -793,9 +884,9 @@ or PR #17 settled:
 - `SENDLINE_AFTER_CRED` for R1 and R2 in `testbeds/cml-console.yaml.example`. It was verified
   offline to clear a leftover `Password:` prompt, a possible second cause of the 2026-11-20
   `CredentialsExhaustedError` failures, and not adopted there, because the published path works
-  without it. It is used on the NX-OS R3's connection only, in
-  `testbeds/cml-console-r3.yaml.example` (checked against Unicon's mock devices only); the IOS
-  form that reached the IOSv R3 does not set it.
+  without it. No example testbed sets it now: the NX-OS R3 entry in
+  `testbeds/cml-console-r3.yaml.example` dropped it with the connect-guard change, because it
+  presses return before the guard has seen the device's prompt.
 - `lab_finish` warns when a password value appears in a run log; a very short password can
   give a false warning. No 2026-11-21 log has the warning.
 

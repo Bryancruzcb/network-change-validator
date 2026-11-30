@@ -281,26 +281,62 @@ learn: Genie returns nothing for it, exactly as it does when every show command 
 feature fails to parse, and `ncv` does not guess which happened or record the
 feature as empty. Leave such a feature out of `--features`.
 Unicon's initialization command lists are set to empty, including overrides in
-connection arguments, to avoid default configuration initialization. A device
-sitting at a first-boot setup dialog (NX-OS POAP, its secure-password or
-admin-password prompt, the IOS setup dialog, or `Enter enable secret`) fails the
-capture at connect with
-`device is at a first-boot setup dialog; ncv will not answer it`, because Unicon
-would otherwise answer that dialog and so change the device; this was checked against
-Unicon's mock devices only, not a real device at a first-boot dialog. On 2026-11-21 ncv
-connected to an IOSv console with the CML login alone and captured it three times with no
-connect error. ncv has not reached an NX-OS console; one ad-hoc read-only connection to the
-NX-OS R3's console got an empty buffer. A return can
-still reach the dialog before `ncv` stops the connect: Unicon's prompt recovery sends
-one when a console stays silent, and a connection that sets `SENDLINE_AFTER_CRED`
-sends one after its password. On the mock devices that only printed the prompt again;
-what a real device does with a bare return there is its own default. One more gap was found
-offline, against Unicon 26.8's mock n9k device only: with ncv's connect arguments, Unicon's
-NX-OS plugin answers a device that sits at a loader prompt by sending `boot`, and one at a
-boot-mode prompt by sending `load-nxos`, and the first-boot guard does not cover those
-prompts. No real device was affected. It is an open item for `src/ncv/live.py`. Device plugins
-and testbeds are trusted executable dependencies: this is not a security boundary
-against arbitrary custom plugins.
+connection arguments, to avoid default configuration initialization.
+
+Unicon's connect also acts on some prompts by itself. `ncv` passes it a guard, a dialog
+Unicon consults before its own answers and before its state machine acts on a prompt. When
+the device shows one of the prompts below, the capture fails at connect with the message
+in the last column, and nothing is sent to the device:
+
+| The device is at | Unicon alone would | `ncv` fails with `lab capture failed for <device> during connect:` |
+|---|---|---|
+| a first-boot setup dialog: NX-OS POAP, its secure-password question or admin-password prompt, the IOS setup dialog, its management-setup question, `Enter enable secret`, or the closing `Enter your selection` | answer it: abort POAP, type a password or an enable secret, or save the dialog's configuration with `2` | `device is at a first-boot setup dialog; ncv will not answer it` |
+| an NX-OS loader prompt, `loader >` | send `boot` | `device is at a loader prompt (loader >); ncv will not boot it` |
+| an IOS or IOS XE ROMMON prompt: `rommon >`, `grub>`, or `switch:` | list the flash and send `boot` | `device is at a ROMMON prompt (rommon >, grub> or switch:); ncv will not boot it` |
+| an NX-OS boot-mode prompt, `switch(boot)#`, or its configuration mode | send `load-nxos` | `device is at a boot-mode prompt (switch(boot)#); ncv will not load NX-OS from it` |
+| `Do you want to enable admin vdc` | answer `no` | `device is at the question "Do you want to enable admin vdc"; ncv will not answer it` |
+| `Enable the SNMP port?` | press return | `device is at the question "Enable the SNMP port?"; ncv will not answer it` |
+| `Boot up system with default vdc` | answer `yes` | `device is at the question "Boot up system with default vdc"; ncv will not answer it` |
+| `Enter new password` or `Confirm password` | type the login's password | `device is at a new-password prompt (Enter new password or Confirm password); ncv will not set a password` |
+| a Tcl shell continuation prompt, `+>` | type `}` | `device is at a Tcl shell continuation prompt (+>); ncv will not type into it` |
+
+The messages are `ncv`'s own words; no device output goes into them. The middle column is
+what Unicon 26.8 sent in offline runs with no guard, to its own mock devices (to a stand-in
+device for the Tcl prompt). With the guard, `tests/test_live_unicon.py` connects to the same
+mock devices and checks that the capture fails with the message above and that not one byte
+was typed at the device. That module also reads Unicon's connect dialog for the `nxos`,
+`iosxe`, and `ios` plugins and fails if a statement in it answers a prompt the guard does not
+refuse. It runs where the `lab` extra is installed and is skipped in CI. All of this is
+offline: no real device has been at any of these prompts with `ncv` connected. On 2026-11-21
+`ncv` connected to an IOSv console with the CML login alone and captured it three times with
+no connect error. `ncv` has not reached an NX-OS console; one ad-hoc read-only connection to
+the NX-OS R3's console got an empty buffer.
+
+What the guard does not stop:
+
+- **A return on a silent console.** The guard sees a prompt only once the device has printed
+  it. When a console prints nothing, Unicon presses return to get a prompt: after the console
+  server's `Escape character is` line, or after the console has been silent for a while
+  (somewhere between 10 and 25 seconds on a stand-in device, with prompt recovery on or
+  off). In those offline runs the return reached the device before any prompt did. At a
+  question that shows a default in brackets, a bare return takes that default; at a loader,
+  boot-mode, or password prompt it is an empty line. That is how those prompts read, not
+  something measured on a real device. When the prompt is already on the screen, nothing is
+  sent. No example testbed sets Unicon's `SENDLINE_AFTER_CRED`, which presses return right
+  after a password, before Unicon has read what the device shows: on the mock devices that
+  return reached a first-boot question the guard would otherwise have refused untouched.
+- **Modes Unicon leaves on its way to enable.** The guard refuses prompts that ask for an
+  answer or that only booting can leave. Unicon still moves a device from user mode to
+  enable with `enable`, which a capture needs when a console was left in user mode. It also
+  still leaves
+  configuration mode with `end`, a shell with `exit`, and IOS XE maintenance mode with
+  `stop maintenance`, and on IOS XE it runs `show version | include operating mode` and, for
+  a device in controller mode, `pnpa service discovery stop`. These come from reading
+  Unicon 26.8's plugins and, for `end` and `stop maintenance`, from its mock devices. A
+  device left in one of those modes is open for `src/ncv/live.py`.
+
+Device plugins and testbeds are trusted executable dependencies: this is not a security
+boundary against arbitrary custom plugins.
 
 Connection, learning, unsupported normalization, and config-read errors abort the
 capture. When the `show running-config` read itself fails, the error names only the

@@ -14,7 +14,22 @@ from unittest.mock import Mock
 import pytest
 
 from ncv.cli import main
-from ncv.live import FIRST_BOOT_REFUSAL, FirstBootDialogError, caused_by, first_boot_guard, snapshot_live
+from ncv.live import (
+    ADMIN_VDC_REFUSAL,
+    BOOT_MODE_REFUSAL,
+    DEFAULT_VDC_REFUSAL,
+    FIRST_BOOT_REFUSAL,
+    GUARDED_PROMPTS,
+    LOADER_REFUSAL,
+    NEW_PASSWORD_REFUSAL,
+    ROMMON_REFUSAL,
+    SNMP_PORT_REFUSAL,
+    TCL_CONTINUATION_REFUSAL,
+    ConnectGuardError,
+    cause_of,
+    connect_guard,
+    snapshot_live,
+)
 from ncv.snapshot import load_snapshot
 
 
@@ -208,7 +223,7 @@ def fake_unicon(monkeypatch):
     return dialogs
 
 
-def test_the_capture_connects_with_a_guard_against_a_first_boot_dialog(tmp_path, fake_lab, fake_unicon):
+def test_the_capture_connects_with_a_guard_ahead_of_unicons_own_answers(tmp_path, fake_lab, fake_unicon):
     device, _ = fake_lab
     snapshot_live("lab.yaml", str(tmp_path / "out"), True)
     device.connect.assert_called_once()
@@ -217,46 +232,108 @@ def test_the_capture_connects_with_a_guard_against_a_first_boot_dialog(tmp_path,
     assert kwargs == {"log_stdout": False, "init_exec_commands": [], "init_config_commands": []}
 
 
+def _refusals_at(prompt: str) -> list[tuple[str, bool]]:
+    """What the guard does at a prompt: for every statement whose pattern finds the prompt, the
+    refusal its action raises and whether the dialog would go on after it."""
+    found = []
+    for statement in connect_guard().statements:
+        if re.search(statement.pattern, prompt):
+            with pytest.raises(ConnectGuardError) as raised:
+                statement.action(object())
+            found.append((str(raised.value), statement.loop_continue))
+    return found
+
+
 @pytest.mark.parametrize(
-    "prompt",
+    "prompt, refusal",
     [
-        "Abort Power On Auto Provisioning [yes - continue with normal setup, skip - bypass password "
-        "and basic configuration, no - continue with Power On Auto Provisioning] (yes/skip/no)[no]:",
-        "Do you want to enforce secure password standard (yes/no) [y]:",
-        'Enter the password for "admin":',
-        "Would you like to enter the initial configuration dialog? [yes/no]:",
-        "Would you like to enter the basic configuration dialog (yes/no):",
-        "Enter enable secret:",
+        (
+            "Abort Power On Auto Provisioning [yes - continue with normal setup, skip - bypass password "
+            "and basic configuration, no - continue with Power On Auto Provisioning] (yes/skip/no)[no]:",
+            FIRST_BOOT_REFUSAL,
+        ),
+        ("Do you want to enforce secure password standard (yes/no) [y]:", FIRST_BOOT_REFUSAL),
+        ('Enter the password for "admin":', FIRST_BOOT_REFUSAL),
+        ('Confirm the password for "admin":', FIRST_BOOT_REFUSAL),
+        ("Would you like to enter the initial configuration dialog? [yes/no]:", FIRST_BOOT_REFUSAL),
+        ("Would you like to enter the basic configuration dialog (yes/no):", FIRST_BOOT_REFUSAL),
+        ("Would you like to enter basic management setup? [yes/no]: ", FIRST_BOOT_REFUSAL),
+        ("Enter enable secret:", FIRST_BOOT_REFUSAL),
+        ("  Confirm enable secret: ", FIRST_BOOT_REFUSAL),
+        ("Enter your selection [2]: ", FIRST_BOOT_REFUSAL),
+        ("Enter your encryption selection [2]: ", FIRST_BOOT_REFUSAL),
+        ("loader > ", LOADER_REFUSAL),
+        ("booting...\r\nLoader>", LOADER_REFUSAL),
+        ("\x1b[6nloader > ", LOADER_REFUSAL),  # as Unicon's mock device prints it
+        ("rommon 1 > ", ROMMON_REFUSAL),
+        ("rommon1>", ROMMON_REFUSAL),
+        ("grub>", ROMMON_REFUSAL),
+        ("switch: ", ROMMON_REFUSAL),
+        ("\x1b[H\x1b[Jgrub> ", ROMMON_REFUSAL),  # after the escape sequences of a GRUB screen
+        ("\x1b[6n+>", TCL_CONTINUATION_REFUSAL),
+        ("switch(boot)# ", BOOT_MODE_REFUSAL),
+        ("R3(boot)#", BOOT_MODE_REFUSAL),
+        ("switch(boot)(config)# ", BOOT_MODE_REFUSAL),
+        ("Do you want to enable admin vdc (yes/no) [n]:", ADMIN_VDC_REFUSAL),
+        ("Enable the SNMP port? (yes/no) [y]:", SNMP_PORT_REFUSAL),
+        ("Boot up system with default vdc (yes/no) [y]:", DEFAULT_VDC_REFUSAL),
+        ("Enter new password:", NEW_PASSWORD_REFUSAL),
+        ("Confirm password:", NEW_PASSWORD_REFUSAL),
+        ("+>", TCL_CONTINUATION_REFUSAL),
+        ("+> ", TCL_CONTINUATION_REFUSAL),
     ],
 )
-def test_the_guard_matches_each_first_boot_prompt_and_its_action_raises(fake_unicon, prompt):
-    (statement,) = first_boot_guard().statements
-    assert statement.loop_continue is False
-    assert re.search(statement.pattern, prompt)
-    with pytest.raises(FirstBootDialogError) as raised:
-        statement.action(object())
-    assert str(raised.value) == "device is at a first-boot setup dialog; ncv will not answer it"
-    assert str(raised.value) == FIRST_BOOT_REFUSAL
+def test_the_guard_stops_at_each_guarded_prompt_with_that_prompts_refusal(fake_unicon, prompt, refusal):
+    assert _refusals_at(prompt) == [(refusal, False)]
 
 
-def _wrapped_the_way_unicon_wraps(link: str) -> Exception:
+def test_each_refusal_names_its_prompt_in_ncvs_own_words():
+    assert [refusal for _, refusal in GUARDED_PROMPTS] == [
+        "device is at a first-boot setup dialog; ncv will not answer it",
+        "device is at a loader prompt (loader >); ncv will not boot it",
+        "device is at a ROMMON prompt (rommon >, grub> or switch:); ncv will not boot it",
+        "device is at a boot-mode prompt (switch(boot)#); ncv will not load NX-OS from it",
+        'device is at the question "Do you want to enable admin vdc"; ncv will not answer it',
+        'device is at the question "Enable the SNMP port?"; ncv will not answer it',
+        'device is at the question "Boot up system with default vdc"; ncv will not answer it',
+        "device is at a new-password prompt (Enter new password or Confirm password); "
+        "ncv will not set a password",
+        "device is at a Tcl shell continuation prompt (+>); ncv will not type into it",
+    ]
+
+
+def test_a_refusal_holds_none_of_the_output_the_device_printed(fake_unicon):
+    """Unicon hands an action the spawn, whose buffer is the device's output so far."""
+    spawn = SimpleNamespace(buffer="enable password 0 MARKER-PASSWORD\r\nloader > ")
+    spawn.match = SimpleNamespace(match_output=spawn.buffer)
+    refusals = []
+    for statement in connect_guard().statements:
+        with pytest.raises(ConnectGuardError) as raised:
+            statement.action(spawn)
+        refusals.append(str(raised.value))
+    assert refusals == [refusal for _, refusal in GUARDED_PROMPTS]
+
+
+def _wrapped_the_way_unicon_wraps(link: str, refusal: str) -> Exception:
     """A failed connect whose chain of causes ends at the guard's refusal, linked one of the two
     ways Python chains exceptions: `__cause__` (raise ... from) or `__context__` (a raise inside
-    an except)."""
-    refusal = FirstBootDialogError(FIRST_BOOT_REFUSAL)
-    inner, outer = TimeoutError("sub command failed"), ConnectionError("failed to connect to r1")
-    setattr(inner, f"__{link}__", refusal)
+    an except). The exceptions around the refusal quote the device, as Unicon's do."""
+    guard_refusal = ConnectGuardError(refusal)
+    inner = TimeoutError("sub command failed, buffer: 'enable password 0 MARKER-PASSWORD'")
+    outer = ConnectionError("failed to connect to r1")
+    setattr(inner, f"__{link}__", guard_refusal)
     setattr(outer, f"__{link}__", inner)
     return outer
 
 
 @pytest.mark.parametrize("link", ["cause", "context"])
-def test_a_connect_the_guard_stopped_names_the_first_boot_dialog(tmp_path, fake_lab, capsys, link):
-    """Real Unicon 26.8 reports it as `failed to connect to R3`, with the guard's reason two
+@pytest.mark.parametrize("refusal", [refusal for _, refusal in GUARDED_PROMPTS])
+def test_a_connect_the_guard_stopped_names_the_prompt(tmp_path, fake_lab, capsys, link, refusal):
+    """Real Unicon 26.8 reports it as `failed to connect to R3`, with the guard's refusal two
     causes down; without this the operator cannot tell it from a wrong console path."""
     device, _ = fake_lab
-    device.connect.side_effect = _wrapped_the_way_unicon_wraps(link)
-    expected = f"lab capture failed for r1 during connect: {FIRST_BOOT_REFUSAL}"
+    device.connect.side_effect = _wrapped_the_way_unicon_wraps(link, refusal)
+    expected = f"lab capture failed for r1 during connect: {refusal}"
     with pytest.raises(RuntimeError) as raised:
         snapshot_live("lab.yaml", str(tmp_path / "out"), True)
     assert str(raised.value) == expected
@@ -265,7 +342,9 @@ def test_a_connect_the_guard_stopped_names_the_first_boot_dialog(tmp_path, fake_
     assert (
         main(["snapshot", "--testbed", "lab.yaml", "--output", str(tmp_path / "cli"), "--i-am-in-a-lab"]) == 2
     )
-    assert capsys.readouterr().err.strip() == f"ncv: error: {expected}"
+    captured = capsys.readouterr()
+    assert captured.err.strip() == f"ncv: error: {expected}"
+    assert "MARKER-PASSWORD" not in captured.err + captured.out
 
 
 def test_a_connect_that_failed_for_another_reason_keeps_its_own_message(tmp_path, fake_lab):
@@ -279,64 +358,85 @@ def test_a_connect_that_failed_for_another_reason_keeps_its_own_message(tmp_path
     assert str(raised.value) == "lab capture failed for r1 during connect: failed to connect to r1"
 
 
-def test_the_guards_own_refusal_is_the_one_the_capture_recognises(tmp_path, fake_lab, fake_unicon):
+@pytest.mark.parametrize("row", range(len(GUARDED_PROMPTS)))
+def test_the_guards_own_refusal_is_the_one_the_capture_recognises(tmp_path, fake_lab, fake_unicon, row):
     """The guard's action and the capture's message meet only through the exception's type, so
     this takes the exception from the action itself and wraps it as real Unicon 26.8 does: a
     connection error raised from a state machine error raised from the refusal."""
     device, _ = fake_lab
-    (statement,) = first_boot_guard().statements
-    with pytest.raises(FirstBootDialogError) as refused:
+    statement = connect_guard().statements[row]
+    with pytest.raises(ConnectGuardError) as refused:
         statement.action(object())
     state_machine, failed = RuntimeError("state machine"), ConnectionError("failed to connect to r1")
     state_machine.__cause__, failed.__cause__ = refused.value, state_machine
     device.connect.side_effect = failed
     with pytest.raises(RuntimeError) as raised:
         snapshot_live("lab.yaml", str(tmp_path / "out"), True)
-    assert str(raised.value) == f"lab capture failed for r1 during connect: {FIRST_BOOT_REFUSAL}"
+    assert str(raised.value) == f"lab capture failed for r1 during connect: {GUARDED_PROMPTS[row][1]}"
 
 
-def test_caused_by_reads_the_whole_chain():
-    refusal, middle, outer = FirstBootDialogError("x"), TimeoutError("y"), ConnectionError("z")
+def test_cause_of_reads_the_whole_chain():
+    refusal, middle, outer = ConnectGuardError("x"), TimeoutError("y"), ConnectionError("z")
     middle.__cause__, outer.__context__ = refusal, middle
-    assert caused_by(refusal, FirstBootDialogError)
-    assert caused_by(outer, FirstBootDialogError)
-    assert not caused_by(outer, KeyError)
+    assert cause_of(refusal, ConnectGuardError) is refusal
+    assert cause_of(outer, ConnectGuardError) is refusal
+    assert cause_of(outer, KeyError) is None
     raised_from_another = ConnectionError("z")
     raised_from_another.__cause__, raised_from_another.__context__ = OSError("w"), refusal
-    assert caused_by(raised_from_another, FirstBootDialogError)
+    assert cause_of(raised_from_another, ConnectGuardError) is refusal
 
 
-def test_caused_by_ends_on_a_loop_of_causes():
+def test_cause_of_ends_on_a_loop_of_causes():
     """Run on its own thread with a time limit, so a walk that never ends fails here instead of
     hanging the suite."""
     first, second = ValueError("a"), ValueError("b")
     first.__cause__, second.__cause__ = second, first
-    answers: list[bool] = []
-    walk = threading.Thread(
-        target=lambda: answers.append(caused_by(first, FirstBootDialogError)), daemon=True
-    )
+    answers: list[BaseException | None] = []
+    walk = threading.Thread(target=lambda: answers.append(cause_of(first, ConnectGuardError)), daemon=True)
     walk.start()
     walk.join(timeout=5)
-    assert answers == [False]
+    assert answers == [None]
 
 
-def test_the_guard_action_takes_spawn_the_way_unicon_requires(fake_unicon):
+def test_every_guard_action_takes_spawn_the_way_unicon_requires(fake_unicon):
     """Unicon 26.8 refuses to build a Statement whose action has `spawn` with a default value
     (StatementValidationError, found with the real Unicon); the fake here does not check that."""
-    (statement,) = first_boot_guard().statements
-    spawn = inspect.signature(statement.action).parameters["spawn"]
-    assert spawn.default is inspect.Parameter.empty
-    assert spawn.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    statements = connect_guard().statements
+    assert len(statements) == len(GUARDED_PROMPTS)
+    for statement in statements:
+        spawn = inspect.signature(statement.action).parameters["spawn"]
+        assert spawn.default is inspect.Parameter.empty
+        assert spawn.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
 
 
-@pytest.mark.parametrize("prompt", ["R3 login:", "Password:", "R1#", "R1>", "Escape character is '^]'."])
-def test_the_guard_leaves_an_ordinary_login_to_unicon(fake_unicon, prompt):
-    (statement,) = first_boot_guard().statements
-    assert not re.search(statement.pattern, prompt)
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "R3 login:",
+        "Password:",
+        "R1#",
+        "R1>",
+        "Escape character is '^]'.",
+        "switch# ",
+        "R1(config)#",
+        "R1(config-if)#",
+        "Router(maint-mode)#",
+        "bash-4.3# ",
+        # Hostnames that end like a loader prompt, at an ordinary user prompt.
+        "core-uploader>",
+        "bootloader> ",
+        "lab-rommon>",
+        "lab-grub>",
+        # The words of a guarded prompt inside ordinary output, which is not a prompt.
+        "This switch: property of the lab\r\nR1>",
+    ],
+)
+def test_the_guard_leaves_an_ordinary_prompt_to_unicon(fake_unicon, prompt):
+    assert _refusals_at(prompt) == []
 
 
 def test_without_unicon_the_capture_still_connects_without_a_guard(tmp_path, fake_lab):
     device, _ = fake_lab
-    assert first_boot_guard() is None
+    assert connect_guard() is None
     snapshot_live("lab.yaml", str(tmp_path / "out"), True)
     device.connect.assert_called_once_with(log_stdout=False, init_exec_commands=[], init_config_commands=[])

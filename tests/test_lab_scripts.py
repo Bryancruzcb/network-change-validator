@@ -1800,9 +1800,11 @@ def test_the_r3_testbed_example_adds_r3_through_the_console_server_and_holds_no_
     assert cli["command"].endswith('10.10.20.161 "open /default-lab/R3/0"')
     # Next to `command`, where Unicon reads it; under `arguments` it is silently ignored.
     assert cli["login_creds"] == ["default", "nxos"]
-    assert cli["settings"] == {"SENDLINE_AFTER_CRED": "default"}
+    # No Unicon setting: SENDLINE_AFTER_CRED would press Enter before ncv's connect guard has
+    # seen what the device shows. The header says so.
+    assert "settings" not in cli
     header = text.split("\ntestbed:")[0]
-    assert "`SENDLINE_AFTER_CRED: default`" in header  # every setting R3 adds is explained there
+    assert "sets no `SENDLINE_AFTER_CRED`" in header
     assert cli["arguments"] == {"learn_hostname": True, "prompt_recovery": True, "connection_timeout": 120}
     assert r3["credentials"] == {"nxos": {"username": "admin", "password": "%ENV{NCV_LAB_PASS}"}}
     passwords = _password_values(testbed)

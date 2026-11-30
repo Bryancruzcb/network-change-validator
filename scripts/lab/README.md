@@ -611,9 +611,11 @@ lists `login_creds: [default, nxos]` next to `command:` (under `arguments:` Unic
 with the `nxos` credential the admin user `add-r3` created; the example's header shows the IOS
 form for the other two platforms, whose console has no login. On 2026-11-21 ncv reached the IOSv
 R3 that way, with the CML login alone, and captured it three times with no connect error. ncv
-has made no connection to an NX-OS R3. ncv's capture refuses to answer a
-first-boot setup dialog (NX-OS POAP, its admin-password prompt, the IOS setup dialog): Unicon
-would otherwise answer it and so configure the device during a capture.
+has made no connection to an NX-OS R3. ncv's capture fails at connect, with nothing sent, when
+R3's console shows a first-boot setup dialog (NX-OS POAP, its admin-password prompt, the IOS
+setup dialog), a loader or ROMMON prompt, or NX-OS's boot-mode prompt: Unicon would otherwise
+answer the dialog or boot the device during a capture. `docs/LIVE.md`, "Collection behavior",
+lists every such prompt with its message.
 
 `run-second-platform.sh <platform>` first checks the platform against `cml_lab.py`'s table and
 that `testbeds/lab-r3.yaml` (or `NCV_TESTBED`) gives R3 that platform's `os`, before it asks for
@@ -742,18 +744,19 @@ Assumptions the attempts had to check, each with how it fails and what 2026-11-2
 - **The console path and login chain for R3.** `open /default-lab/R3/0`, then for NX-OS the
   admin login. If either is wrong, the pre capture fails at connect for R3 with Unicon's own
   message (`failed to connect to R3`); a device left at a first-boot dialog fails it too, with
-  `lab capture failed for R3 during connect: device is at a first-boot setup dialog; ncv will not answer it`.
-  On NX-OS the Enter that `SENDLINE_AFTER_CRED` sends after the CML password reaches that
-  dialog before ncv stops the connect (on Unicon's mock the prompt was only printed again); ncv
-  sends nothing after it. For IOSv the path worked: ncv connected to R3's console with the CML
+  `lab capture failed for R3 during connect: device is at a first-boot setup dialog; ncv will not answer it`,
+  and one left at a loader or boot-mode prompt fails it with a message that names that prompt.
+  The R3 entry sets no `SENDLINE_AFTER_CRED`, so a prompt already on the screen gets nothing
+  after the CML password; a console that prints nothing still gets the one return Unicon
+  presses to see a prompt. For IOSv the path worked: ncv connected to R3's console with the CML
   login alone and captured it three times with no connect error. The NX-OS admin login and
-  `SENDLINE_AFTER_CRED` are still checked against Unicon's mock devices only: ncv never
+  these refusals are still checked against Unicon's mock devices only: ncv never
   connected to the NX-OS R3. After the attempt, an ad-hoc read-only script outside the repo
   opened that R3's console the way ncv does; Unicon timed out with an empty buffer, and CML's
   console log for that R3 held only 12 characters.
 - **What the console server shows when a console is opened.** If it replays old console output,
-  a first-boot dialog from R3's boot could still be in that history, and ncv would refuse a
-  healthy R3 at connect with that same first-boot message. Open R3's console by hand
+  a first-boot dialog or a loader prompt from R3's boot could still be in that history, and ncv
+  would refuse a healthy R3 at connect with the message for that prompt. Open R3's console by hand
   (`ssh developer@10.10.20.161 "open /default-lab/R3/0"`) to see what it shows now. Still open:
   the three IOSv connects raised no first-boot refusal, and nobody has opened R3's console by
   hand. The one later connection to the NX-OS R3's console got nothing back, but that R3 had
@@ -806,11 +809,12 @@ issues on AMD
 
 Still open: whether NX-OS 9000v can boot in this sandbox at all (there was one attempt);
 everything about ncv on NX-OS, that is the console login with two credentials, a first-boot
-dialog, and Genie's NX-OS output; and Catalyst 8000V, which has not been tried. One more item,
-found the same evening offline against Unicon 26.8's mock n9k device only, is open for
-`src/ncv/live.py`: with ncv's connect arguments, Unicon's NX-OS plugin answers a device at a
-loader prompt by sending `boot`, and one at a boot-mode prompt by sending `load-nxos`, and ncv's
-first-boot guard does not cover those prompts. No real device was affected.
+dialog, and Genie's NX-OS output; and Catalyst 8000V, which has not been tried. One more item
+was found the same evening, offline against Unicon 26.8's mock n9k device only: with ncv's
+connect arguments, Unicon's NX-OS plugin answered a device at a loader prompt by sending `boot`,
+and one at a boot-mode prompt by sending `load-nxos`. No real device was affected. ncv's capture
+now refuses both prompts at connect and sends nothing, which is also checked against the mock
+devices only.
 
 ## The probe
 

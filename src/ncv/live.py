@@ -12,24 +12,56 @@ from .snapshot import snapshot_destination, write_sections
 
 FEATURES = LEARNED_FEATURES
 # The prompts of a device that has no configuration yet: NX-OS's POAP, secure-password and
-# admin-password questions, and the setup dialog and enable-secret question of IOS and IOS XE.
+# admin-password questions, and the setup dialog of IOS and IOS XE with its management-setup,
+# enable-secret and closing selection questions.
 FIRST_BOOT_DIALOG = (
     r"Abort( Power On)? Auto Provisioning|Do you want to enforce secure password standard|"
-    r"Enter the password for|(initial|basic) configuration dialog|Enter enable secret"
+    r"(Enter|Confirm) the password for|(initial|basic) configuration dialog|basic management setup|"
+    r"(Enter|Confirm) enable secret|Enter your (encryption )?selection"
 )
 FIRST_BOOT_REFUSAL = "device is at a first-boot setup dialog; ncv will not answer it"
+LOADER_REFUSAL = "device is at a loader prompt (loader >); ncv will not boot it"
+ROMMON_REFUSAL = "device is at a ROMMON prompt (rommon >, grub> or switch:); ncv will not boot it"
+BOOT_MODE_REFUSAL = "device is at a boot-mode prompt (switch(boot)#); ncv will not load NX-OS from it"
+ADMIN_VDC_REFUSAL = 'device is at the question "Do you want to enable admin vdc"; ncv will not answer it'
+SNMP_PORT_REFUSAL = 'device is at the question "Enable the SNMP port?"; ncv will not answer it'
+DEFAULT_VDC_REFUSAL = 'device is at the question "Boot up system with default vdc"; ncv will not answer it'
+NEW_PASSWORD_REFUSAL = (
+    "device is at a new-password prompt (Enter new password or Confirm password); ncv will not set a password"
+)
+TCL_CONTINUATION_REFUSAL = "device is at a Tcl shell continuation prompt (+>); ncv will not type into it"
+# Where a prompt starts: at the start of the output or of a line, or right after a terminal escape
+# sequence, which a GRUB screen and Unicon's mock devices print before a prompt. Without it a
+# healthy router named `core-uploader` would be refused at its `core-uploader>` prompt.
+_PROMPT_START = r"(?:^|[\r\n]|\x1b\[[\d;]*[A-Za-z])[ \t]*"
+# Every prompt at which Unicon's connect would send more than a login or a bare return, each with
+# what ncv says instead. The loader, ROMMON and boot-mode patterns follow the ones Unicon's own
+# state machines use for those states, so the guard stops wherever Unicon would send `boot` or
+# `load-nxos`. The refusals are ncv's own words: no device output goes into them.
+GUARDED_PROMPTS: tuple[tuple[str, str], ...] = (
+    (FIRST_BOOT_DIALOG, FIRST_BOOT_REFUSAL),
+    (_PROMPT_START + r"[Ll]oader\s*>", LOADER_REFUSAL),
+    (_PROMPT_START + r"(rommon[\s\d]*>|switch:|grub>)\s*(\x1b\S+)?$", ROMMON_REFUSAL),
+    (r"\(boot\)(\(\S*\))?#", BOOT_MODE_REFUSAL),
+    (r"Do you want to enable admin vdc", ADMIN_VDC_REFUSAL),
+    (r"Enable the SNMP port\?", SNMP_PORT_REFUSAL),
+    (r"Boot up system with default vdc", DEFAULT_VDC_REFUSAL),
+    (r"Enter new password|Confirm password", NEW_PASSWORD_REFUSAL),
+    (_PROMPT_START + r"\+>\s?$", TCL_CONTINUATION_REFUSAL),
+)
 RUNNING_CONFIG_STEP = "show running-config"
 RUNNING_CONFIG_REFUSAL = "empty, non-text, or CLI error running-config response"
 
 
-class FirstBootDialogError(RuntimeError):
-    """The first-boot guard's refusal. It has its own type so that a connect it stopped can be
-    told apart from every other failed connect, however Unicon wraps it."""
+class ConnectGuardError(RuntimeError):
+    """The connect guard's refusal. It has its own type so that a connect the guard stopped can
+    be told apart from every other failed connect, however Unicon wraps it. Its text is one of
+    the refusals in GUARDED_PROMPTS, never device output."""
 
 
-def caused_by(exc: BaseException, kind: type[BaseException]) -> bool:
-    """Whether the exception, or anything it was raised from or while handling, is of the given
-    kind."""
+def cause_of(exc: BaseException, kind: type[BaseException]) -> BaseException | None:
+    """The exception itself, or the first thing it was raised from or while handling, that is of
+    the given kind; None when nothing in that chain is."""
     seen: set[int] = set()
     pending: list[BaseException | None] = [exc]
     while pending:
@@ -37,21 +69,22 @@ def caused_by(exc: BaseException, kind: type[BaseException]) -> bool:
         if link is None or id(link) in seen:
             continue
         if isinstance(link, kind):
-            return True
+            return link
         seen.add(id(link))
         pending += [link.__cause__, link.__context__]
-    return False
+    return None
 
 
 def failure_detail(operation: str, exc: Exception) -> str:
-    """What a failed capture step says about its exception. Unicon reports a connect the
-    first-boot guard stopped as its own `failed to connect`, with the guard's reason only in the
-    chain of causes, so that case gives the reason instead. Unicon's timeout and failure
-    exceptions quote the device's output so far, and during the running-config read that output
-    is a running config with its passwords, so that step names only the exception's type. ncv's
-    own refusal of the response holds no device output and keeps its text."""
-    if caused_by(exc, FirstBootDialogError):
-        return FIRST_BOOT_REFUSAL
+    """What a failed capture step says about its exception. Unicon reports a connect the guard
+    stopped as its own `failed to connect`, with the guard's refusal only in the chain of
+    causes, so that case gives the refusal instead. Unicon's timeout and failure exceptions
+    quote the device's output so far, and during the running-config read that output is a
+    running config with its passwords, so that step names only the exception's type. ncv's own
+    refusal of the response holds no device output and keeps its text."""
+    refusal = cause_of(exc, ConnectGuardError)
+    if refusal is not None:
+        return str(refusal)
     if operation != RUNNING_CONFIG_STEP or (
         isinstance(exc, ValueError) and str(exc) == RUNNING_CONFIG_REFUSAL
     ):
@@ -59,29 +92,59 @@ def failure_detail(operation: str, exc: Exception) -> str:
     return f"{type(exc).__name__} (details withheld: the device's output can hold passwords)"
 
 
-def _refuse_first_boot_dialog(spawn: Any) -> None:
-    # Unicon calls an action with what its parameter names ask for, and refuses a `spawn` that is
-    # not a plain positional parameter, so this one has no default.
-    raise FirstBootDialogError(FIRST_BOOT_REFUSAL)
+def _refusing(refusal: str) -> Any:
+    """A Unicon dialog action that fails the connection with the given refusal."""
+
+    def refuse(spawn: Any) -> None:
+        # Unicon calls an action with what its parameter names ask for, and refuses a `spawn`
+        # that is not a plain positional parameter, so this one has no default. The spawn holds
+        # the device's output, which stays out of the refusal.
+        raise ConnectGuardError(refusal)
+
+    return refuse
 
 
-def first_boot_guard() -> Any | None:
-    """A Unicon dialog that fails the connection at a first-boot setup dialog, or None when
+def connect_guard() -> Any | None:
+    """A Unicon dialog that fails the connection at each prompt in GUARDED_PROMPTS, or None when
     Unicon cannot be imported.
 
-    Left alone, Unicon's connect answers that dialog itself: on NX-OS it aborts POAP, declines
-    the secure-password standard, and types the admin password, and its generic plugin answers
-    the setup dialog and `Enter enable secret`. That is a configuration change made during a
-    capture, which ncv never makes. Passed as `connect_reply`, this dialog comes before
-    Unicon's own statements, so it sees the prompt first. Checked offline against Unicon 26.8's
-    mock devices only.
+    Left alone, Unicon's connect acts on those prompts itself. On NX-OS it sends `boot` at a
+    loader prompt and `load-nxos` at a boot-mode prompt, aborts POAP, declines the
+    secure-password standard, types the admin password, and answers the admin-VDC, SNMP-port
+    and default-VDC questions. On IOS and IOS XE it sends `boot` at a ROMMON prompt. Its generic
+    statements, which every plugin shares, answer the setup dialog, type an enable secret, save
+    the dialog's configuration at `Enter your selection`, type a password at `Enter new
+    password`, and type `}` at a Tcl continuation prompt. Each of those changes the device or
+    someone's open session during a capture, which ncv never does. Passed as
+    `connect_reply`, this dialog comes before Unicon's own statements and before its state
+    machine acts on the prompt, so the connect fails with nothing sent. Checked offline against
+    Unicon 26.8's mock devices only.
     """
     try:
         from unicon.eal.dialogs import Dialog, Statement
     except ImportError:
         return None
-    statement = Statement(pattern=FIRST_BOOT_DIALOG, action=_refuse_first_boot_dialog, loop_continue=False)
-    return Dialog([statement])
+    return Dialog(
+        [
+            Statement(pattern=pattern, action=_refusing(refusal), loop_continue=False)
+            for pattern, refusal in GUARDED_PROMPTS
+        ]
+    )
+
+
+def connect_for_capture(device: Any) -> None:
+    """Open a device's session the one way a capture does: with Unicon's initialization commands
+    emptied and the connect guard ahead of Unicon's own answers."""
+    # Unicon defaults can initialize configuration. Disable initialization, including testbed
+    # arguments which otherwise take precedence over kwargs.
+    for connection in device.connections.values():
+        if isinstance(connection, dict):
+            arguments = connection.setdefault("arguments", {})
+            arguments.update(init_exec_commands=[], init_config_commands=[])
+    # A fresh guard per device: a Unicon dialog is not documented as reusable.
+    guard = connect_guard()
+    refuse_guarded_prompts = {} if guard is None else {"connect_reply": guard}
+    device.connect(log_stdout=False, init_exec_commands=[], init_config_commands=[], **refuse_guarded_prompts)
 
 
 def snapshot_live(
@@ -120,18 +183,7 @@ def snapshot_live(
         for name, device in testbed.devices.items():
             operation = "connect"
             try:
-                # Unicon defaults can initialize configuration. Disable initialization,
-                # including testbed arguments which otherwise take precedence over kwargs.
-                for connection in device.connections.values():
-                    if isinstance(connection, dict):
-                        arguments = connection.setdefault("arguments", {})
-                        arguments.update(init_exec_commands=[], init_config_commands=[])
-                # A fresh guard per device: a Unicon dialog is not documented as reusable.
-                guard = first_boot_guard()
-                refuse_first_boot = {} if guard is None else {"connect_reply": guard}
-                device.connect(
-                    log_stdout=False, init_exec_commands=[], init_config_commands=[], **refuse_first_boot
-                )
+                connect_for_capture(device)
                 for feature in features:
                     operation = f"learn {feature}"
                     dumped = learned_to_mapping(device.learn(feature))

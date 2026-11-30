@@ -288,10 +288,17 @@ the reason it cannot run on native Windows, is in [docs/LIVE.md](docs/LIVE.md).
 reaching CML nodes through the console server. The scripts that drove the lab runs, and
 the sanitizer that prepared their evidence, are in [scripts/lab](scripts/lab/README.md).
 Those scripts push configuration to the lab by design; `ncv` itself never does.
+Nor does it let Unicon's connect change a device: a capture fails at connect, with
+nothing sent, when the device shows a first-boot setup dialog, a loader or ROMMON prompt,
+or NX-OS's boot-mode prompt, each of which Unicon would otherwise answer or boot. That
+guard is checked against Unicon's mock devices only; see "Collection behavior" in
+[docs/LIVE.md](docs/LIVE.md).
 
 Tests use synthetic data and mocked connections. They verify the lab flag,
 initialization safeguards, normalization, cleanup, and failure reporting **without
-pyATS installed**. Eight live runs with published snapshots have happened in a Cisco DevNet CML sandbox: two on
+pyATS installed**. One module, `tests/test_live_unicon.py`, checks the connect guard
+against Unicon's own mock devices; it needs the `lab` extra and is skipped without it.
+Eight live runs with published snapshots have happened in a Cisco DevNet CML sandbox: two on
 2026-09-12, one on 2026-09-18, one on 2026-11-20, and four on 2026-11-21.
 
 What the lab evidence covers, and what it does not:
