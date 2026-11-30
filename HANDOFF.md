@@ -51,6 +51,10 @@ machine never loaded NX-OS, and Catalyst 8000V has not been tried.
   line only for a pattern that ends in `$` and holds no `\r` or `\n`. Checked against Unicon's
   mock devices and its own matcher only. It went in as a fast-forward. See "PR #22, what a
   second examination of PR #21 found".
+- PR #23 closes the capture sanitizer's known gaps: `scripts/lab/sanitize_capture.py` now
+  redacts the secret forms the "Open" section listed, catches a hash or a type 7 or type 6
+  string under any keyword, and refuses a run whose certificate body has no `quit`. Checked on
+  made-up lines only. It went in as a fast-forward. See "PR #23, the sanitizer's gaps closed".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -977,9 +981,72 @@ row, both over every output `tests/test_live.py` reads the guard at and 1170 mad
 Not verified: anything on a real device. Whether a real Catalyst prints anything before `switch:`
 on its line is not known.
 
+### PR #23, the sanitizer's gaps closed
+
+`scripts/lab/sanitize_capture.py` copies a run's captures for publishing, and the repository is
+public, so a secret form it did not know would have been published by the next capture that held
+one. "Open" listed those forms; this closes them. Nothing here touched a lab, and no capture has
+held any of the new forms: every rule was written from Cisco's IOS, IOS XE, and NX-OS command
+references and tried on made-up lines only.
+
+What it redacts now. A rule keeps a line's keywords, and the encryption type where it comes before
+the secret, and replaces the rest of the line with `<removed>`, as the old rules did. New: `enable`
+and `username` with `algorithm-type`, `view`, `privilege`, or another keyword before `password` or
+`secret`; BGP `neighbor <address> password`; a key chain's `key-string`; OSPF's
+`authentication-key` and `message-digest-key` on an interface, on an IOS virtual link, and in
+NX-OS's virtual-link mode (the type before or after `md5`), and OSPFv3's `authentication|encryption
+ipsec spi <n>`; TACACS+ and RADIUS keys in `tacacs-server`/`radius-server` lines (NX-OS's quoted
+form too), in a `tacacs server` or `radius server` block (`key`, `pac key`), after
+`server-private`, and as `server-key`; `snmp-server community`, `snmp-server host <address>`
+(whose next words hold the community), `snmp mib community-map`, and `snmp-server user ... auth`
+in its IOS form, with the group and `v3` before `auth`; `ntp authentication-key <n> <algorithm>`,
+whose type follows the key; `crypto isakmp key`, every `pre-shared-key` (a keyring, an IKEv2
+keyring peer), and the `key` of an ISAKMP client group; `ppp chap password` and `ppp pap
+sent-username ... password`; the serial in `license udi pid <pid> sn`; and the user after `by` in
+`! Last configuration change` and `! NVRAM config last updated`. An indented `key` is redacted
+only in the sections that hold a server key, read from the section's first line, so a key
+chain's `key 1` stays. Every certificate body in a `crypto pki certificate chain` goes, an
+enrolled `certificate <serial>` included.
+
+The catch-all. A secret under a keyword no rule names would still leak, so three shapes are
+replaced wherever they appear, the string only, so the line still shows which keyword held it: a
+crypt hash (`$<n>$...`); a type 7 string after ` 7 `, two decimal digits from 00 to 15 and then
+hex pairs, either case, with at least one letter, or NX-OS's quoted `7 "..."`; and a type 6
+string after ` 6 `, written in letters and ``[\]^_` `` and ending in `AAB` as Cisco's samples are.
+The letter requirement is the trade made for false positives: `random-detect precedence 7 1000
+2000` and `Ethernet0/7 1000` stay, and the price is that a type 7 string of digits only, which a
+one- or two-character password can give, is caught only where a rule names its keyword. A type 6
+string that does not end in `AAB`, a type 4 hash, and a plaintext secret under an unknown keyword
+still pass.
+
+A certificate with no `quit`. The old copy stayed in the body to the end of the config, so a
+capture cut inside a certificate lost every line after it with nothing said. Now a body line must
+be hex (or blank), and a line that is neither that nor `quit`, or the end of the config, raises
+`CertificateCut`. The run is refused with exit 2 before anything is created, as a missing file
+refuses it, with a line such as `sanitize_capture.py: post/R2: the certificate on line 2 has no
+quit before line 4`: line numbers only, never the line. Failing was chosen over carrying on: the
+line that ends a body early is the only sign the capture is damaged, and a copy published from a
+damaged capture should be looked at first.
+
+The report line now says `secret lines replaced`, since the count covers keys and communities.
+Run over every published `config.json` (55 device configs in 26 files), the new script changes
+nothing: none of them holds a new form, and the published `! Last configuration change` lines
+name no user. `scripts/lab/README.md`'s row says what the script knows.
+
+Tests (see "Test count"). Each new form has a case whose made-up value is plaintext, so the
+catch-all cannot stand in for a missing rule, and each fails on `main`'s sanitizer; each case's
+output is its own fixed point; a harmless line beside each form stays; and a test leaves out each
+rule, section rule, and catch-all pattern alone in turn and checks that some case then leaks.
+
+Not verified: any of the new forms in a real capture; the IOS key-chain `key-string`, the TACACS+
+`key` in a `tacacs server` block, `server-private`, `server-key`, `snmp mib community-map`, IKEv2's
+`pre-shared-key`, and `certificate ca`, `rollover`, and RA lines were not found in the reference
+pages read and follow other platforms' forms or examples; IOS does not show `snmp-server user`
+lines with `auth` in its running config at all, by its reference.
+
 ## Test count
 
-**1046 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1106 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1112,14 +1179,21 @@ the password and the plugin's own commands typed (4); the ROMMON row against Uni
 for three plugins (3); and `unicon_finds` against Unicon's matcher (1). Those 89 are skipped
 without Unicon and Genie. That made 1046.
 
+PR #23 adds 60 in `tests/test_lab_scripts.py`, on the sanitizer: 33 new secret forms, each
+replaced and a fixed point of its own output (28 rule cases, 5 catch-all cases); 21 harmless
+lines beside them left alone; an enrolled certificate's body removed; 3 that leave out each rule,
+section rule, and catch-all pattern in turn; and 2 certificates with no `quit`, refused by line
+number with nothing created. The copy test's report lines now say `secret lines replaced`. That
+made 1106.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 957 passed, 89 skipped (on Windows: 877 passed, 169 skipped;
-                                       # with the lab extra installed: 1046 passed)
+python3 -m pytest                      # 1017 passed, 89 skipped (on Windows: 937 passed, 169 skipped;
+                                       # with the lab extra installed: 1106 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -1255,16 +1329,13 @@ What is open:
 - **The SSH path**: it cannot run in this sandbox. It needs another lab whose management addresses
   answer, or SSH enabled with host keys on the routers. That is a configuration change no lab
   script makes, and ncv must not make it.
-- **Sanitizer gaps** that no capture has triggered yet. `sanitize_capture.py` lets these through
-  with their values: `enable algorithm-type scrypt secret`; a `username` line with
-  `algorithm-type` or `view` before `secret`; BGP `neighbor <address> password`; key-chain
-  `key-string`; TACACS and RADIUS keys; SNMP communities and IOS-form v3 users; OSPF
-  authentication and message-digest keys; NTP authentication keys; ISAKMP and pre-shared keys;
-  `ppp chap password`; the body of an enrolled (not self-signed) certificate; `license udi`
-  serials; and the user named in `! Last configuration change ... by <user>`. It has no catch-all
-  for a hash or type 7 string under another keyword, and a certificate block cut off before
-  `quit` silently drops the rest of the config. Read every new capture's configs before
-  publishing it.
+- **The sanitizer's new rules have met no capture.** PR #23 closed the gaps listed here before
+  (see "PR #23, the sanitizer's gaps closed"), from Cisco's command references and on made-up
+  lines only. Still not caught: a plaintext secret under a keyword no rule names, a type 7 string
+  of digits only under such a keyword, a type 6 string that does not end in `AAB`, a type 4
+  hash, IS-IS `area-password`, `domain-password`, and `isis password`, and any key the platforms
+  not yet captured write in a form of their own. Read every new capture's configs before
+  publishing it, line by line for a platform no capture has come from yet.
 - **The pcap decoder**: `link_pcap.py` does not mark retransmissions that TCP repacketized. In the
   BGP VRF summary, R2's one NOTIFICATION appears twice (13.3 s, and its retransmission at 21.2 s).
 - **What ncv does not compare**: OSPF DR and BDR roles, interface up/down (the interface rules

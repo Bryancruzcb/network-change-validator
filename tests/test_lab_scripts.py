@@ -3,8 +3,10 @@
 scripts/lab/sanitize_capture.py is what removed the passwords and certificate bodies from
 the captures under fixtures/lab-* before they were committed. The first tests pin its rules on
 a synthetic config and check that every published config.json is its own fixed point, so the
-evidence in the repository is exactly what those rules leave behind, then which stage
-directories of a run it copies and that it refuses a run before creating anything.
+evidence in the repository is exactly what those rules leave behind. Then come the forms no
+capture has held, each with made-up values and a harmless line beside it, a check that every rule
+catches something no other rule does, which stage directories of a run it copies, and that it
+refuses a run, a certificate with no `quit` included, before creating anything.
 
 scripts/lab/labctl.py reads router show output to know when a change has taken. The rest pin
 its parsers on sample output, and the findings the BGP run's planned change was predicted to
@@ -128,6 +130,299 @@ def test_sanitizer_replaces_the_nxos_admin_hash_and_the_snmp_keys_derived_from_i
     assert (secrets, cert_lines) == (3, 0)
 
 
+# One case per form no capture has held, written from Cisco's command references, with made-up
+# values. A rule's value is plaintext, so that the hash and type 7 catch-all cannot stand in for
+# a missing rule. Each config is the secret line with the section line it needs, if any.
+SECRET_CASES = [
+    pytest.param(
+        "enable algorithm-type scrypt secret made-up-1\n",
+        "enable algorithm-type scrypt secret <removed>\n",
+        id="enable algorithm-type",
+    ),
+    pytest.param(
+        "username ops privilege 15 algorithm-type scrypt secret made-up-2\n",
+        "username ops privilege 15 algorithm-type scrypt secret <removed>\n",
+        id="username algorithm-type",
+    ),
+    pytest.param(
+        "username ops view audit password 0 made-up-3\n",
+        "username ops view audit password 0 <removed>\n",
+        id="username view",
+    ),
+    pytest.param(
+        "router bgp 65001\n neighbor 192.0.2.2 password made-up-4\n",
+        "router bgp 65001\n neighbor 192.0.2.2 password <removed>\n",
+        id="bgp neighbor password",
+    ),
+    pytest.param(
+        "key chain OSPF\n key 1\n  key-string made-up-5\n",
+        "key chain OSPF\n key 1\n  key-string <removed>\n",
+        id="key-string",
+    ),
+    pytest.param(
+        "tacacs-server host 192.0.2.9 key made-up-6\n",
+        "tacacs-server host 192.0.2.9 key <removed>\n",
+        id="tacacs-server host key",
+    ),
+    pytest.param(
+        'radius-server host 192.0.2.9 key 0 "made-up-7" authentication accounting\n',
+        "radius-server host 192.0.2.9 key 0 <removed>\n",
+        id="nxos radius-server host key",
+    ),
+    pytest.param(
+        "tacacs server T1\n address ipv4 192.0.2.9\n key made-up-8\n",
+        "tacacs server T1\n address ipv4 192.0.2.9\n key <removed>\n",
+        id="tacacs server key",
+    ),
+    pytest.param(
+        "radius server R1\n pac key 0 made-up-9\n",
+        "radius server R1\n pac key 0 <removed>\n",
+        id="radius server pac key",
+    ),
+    pytest.param(
+        "aaa group server tacacs+ G1\n server-private 192.0.2.9 key 0 made-up-10\n",
+        "aaa group server tacacs+ G1\n server-private 192.0.2.9 key 0 <removed>\n",
+        id="server-private key",
+    ),
+    pytest.param(
+        "aaa server radius dynamic-author\n client 192.0.2.9 server-key made-up-11\n",
+        "aaa server radius dynamic-author\n client 192.0.2.9 server-key <removed>\n",
+        id="server-key",
+    ),
+    pytest.param(
+        "snmp-server community made-up-12 RO\n",
+        "snmp-server community <removed>\n",
+        id="snmp community",
+    ),
+    pytest.param(
+        "snmp-server host 192.0.2.9 version 2c made-up-13\n",
+        "snmp-server host 192.0.2.9 <removed>\n",
+        id="snmp host",
+    ),
+    pytest.param(
+        "snmp mib community-map made-up-14 context C1\n",
+        "snmp mib community-map <removed>\n",
+        id="snmp community-map",
+    ),
+    pytest.param(
+        "snmp-server user ops ops-group v3 auth sha made-up-15 priv aes 128 made-up-16\n",
+        "snmp-server user ops ops-group v3 auth <removed>\n",
+        id="ios snmp v3 user",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n ip ospf authentication-key made-up-17\n",
+        "interface Ethernet0/1\n ip ospf authentication-key <removed>\n",
+        id="ospf authentication-key",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n ip ospf message-digest-key 1 md5 made-up-18\n",
+        "interface Ethernet0/1\n ip ospf message-digest-key 1 md5 <removed>\n",
+        id="ospf message-digest-key",
+    ),
+    pytest.param(
+        "router ospf 1\n area 1 virtual-link 192.0.2.3 message-digest-key 2 md5 made-up-19\n",
+        "router ospf 1\n area 1 virtual-link 192.0.2.3 message-digest-key 2 md5 <removed>\n",
+        id="ospf virtual-link key",
+    ),
+    pytest.param(
+        "router ospf 1\n  area 0.0.0.1 virtual-link 192.0.2.3\n    authentication-key 0 made-up-20\n",
+        "router ospf 1\n  area 0.0.0.1 virtual-link 192.0.2.3\n    authentication-key 0 <removed>\n",
+        id="nxos ospf virtual-link key",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n ipv6 ospf authentication ipsec spi 500 md5 made-up-21\n",
+        "interface Ethernet0/1\n ipv6 ospf authentication ipsec spi 500 <removed>\n",
+        id="ospfv3 ipsec",
+    ),
+    pytest.param(
+        "ntp authentication-key 1 md5 made-up-22\n",
+        "ntp authentication-key 1 md5 <removed>\n",
+        id="ntp authentication-key",
+    ),
+    pytest.param(
+        "crypto isakmp key made-up-23 address 192.0.2.9\n",
+        "crypto isakmp key <removed>\n",
+        id="isakmp key",
+    ),
+    pytest.param(
+        "crypto keyring K1\n pre-shared-key address 192.0.2.9 key made-up-24\n",
+        "crypto keyring K1\n pre-shared-key <removed>\n",
+        id="keyring pre-shared-key",
+    ),
+    pytest.param(
+        "crypto isakmp client configuration group G1\n key made-up-25\n",
+        "crypto isakmp client configuration group G1\n key <removed>\n",
+        id="isakmp client group key",
+    ),
+    pytest.param(
+        "interface Serial0/0\n ppp chap password 0 made-up-26\n",
+        "interface Serial0/0\n ppp chap password 0 <removed>\n",
+        id="ppp chap password",
+    ),
+    pytest.param(
+        "interface Serial0/0\n ppp pap sent-username ops password made-up-27\n",
+        "interface Serial0/0\n ppp pap sent-username ops password <removed>\n",
+        id="ppp pap password",
+    ),
+    pytest.param(
+        "license udi pid C8000V sn MADEUP0001\n",
+        "license udi pid C8000V sn <removed>\n",
+        id="license udi",
+    ),
+    pytest.param(
+        "! Last configuration change at 10:00:00 UTC Mon Nov 30 2026 by made-up-user\n",
+        "! Last configuration change at 10:00:00 UTC Mon Nov 30 2026 by <removed>\n",
+        id="last change by",
+    ),
+    # The catch-all, under a keyword no rule names.
+    pytest.param(
+        "made-up-feature secret 9 $9$madeup$madeupmadeup\n",
+        "made-up-feature secret 9 <removed>\n",
+        id="catch-all hash",
+    ),
+    pytest.param(
+        "made-up-feature key 7 0822455D0A16 retries 3\n",
+        "made-up-feature key 7 <removed> retries 3\n",
+        id="catch-all type 7",
+    ),
+    pytest.param(
+        "made-up-feature key 7 070c285f4d06\n",
+        "made-up-feature key 7 <removed>\n",
+        id="catch-all lowercase type 7",
+    ),
+    pytest.param(
+        'made-up-feature key 7 "madeup"\n',
+        "made-up-feature key 7 <removed>\n",
+        id="catch-all quoted type 7",
+    ),
+    pytest.param(
+        "made-up-feature key 6 MadeUp_Value[XYZ`AAB\n",
+        "made-up-feature key 6 <removed>\n",
+        id="catch-all type 6",
+    ),
+]
+
+# A line beside each form that holds no secret, in the same section, left exactly as it is.
+HARMLESS_CASES = [
+    pytest.param("enable algorithm-type scrypt\n", id="enable algorithm-type"),
+    pytest.param("username ops privilege 15 view audit nopassword\n", id="username nopassword"),
+    pytest.param("router bgp 65001\n neighbor 192.0.2.2 remote-as 65002\n", id="bgp neighbor"),
+    pytest.param(
+        "key chain OSPF\n key 1\n  cryptographic-algorithm hmac-sha-256\n  accept-lifetime infinite\n",
+        id="key chain key id",
+    ),
+    pytest.param("tacacs-server directed-request\ntacacs-server timeout 5\n", id="tacacs-server"),
+    pytest.param("radius-server dead-criteria time 5 tries 3\n", id="radius-server"),
+    pytest.param("tacacs server T1\n address ipv4 192.0.2.9\n timeout 5\n", id="tacacs server"),
+    pytest.param("aaa group server tacacs+ G1\n server name T1\n", id="aaa group server"),
+    pytest.param("aaa server radius dynamic-author\n port 3799\n", id="dynamic-author"),
+    pytest.param("snmp-server location lab\nsnmp-server enable traps\n", id="snmp"),
+    pytest.param("snmp-server user ops ops-group v3\n", id="snmp v3 user without auth"),
+    pytest.param(
+        "interface Ethernet0/1\n ip ospf authentication message-digest\n"
+        " ip ospf authentication key-chain OSPF\n",
+        id="ospf authentication",
+    ),
+    pytest.param("router ospf 1\n area 1 virtual-link 192.0.2.3 hello-interval 5\n", id="ospf virtual-link"),
+    pytest.param("ntp authenticate\nntp trusted-key 1\nntp server 192.0.2.1 key 1\n", id="ntp"),
+    pytest.param("crypto isakmp policy 10\n authentication pre-share\n", id="isakmp policy"),
+    pytest.param("crypto ikev2 keyring K2\n peer P1\n  address 192.0.2.9\n", id="ikev2 keyring"),
+    pytest.param("interface Serial0/0\n ppp authentication chap\n ppp chap hostname ops\n", id="ppp"),
+    pytest.param(
+        "crypto pki trustpoint TP-1\n enrollment terminal\n revocation-check none\n", id="trustpoint"
+    ),
+    pytest.param("license boot level network-advantage\n", id="license boot"),
+    pytest.param("! Last configuration change at 10:00:00 UTC Mon Nov 30 2026\n", id="last change"),
+    pytest.param(
+        "random-detect precedence 7 1000 2000\nspanning-tree vlan 7 priority 4096\n"
+        "ip route 0.0.0.0 0.0.0.0 Ethernet0/7 1000\n description uplink 7 0A\n",
+        id="catch-all near misses",
+    ),
+]
+
+ENROLLED = """crypto pki certificate chain TP-1
+ certificate 3A0000001E
+  30820330 30820218 A0030201
+  02020101
+  \tquit
+ certificate ca 01
+  3082 0330
+  \tquit
+"""
+ENROLLED_EXPECTED = """crypto pki certificate chain TP-1
+ certificate 3A0000001E
+  <certificate body removed>
+  \tquit
+ certificate ca 01
+  <certificate body removed>
+  \tquit
+"""
+
+
+@pytest.mark.parametrize(("config", "expected"), SECRET_CASES)
+def test_sanitizer_replaces_each_secret_form(root, config, expected):
+    sanitize = _load_script(root, "sanitize_capture.py").sanitize
+    assert sanitize(config) == (expected, 1, 0)
+    assert sanitize(expected) == (expected, 0, 0)  # its own output is a fixed point
+
+
+@pytest.mark.parametrize("config", HARMLESS_CASES)
+def test_sanitizer_leaves_the_harmless_line_beside_each_form(root, config):
+    assert _load_script(root, "sanitize_capture.py").sanitize(config) == (config, 0, 0)
+
+
+def test_sanitizer_removes_an_enrolled_certificate_body(root):
+    sanitize = _load_script(root, "sanitize_capture.py").sanitize
+    assert sanitize(ENROLLED) == (ENROLLED_EXPECTED, 0, 3)
+    assert sanitize(ENROLLED_EXPECTED) == (ENROLLED_EXPECTED, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("table", "count"), [("RULES", 24), ("SECTION_RULES", 1), ("CATCH_ALL", 4)], ids=lambda value: str(value)
+)
+def test_every_rule_is_the_only_one_to_catch_some_case(root, table, count):
+    """Each rule, left out alone, lets at least one case through, so none rides on another."""
+    rows = getattr(_load_script(root, "sanitize_capture.py"), table)
+    assert len(rows) == count
+    cases = [(case.values[0], case.values[1]) for case in SECRET_CASES]
+    cases += [(SYNTHETIC, EXPECTED), (NXOS_SYNTHETIC, NXOS_EXPECTED)]
+    for index in range(count):
+        mutant = _load_script(root, "sanitize_capture.py")
+        setattr(mutant, table, rows[:index] + rows[index + 1 :])
+        leaked = [config for config, expected in cases if mutant.sanitize(config)[0] != expected]
+        assert leaked, f"{table}[{index}] catches nothing the other rules miss"
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        (
+            "crypto pki certificate chain TP-1\n certificate 3A0000001E\n  30820330 A0030201\n",
+            "the certificate on line 2 has no quit before the config ends",
+        ),
+        (
+            "crypto pki certificate chain TP-1\n certificate ca 01\n  3082 0330\n"
+            "line con 0\n password made-up\n",
+            "the certificate on line 2 has no quit before line 4",
+        ),
+    ],
+    ids=["cut at the end", "cut before the next section"],
+)
+def test_sanitizer_refuses_a_certificate_with_no_quit(root, tmp_path, capsys, config, message):
+    sanitizer = _load_script(root, "sanitize_capture.py")
+    with pytest.raises(sanitizer.CertificateCut) as raised:
+        sanitizer.sanitize(config)
+    assert str(raised.value) == message
+    run = _capture(tmp_path / "run", ("pre", "post", "restored"))
+    (run / "post" / "config.json").write_text(json.dumps({"R2": {"running": config}}), encoding="utf-8")
+    dst = tmp_path / "published"
+    assert sanitizer.main(["sanitize_capture.py", str(run), str(dst)]) == 2
+    out = capsys.readouterr().out
+    assert out == f"sanitize_capture.py: post/R2: {message}\n"
+    assert "3082" not in out and "made-up" not in out
+    assert not dst.exists()
+
+
 def _capture(run, stages):
     """A run directory as a capture leaves it: each stage with the six section files, its
     running configs holding SYNTHETIC, and a raw/ the sanitizer leaves behind."""
@@ -161,7 +456,7 @@ def test_sanitizer_copies_each_stage_directory_the_run_holds(root, tmp_path, cap
         assert (dst / stage / "ospf.json").read_bytes() == (run / stage / "ospf.json").read_bytes()
     # A change run reports in run order, as it always did.
     assert capsys.readouterr().out.splitlines() == [
-        f"{stage}/{name}: 6 password lines replaced, 2 certificate lines removed"
+        f"{stage}/{name}: 6 secret lines replaced, 2 certificate lines removed"
         for stage in stages
         for name in ("R1", "R2")
     ]
