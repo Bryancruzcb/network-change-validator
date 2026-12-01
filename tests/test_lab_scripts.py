@@ -274,6 +274,280 @@ SECRET_CASES = [
         "! Last configuration change at 10:00:00 UTC Mon Nov 30 2026 by <removed>\n",
         id="last change by",
     ),
+    pytest.param(
+        "! NVRAM config last updated at 10:00:00 UTC Mon Nov 30 2026 by made-up-user\n",
+        "! NVRAM config last updated at 10:00:00 UTC Mon Nov 30 2026 by <removed>\n",
+        id="nvram updated by",
+    ),
+    # A secret made of digits is no encryption type: a type is one digit.
+    pytest.param(
+        "crypto isakmp key 24681357 address 192.0.2.9\n",
+        "crypto isakmp key <removed>\n",
+        id="isakmp key of digits",
+    ),
+    pytest.param(
+        "radius-server key 2468 made-up-28\n",
+        "radius-server key <removed>\n",
+        id="radius key with a space after digits",
+    ),
+    pytest.param(
+        "radius-server key 24681357 \n",
+        "radius-server key <removed>\n",
+        id="radius key of digits and a trailing space",
+    ),
+    # The type a rule keeps, where the references put one before the secret.
+    pytest.param(
+        "enable secret level 5 0 made-up-29\n",
+        "enable secret level 5 0 <removed>\n",
+        id="enable level and type",
+    ),
+    pytest.param(
+        "router bgp 65001\n neighbor 192.0.2.2 password 7 made-up-30\n",
+        "router bgp 65001\n neighbor 192.0.2.2 password 7 <removed>\n",
+        id="bgp neighbor password type",
+    ),
+    pytest.param(
+        "key chain OSPF\n key 1\n  key-string 7 made-up-31\n",
+        "key chain OSPF\n key 1\n  key-string 7 <removed>\n",
+        id="key-string type",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n ip ospf authentication-key 7 made-up-32\n",
+        "interface Ethernet0/1\n ip ospf authentication-key 7 <removed>\n",
+        id="ospf authentication-key type",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n ip ospf message-digest-key 1 md5 7 made-up-33\n",
+        "interface Ethernet0/1\n ip ospf message-digest-key 1 md5 7 <removed>\n",
+        id="ospf message-digest-key type after md5",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n ip ospf message-digest-key 1 0 md5 made-up-34\n",
+        "interface Ethernet0/1\n ip ospf message-digest-key 1 0 md5 <removed>\n",
+        id="ospf message-digest-key type before md5",
+    ),
+    pytest.param(
+        "router ospf 1\n area 1 virtual-link 192.0.2.3 message-digest-key 2 0 md5 made-up-35\n",
+        "router ospf 1\n area 1 virtual-link 192.0.2.3 message-digest-key 2 0 md5 <removed>\n",
+        id="ospf virtual-link key type before md5",
+    ),
+    pytest.param(
+        "router ospf 1\n area 1 virtual-link 192.0.2.3 hello-interval 5 authentication-key made-up-36\n",
+        "router ospf 1\n area 1 virtual-link 192.0.2.3 hello-interval 5 authentication-key <removed>\n",
+        id="ospf virtual-link key after an option",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n"
+        " ipv6 ospf encryption ipsec spi 256 esp aes-cbc 128 made-up-37 sha1 made-up-38\n",
+        "interface Ethernet0/1\n ipv6 ospf encryption ipsec spi 256 <removed>\n",
+        id="ospfv3 encryption ipsec",
+    ),
+    pytest.param(
+        "crypto isakmp key 6 made-up-39 address 192.0.2.9\n",
+        "crypto isakmp key 6 <removed>\n",
+        id="isakmp key type",
+    ),
+    pytest.param(
+        "interface Serial0/0\n ppp pap sent-username ops password 7 made-up-40\n",
+        "interface Serial0/0\n ppp pap sent-username ops password 7 <removed>\n",
+        id="ppp pap password type",
+    ),
+    pytest.param(
+        "aaa server radius dynamic-author\n client 192.0.2.9 server-key 7 made-up-41\n",
+        "aaa server radius dynamic-author\n client 192.0.2.9 server-key 7 <removed>\n",
+        id="server-key type",
+    ),
+    # RADIUS key-wrap keys: both on one line, in the old command and in a `radius server` block.
+    pytest.param(
+        "radius-server host 192.0.2.9 key-wrap encryption-key made-up-42 message-auth-code-key made-up-43\n",
+        "radius-server host 192.0.2.9 key-wrap encryption-key <removed>\n",
+        id="radius-server key-wrap",
+    ),
+    pytest.param(
+        "radius server R1\n"
+        " key-wrap encryption-key 0 made-up-44 message-auth-code-key 0 made-up-45 format ascii\n",
+        "radius server R1\n key-wrap encryption-key 0 <removed>\n",
+        id="radius server key-wrap",
+    ),
+    # A key whose last letters are `key`, with NX-OS's options after it: the first `key` word
+    # on the line is the keyword.
+    pytest.param(
+        "radius-server host 192.0.2.9 key made-up-monkey authentication accounting\n",
+        "radius-server host 192.0.2.9 key <removed>\n",
+        id="radius key ending in key",
+    ),
+    pytest.param(
+        "snmp-server mib community-map made-up-46 context C1\n",
+        "snmp-server mib community-map <removed>\n",
+        id="nxos snmp community-map",
+    ),
+    # NX-OS's `snmp-server host` line with a community after the source interface, and its
+    # line with the community alone.
+    pytest.param(
+        "snmp-server host 192.0.2.1 source-interface mgmt0 traps version 2c made-up-47\n",
+        "snmp-server host 192.0.2.1 <removed>\n",
+        id="nxos snmp host community after source-interface",
+    ),
+    pytest.param(
+        "snmp-server host 192.0.2.1 made-up-48 udp-port 162\n",
+        "snmp-server host 192.0.2.1 <removed>\n",
+        id="nxos snmp host bare community",
+    ),
+    # Not forms NX-OS's references give: a word after a one-word interface, here one made of
+    # digits, and a word that is no number after an interface name. Each line is replaced.
+    pytest.param(
+        "snmp-server host 192.0.2.1 source-interface mgmt0 24681357\n",
+        "snmp-server host 192.0.2.1 <removed>\n",
+        id="nxos snmp host word after source-interface",
+    ),
+    pytest.param(
+        "snmp-server host 192.0.2.1 source-interface ethernet made-up-74\n",
+        "snmp-server host 192.0.2.1 <removed>\n",
+        id="nxos snmp host word after an interface name",
+    ),
+    # First-hop redundancy: the key after `key-string` in the middle of a line, and the text
+    # password with and without the word `text`.
+    pytest.param(
+        "interface Ethernet0/1\n standby 1 authentication md5 key-string made-up-49 timeout 30\n",
+        "interface Ethernet0/1\n standby 1 authentication md5 key-string <removed>\n",
+        id="hsrp md5 key-string",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n standby 1 authentication text made-up-50\n",
+        "interface Ethernet0/1\n standby 1 authentication text <removed>\n",
+        id="hsrp text",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n standby authentication made-up-51\n",
+        "interface Ethernet0/1\n standby authentication <removed>\n",
+        id="hsrp group 0 without text",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n vrrp 1 authentication made-up-52\n",
+        "interface Ethernet0/1\n vrrp 1 authentication <removed>\n",
+        id="vrrp without text",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n glbp 10 authentication text made-up-53\n",
+        "interface Ethernet0/1\n glbp 10 authentication text <removed>\n",
+        id="glbp text",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n vrrp 1 authentication md5-made-up-72\n",
+        "interface Ethernet0/1\n vrrp 1 authentication <removed>\n",
+        id="vrrp password that starts with md5",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n standby 2 authentication text\n",
+        "interface Ethernet0/1\n standby 2 authentication <removed>\n",
+        id="hsrp password that is the word text",
+    ),
+    pytest.param(
+        "interface Vlan10\n  hsrp 10\n    authentication text made-up-54\n",
+        "interface Vlan10\n  hsrp 10\n    authentication text <removed>\n",
+        id="nxos hsrp text",
+    ),
+    pytest.param(
+        "interface Vlan10\n  hsrp 10\n"
+        "    authentication md5 key-string 0 made-up-55 compatibility timeout 1\n",
+        "interface Vlan10\n  hsrp 10\n    authentication md5 key-string 0 <removed>\n",
+        id="nxos hsrp md5 key-string",
+    ),
+    # An IKEv2 profile's own key and passwords, and an Easy VPN client's.
+    pytest.param(
+        "crypto ikev2 profile P1\n authentication local pre-share key made-up-56\n",
+        "crypto ikev2 profile P1\n authentication local pre-share key <removed>\n",
+        id="ikev2 profile pre-share key",
+    ),
+    pytest.param(
+        "crypto ikev2 profile P1\n authentication remote pre-share key 0 made-up-57\n",
+        "crypto ikev2 profile P1\n authentication remote pre-share key 0 <removed>\n",
+        id="ikev2 profile pre-share key type",
+    ),
+    pytest.param(
+        "crypto ikev2 profile P1\n authentication local eap mschapv2 username ops password 0 made-up-58\n",
+        "crypto ikev2 profile P1\n authentication local eap mschapv2 username ops password 0 <removed>\n",
+        id="ikev2 profile eap password",
+    ),
+    pytest.param(
+        "crypto ikev2 profile P1\n keyring aaa L1 name-mangler M1 password made-up-59\n",
+        "crypto ikev2 profile P1\n keyring aaa L1 name-mangler M1 password <removed>\n",
+        id="ikev2 profile keyring aaa password",
+    ),
+    pytest.param(
+        "crypto ipsec client ezvpn E1\n connect auto\n group G1 key made-up-60\n mode client\n",
+        "crypto ipsec client ezvpn E1\n connect auto\n group G1 key <removed>\n mode client\n",
+        id="easy vpn group key",
+    ),
+    pytest.param(
+        "crypto ipsec client ezvpn E1\n username ops password  0 made-up-61\n",
+        "crypto ipsec client ezvpn E1\n username ops password <removed>\n",
+        id="easy vpn username password",
+    ),
+    pytest.param(
+        "aaa server radius dynamic-author\n client 192.0.2.9 key made-up-62\n",
+        "aaa server radius dynamic-author\n client 192.0.2.9 key <removed>\n",
+        id="dynamic-author client key",
+    ),
+    pytest.param(
+        "aaa server radius dynamic-author\n client 192.0.2.9 vrf V1 key 7 made-up-63\n",
+        "aaa server radius dynamic-author\n client 192.0.2.9 vrf V1 key 7 <removed>\n",
+        id="dynamic-author client key after a vrf",
+    ),
+    pytest.param(
+        "crypto ipsec client ezvpn E1\n group G1 key 6 made-up-64\n",
+        "crypto ipsec client ezvpn E1\n group G1 key <removed>\n",
+        id="easy vpn group key keeps no type",
+    ),
+    # A RADIUS proxy's keys: its own, and each client's one level down.
+    pytest.param(
+        "aaa server radius proxy\n key made-up-65\n",
+        "aaa server radius proxy\n key <removed>\n",
+        id="radius proxy key",
+    ),
+    pytest.param(
+        "aaa server radius proxy\n client 192.0.2.9\n  key 7 made-up-66\n",
+        "aaa server radius proxy\n client 192.0.2.9\n  key 7 <removed>\n",
+        id="radius proxy client key",
+    ),
+    # A section that is not the config's first line.
+    pytest.param(
+        "hostname R1\ntacacs server T1\n key made-up-67\n",
+        "hostname R1\ntacacs server T1\n key <removed>\n",
+        id="section after another line",
+    ),
+    # Key numbers of two digits.
+    pytest.param(
+        "interface Ethernet0/1\n ip ospf message-digest-key 10 md5 made-up-68\n",
+        "interface Ethernet0/1\n ip ospf message-digest-key 10 md5 <removed>\n",
+        id="ospf message-digest-key 10",
+    ),
+    pytest.param(
+        "router ospf 1\n area 1 virtual-link 192.0.2.3 message-digest-key 12 md5 made-up-69\n",
+        "router ospf 1\n area 1 virtual-link 192.0.2.3 message-digest-key 12 md5 <removed>\n",
+        id="ospf virtual-link key 12",
+    ),
+    pytest.param(
+        "router ospf 1\n  area 0.0.0.1 virtual-link 192.0.2.3\n    message-digest-key 12 md5 0 made-up-70\n",
+        "router ospf 1\n  area 0.0.0.1 virtual-link 192.0.2.3\n    message-digest-key 12 md5 0 <removed>\n",
+        id="nxos ospf virtual-link key 12",
+    ),
+    pytest.param(
+        "ntp authentication-key 10 md5 made-up-71\n",
+        "ntp authentication-key 10 md5 <removed>\n",
+        id="ntp authentication-key 10",
+    ),
+    # A password with spaces that holds the word `secret`: the first keyword on the line counts.
+    pytest.param(
+        "username ops password 0 made up secret words\n",
+        "username ops password 0 <removed>\n",
+        id="username password holding the word secret",
+    ),
+    pytest.param(
+        "enable password 0 made up secret words\n",
+        "enable password 0 <removed>\n",
+        id="enable password holding the word secret",
+    ),
     # The catch-all, under a keyword no rule names.
     pytest.param(
         "made-up-feature secret 9 $9$madeup$madeupmadeup\n",
@@ -299,6 +573,37 @@ SECRET_CASES = [
         "made-up-feature key 6 MadeUp_Value[XYZ`AAB\n",
         "made-up-feature key 6 <removed>\n",
         id="catch-all type 6",
+    ),
+    pytest.param(
+        "made-up-feature key 6 Made\\Up]Value^AAB retries 3\n",
+        "made-up-feature key 6 <removed> retries 3\n",
+        id="catch-all type 6 with the other punctuation",
+    ),
+    pytest.param(
+        'made-up-feature key 6 "MadeUp/Base64+Value=="\n',
+        "made-up-feature key 6 <removed>\n",
+        id="catch-all quoted type 6",
+    ),
+    pytest.param(
+        'made-up-feature secret "$5$madeup$madeupmadeup" role ops\n',
+        'made-up-feature secret "<removed>" role ops\n',
+        id="catch-all quoted hash",
+    ),
+    pytest.param(
+        "made-up-feature secret 9 $14$madeup$madeupmadeup\n",
+        "made-up-feature secret 9 <removed>\n",
+        id="catch-all hash with a two-digit id",
+    ),
+    # Type 7 strings that start with 10 and with 15: the word `madeup` under those two salts.
+    pytest.param(
+        "made-up-feature key 7 1043081D000202\n",
+        "made-up-feature key 7 <removed>\n",
+        id="catch-all type 7 starting with 10",
+    ),
+    pytest.param(
+        "made-up-feature key 7 151F0A08013F3B\n",
+        "made-up-feature key 7 <removed>\n",
+        id="catch-all type 7 starting with 15",
     ),
 ]
 
@@ -337,6 +642,84 @@ HARMLESS_CASES = [
         "random-detect precedence 7 1000 2000\nspanning-tree vlan 7 priority 4096\n"
         "ip route 0.0.0.0 0.0.0.0 Ethernet0/7 1000\n description uplink 7 0A\n",
         id="catch-all near misses",
+    ),
+    # What each part of a catch-all pattern is there to leave alone: a hex word or a quoted word
+    # with no ` 7 ` or ` 6 ` before it, a word after ` 7 ` that starts above 15, has an odd
+    # length, or runs on into other characters, and a word after ` 6 ` that does not end in AAB.
+    pytest.param(
+        "interface Ethernet0/1\n description port 12AB\n description to-LABAAB\n"
+        ' description "uplink to R2"\n description "MadeUpLabelOfTwentyPlusLetters"\n',
+        id="catch-all shapes with no type before them",
+    ),
+    pytest.param(
+        "made-up-feature 7 16ABCD\nmade-up-feature 7 08ABC\nmade-up-feature 7 12ABCDx\n"
+        "ip prefix-list P1 seq 6 permit 192.0.2.0/24\nmade-up-feature 6 LABAABx\n"
+        "made-up-feature 17 0822455D0A16\nmade-up-feature 16 MadeUpAAB\n",
+        id="catch-all words after a type that are no secret",
+    ),
+    pytest.param(
+        'event manager applet A1\n action 6 cli command "show version"\n action 7 syslog msg "made up"\n',
+        id="quoted text after a step number",
+    ),
+    pytest.param("password encryption aes\nservice password-encryption\n", id="global password lines"),
+    pytest.param(
+        "snmp-server community\nsnmp-server host 192.0.2.9\ncrypto isakmp key\n", id="a rule's words alone"
+    ),
+    # NX-OS's `snmp-server host` lines that hold no community.
+    pytest.param(
+        "snmp-server host 192.0.2.1 use-vrf management\n"
+        "snmp-server host 192.0.2.1 use_vrf default udp-port 162\n"
+        "snmp-server host 192.0.2.1 filter-vrf blue\nsnmp-server host 192.0.2.1 source-interface mgmt0\n"
+        "snmp-server host 192.0.2.1 source-interface ethernet 1/2 udp-port 162\n"
+        "snmp-server host 192.0.2.1 source-interface Ethernet1/2 use-vrf blue\n"
+        "snmp-server host 192.0.2.1 source-interface mgmt0 use_vrf blue\n",
+        id="nxos snmp host vrf and source interface",
+    ),
+    # After a 6, a short quoted word and a long quoted text with spaces are no NX-OS type 6 string.
+    pytest.param(
+        'snmp-server location Building 6 "North wing"\ninterface Ethernet0/1\n description rack 6 "east"\n'
+        ' description rack 6 "a long quoted label for this port"\n',
+        id="quoted text after a 6",
+    ),
+    # A key chain after a server block: its `key 1` is read under its own section line.
+    pytest.param("tacacs server T1\n timeout 5\nkey chain K1\n key 1\n", id="key chain after a server block"),
+    pytest.param(
+        "snmp-server user ops network-operator\nsnmp-server user ops enforcePriv\n"
+        "snmp-server user ops use-ipv4acl A1\nsnmp-server context C1 vrf blue\n",
+        id="nxos snmp user without auth",
+    ),
+    # First-hop redundancy lines that name a key chain or hold no password, and other commands
+    # that start with `authentication`.
+    pytest.param(
+        "interface Ethernet0/1\n standby 1 ip 192.0.2.1\n standby 1 authentication md5 key-chain K1\n"
+        " vrrp 1 authentication md5 key-chain K1\n glbp 2 authentication md5 key-chain K1\n"
+        " standby version 2\n",
+        id="first-hop key chains",
+    ),
+    pytest.param(
+        "interface Vlan10\n  hsrp 10\n    authentication md5 key-chain K1\n    ip 192.0.2.1\n",
+        id="nxos hsrp key chain",
+    ),
+    pytest.param(
+        "interface Ethernet0/1\n authentication port-control auto\n authentication order dot1x mab\n",
+        id="port authentication",
+    ),
+    pytest.param(
+        "crypto ikev2 profile P1\n match identity remote address 192.0.2.9 255.255.255.255\n"
+        " authentication local pre-share\n authentication remote rsa-sig\n keyring local K1\n",
+        id="ikev2 profile",
+    ),
+    pytest.param(
+        "crypto ipsec client ezvpn E1\n connect auto\n mode client\n peer 192.0.2.9\n", id="easy vpn client"
+    ),
+    pytest.param(
+        "aaa server radius dynamic-author\n client 192.0.2.9\n ignore server-key\n auth-type any\n",
+        id="dynamic-author client",
+    ),
+    pytest.param("aaa group server radius G1\n key-wrap enable\n", id="key-wrap enable"),
+    # An indented line that starts with `certificate` outside a certificate chain (made up).
+    pytest.param(
+        "crypto pki trustpoint TP-1\n certificate made-up-option\n", id="certificate word outside a chain"
     ),
 ]
 
@@ -377,8 +760,27 @@ def test_sanitizer_removes_an_enrolled_certificate_body(root):
     assert sanitize(ENROLLED_EXPECTED) == (ENROLLED_EXPECTED, 0, 0)
 
 
+# The other section lines that hold certificates: the older `crypto ca` spelling, a trustpool,
+# and a section line the script does not know (made up), under which `certificate self-signed`
+# and `certificate ca` still start a body.
+CERTIFICATE_STARTS = [
+    pytest.param("crypto ca certificate chain TP-1\n certificate 3A0000001E\n", id="crypto ca chain"),
+    pytest.param("crypto pki certificate pool\n certificate ca 01\n", id="trustpool"),
+    pytest.param("crypto made-up section\n certificate self-signed 01\n", id="self-signed elsewhere"),
+    pytest.param("crypto made-up section\n certificate ca 01\n", id="ca elsewhere"),
+]
+
+
+@pytest.mark.parametrize("start", CERTIFICATE_STARTS)
+def test_sanitizer_removes_a_certificate_body_under_each_section_line(root, start):
+    sanitize = _load_script(root, "sanitize_capture.py").sanitize
+    expected = start + "  <certificate body removed>\n  \tquit\n"
+    assert sanitize(start + "  30820330 30820218\n  A0030201\n  \tquit\n") == (expected, 0, 2)
+    assert sanitize(expected) == (expected, 0, 0)
+
+
 @pytest.mark.parametrize(
-    ("table", "count"), [("RULES", 24), ("SECTION_RULES", 1), ("CATCH_ALL", 4)], ids=lambda value: str(value)
+    ("table", "count"), [("RULES", 27), ("SECTION_RULES", 4), ("CATCH_ALL", 4)], ids=lambda value: str(value)
 )
 def test_every_rule_is_the_only_one_to_catch_some_case(root, table, count):
     """Each rule, left out alone, lets at least one case through, so none rides on another."""

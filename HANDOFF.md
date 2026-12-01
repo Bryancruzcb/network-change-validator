@@ -55,6 +55,13 @@ machine never loaded NX-OS, and Catalyst 8000V has not been tried.
   redacts the secret forms the "Open" section listed, catches a hash or a type 7 or type 6
   string under any keyword, and refuses a run whose certificate body has no `quit`. Checked on
   made-up lines only. It went in as a fast-forward. See "PR #23, the sanitizer's gaps closed".
+- PR #24 closes what a closer look at PR #23 found: four secret forms on PR #23's list still
+  passed (a key of digits only, a `radius server` block's key-wrap keys, an IKEv2 profile's own
+  key, NX-OS's community map), and its `snmp-server host` rule blanked NX-OS lines that hold no
+  community. It also adds the HSRP, VRRP, and GLBP passwords, an Easy VPN client's key, and
+  `client <address> key` under dynamic-author, which were on no list, and says what is still not
+  caught. Checked on made-up lines only. It went in as a fast-forward. See "PR #24, what a closer
+  look at PR #23 found".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -1014,10 +1021,10 @@ crypt hash (`$<n>$...`); a type 7 string after ` 7 `, two decimal digits from 00
 hex pairs, either case, with at least one letter, or NX-OS's quoted `7 "..."`; and a type 6
 string after ` 6 `, written in letters and ``[\]^_` `` and ending in `AAB` as Cisco's samples are.
 The letter requirement is the trade made for false positives: `random-detect precedence 7 1000
-2000` and `Ethernet0/7 1000` stay, and the price is that a type 7 string of digits only, which a
-one- or two-character password can give, is caught only where a rule names its keyword. A type 6
-string that does not end in `AAB`, a type 4 hash, and a plaintext secret under an unknown keyword
-still pass.
+2000` stays (`Ethernet0/7 1000` stays for another reason: no space comes before its `7`), and the
+price is that a type 7 string of digits only is caught only where a rule names its keyword. That
+is not rare: PR #24 measured it. A type 6 string that does not end in `AAB`, a type 4 hash, and a
+plaintext secret under an unknown keyword still pass.
 
 A certificate with no `quit`. The old copy stayed in the body to the end of the config, so a
 capture cut inside a certificate lost every line after it with nothing said. Now a body line must
@@ -1044,9 +1051,129 @@ Not verified: any of the new forms in a real capture; the IOS key-chain `key-str
 pages read and follow other platforms' forms or examples; IOS does not show `snmp-server user`
 lines with `auth` in its running config at all, by its reference.
 
+### PR #24, what a closer look at PR #23 found
+
+PR #23 said every form on the old "Sanitizer gaps" list was closed. Run against more of each
+command's documented forms, four still passed, and one new rule changed lines that hold no
+secret. `main` before PR #23 passed all four too, so nothing here was a step back; the claim was
+wrong. Nothing touched a lab: every line below is made up, and the forms are from Cisco's command
+references and configuration guides, except two that are named where they come up: one from a
+Cisco technote and one from examples outside Cisco's pages.
+
+What still passed, and the fix:
+
+- **A key of digits only.** A rule keeps the encryption type before a secret, and the type was
+  written as any run of digits. So `crypto isakmp key 24681357 address 192.0.2.9` came out as
+  `crypto isakmp key 24681357 <removed>`: the key was taken for a type and kept, and only the
+  address went. The same kept `12345` in `tacacs-server host 192.0.2.9 key 12345
+  single-connection` (the reference puts those options after the key), and the first word of a
+  RADIUS key with a space in it when that word was digits (the reference allows spaces in a
+  key). A type is now one digit. What is left: a secret whose first word is a single digit, with
+  more words after it, keeps that digit.
+- **RADIUS key-wrap keys in a `radius server` block.** ` key-wrap encryption-key 0 <key>
+  message-auth-code-key 0 <key> format ascii` matched no rule; only the old one-line
+  `radius-server host ... key-wrap` did. A rule now replaces from the first key on. The block
+  form is in one Cisco technote ("Configure RADIUS KeyWrap in ISE"), not in the command reference
+  read, whose `radius server` entry does not list `key-wrap`.
+- **An IKEv2 profile's own key.** ` authentication local|remote pre-share key [0|6] <key>` passed,
+  since the only rule was for a keyring's `pre-shared-key`. A section rule for `crypto ikev2
+  profile` now replaces after `pre-share key`, and after `password`, which the profile's
+  `authentication local eap ... password` and `keyring aaa <list> ... password` lines hold.
+- **NX-OS's community map.** NX-OS writes `snmp-server mib community-map <community> context
+  <context>`, where IOS writes `snmp mib community-map`. The rule named IOS's spelling only, so on
+  NX-OS the community that the `snmp-server community` rule hid was printed one line later.
+
+What was changed that holds no secret: NX-OS gives a host's VRF and source interface on
+`snmp-server host` lines of their own (`snmp-server host <address> use-vrf <vrf>`, `filter-vrf
+<vrf>`, `source-interface <interface>`, each with an optional `udp-port`), and the rule replaced
+everything after the address on all of them. Those lines now stay, in the hyphen and the
+underscore spelling NX-OS's references both use, and with the interface as one word (`mgmt0`) or
+as a name with no digit and then a number (`ethernet 1/2`). A `source-interface` line that goes on
+to `traps version 2c <community>` is still replaced, as is a line whose only word after the
+address is the community, and a line with any other word after a one-word interface.
+
+Added, from no list. The same look showed forms that were on no list and passed on `main` too:
+
+- `key-string` in the middle of a line: `standby|vrrp <group> authentication md5 key-string [0|7]
+  <key> [timeout <seconds>]`, GLBP's line without the timeout, and NX-OS's `authentication md5
+  key-string` inside an `hsrp` group. The rule matched `key-string` only where it starts a line,
+  as in a key chain.
+- The text password of the same protocols: `standby|vrrp|glbp [<group>] authentication [text]
+  <string>` on IOS, with or without the word `text` (VRRP's reference gives both; for HSRP only
+  examples outside Cisco's pages show the running config dropping it), and `authentication text
+  <string>` inside an NX-OS `hsrp`, `vrrp`, or `glbp` group. `authentication md5 key-chain <name>`
+  names no secret and stays.
+- An Easy VPN client (`crypto ipsec client ezvpn <name>`): ` group <name> key <key>`, replaced
+  from `key` on with no type kept, since no type is documented there, and its indented ` username
+  <name> password <password>`, which a running config in Cisco's guide prints with two spaces
+  after `password`. The `username` rule now takes an indented line too.
+- `client <address> key <key>` under `aaa server radius dynamic-author`, the short form the
+  reference's own example uses. `ignore server-key` stays. That mode has no line that starts with
+  `key`, but the section rule for such a line still covers every `aaa server radius` section,
+  and must: `aaa server radius proxy` holds a key at its own level and one under each `client`
+  (ISG's RADIUS proxy guide). Two cases now need that rule there; none did before.
+- In the catch-all: after a ` 6 `, a quoted string of 20 or more base64 characters, as NX-OS's
+  one sample of a type 6 string is. A short quoted word after a 6 stays, where any quoted string
+  after a ` 7 ` goes, as before. And a crypt hash inside double quotes no longer takes the closing
+  quote with it.
+
+Wording. The script's docstring and `scripts/lab/README.md` said a type 7 or type 6 string is
+replaced under any keyword. The code needs a letter in a type 7 string and `AAB` at the end of a
+type 6 one, and both texts now say so. A type 7 string of digits only is common for a short
+password, not just for one or two characters as PR #23's section said: of 100,000 random
+letter-and-digit passwords of each length, encoded with a random salt from 0 to 15, the share
+that came out as digits only was 62% at one character, 39% at two, 14% at four, 5.0% at six, and
+1.8% at eight.
+
+Measured and kept:
+
+- A certificate line with no body, such as the `certificate self-signed 01 nvram:<file>` pointer
+  a startup config holds, refuses the run with "has no quit". `main` before PR #23 dropped the
+  rest of the config there without a word, so the refusal is the safer of the two; a running
+  config prints the body.
+- A rule replaces to the end of its line wherever its words stand, so free text loses what follows
+  them: ` description uses server-key rotation weekly` comes out as ` description uses server-key
+  <removed>`, and ` description cabinet 7 0123AB` as ` description cabinet 7 <removed>`. Now that
+  `key-string` is matched anywhere on a line, a banner line or an `alias` command that holds the
+  word loses what follows it too. Keeping the rule wide was chosen over naming the three
+  protocols: a command not thought of that takes `key-string` in the middle of its line is then
+  covered, and what is lost is text, not evidence of a route or a session.
+- A run with both a missing section file and a cut certificate reports the missing file only, and
+  the certificate on the next run. Nothing is created either time.
+- `crypto pki certificate pool` is a real section: Cisco's PKI trustpool guide shows `certificate
+  ca` bodies under it.
+
+Tests (see "Test count"). PR #23's test leaves out each whole rule in turn; it did not notice a
+rule losing one of its parts. More parts now have a case that needs them: the second spelling of
+the comment line, OSPFv3's `encryption`, a type before and after `md5`, a virtual-link key after
+another option, the type each rule keeps, key numbers of two digits, a password that holds the
+word `secret`, a section that is not the config's first line, `crypto ca certificate chain`, and
+a certificate under a section line the script does not know. Harmless lines pin what each part of
+a catch-all pattern leaves alone, `password encryption aes`, a rule's words with nothing after
+them, a key chain after a server block, and commands that start with `authentication` and hold
+no password.
+
+Not every part is pinned. Of 225 single edits to the script's patterns and branches (one
+alternative dropped, an optional part dropped, an anchor dropped or added, `\s*` for `\s+`, a
+lazy match made greedy, a look-around removed), each replayed against every sanitizer case, 165
+fail some case and 60 fail none. Most of the 60 change nothing a config line shows: a different
+width of space on a command that is always indented, or a greedy match where the keyword does not
+come twice. Among those that could matter and that no case sees: a section rule read under a
+wider section line (`aaa `, `crypto ikev2`, `crypto ipsec `); `pool` in the certificate section
+line, since a trustpool's `certificate ca` lines start a body under any section; the NTP rule's
+optional `password` word, which PR #23 wrote and no reference read here shows; a tab where a
+space is expected, between a certificate body's hex words or as a line's indent; and the order
+in which rules, section rules, and the catch-all run.
+
+Not verified: any of these forms in a real capture. How a running config prints an HSRP, VRRP, or
+GLBP line or an IKEv2 profile's key was not found on a Cisco page; those rules follow the command
+syntax and Cisco's typed examples. Of an Easy VPN client's two lines, the `username` one is from
+a running config in Cisco's guide and the `group` one from typed examples. Whether NX-OS prints
+`use-vrf` or `use_vrf` is not known, so both stay.
+
 ## Test count
 
-**1106 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1184 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1186,14 +1313,21 @@ section rule, and catch-all pattern in turn; and 2 certificates with no `quit`, 
 number with nothing created. The copy test's report lines now say `secret lines replaced`. That
 made 1106.
 
+PR #24 adds 78 in the same file: 57 secret cases, 51 on rules and 6 on the catch-all; 17 harmless
+cases; and 4 certificate bodies under the other section lines. Of the 57, 25 fail on PR #23's
+sanitizer (the forms that still passed and the forms from no list) and 32 pass on it: they are
+there for a part of a rule that no case needed before. One of the 17 harmless cases fails on it,
+the NX-OS `snmp-server host` lines. The test that leaves out each rule now counts 27 rules, 4
+section rules, and 4 catch-all patterns. That made 1184.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1017 passed, 89 skipped (on Windows: 937 passed, 169 skipped;
-                                       # with the lab extra installed: 1106 passed)
+python3 -m pytest                      # 1095 passed, 89 skipped (on Windows: 1015 passed, 169 skipped;
+                                       # with the lab extra installed: 1184 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -1329,13 +1463,19 @@ What is open:
 - **The SSH path**: it cannot run in this sandbox. It needs another lab whose management addresses
   answer, or SSH enabled with host keys on the routers. That is a configuration change no lab
   script makes, and ncv must not make it.
-- **The sanitizer's new rules have met no capture.** PR #23 closed the gaps listed here before
-  (see "PR #23, the sanitizer's gaps closed"), from Cisco's command references and on made-up
-  lines only. Still not caught: a plaintext secret under a keyword no rule names, a type 7 string
-  of digits only under such a keyword, a type 6 string that does not end in `AAB`, a type 4
-  hash, IS-IS `area-password`, `domain-password`, and `isis password`, and any key the platforms
-  not yet captured write in a form of their own. Read every new capture's configs before
-  publishing it, line by line for a platform no capture has come from yet.
+- **The sanitizer's new rules have met no capture.** PR #23 and PR #24 closed the gaps listed here
+  before (see "PR #23, the sanitizer's gaps closed" and "PR #24, what a closer look at PR #23
+  found"), from Cisco's command references and configuration guides and on made-up lines only.
+  Still not caught: a plaintext secret under a keyword no rule names, or under a rule's keyword
+  where the rule does not look for it. These were run and passed: `ip ftp password <password>`,
+  `mpls ldp neighbor <address> password <password>`, `ip nhrp authentication <string>`, and
+  IS-IS's `isis password`, `area-password`, and `domain-password`. Also not caught: under a
+  keyword no rule names, a type 7 string of digits only (about one four-character password in
+  seven gives one) and a type 6 string that does not end in `AAB`; a type 4 hash; the first word
+  of a secret when that word is a single digit and more words follow; and any key the platforms
+  not yet captured write in a form of their own. A rule also replaces free text that follows its
+  words, as in a description. Read every new capture's configs before publishing it, line by line
+  for a platform no capture has come from yet.
 - **The pcap decoder**: `link_pcap.py` does not mark retransmissions that TCP repacketized. In the
   BGP VRF summary, R2's one NOTIFICATION appears twice (13.3 s, and its retransmission at 21.2 s).
 - **What ncv does not compare**: OSPF DR and BDR roles, interface up/down (the interface rules

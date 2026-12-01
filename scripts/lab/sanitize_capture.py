@@ -7,37 +7,65 @@ restored/ for a change run, console/ ssh/ for the SSH-path run. The source is ch
 anything is created, so a run it refuses leaves no half-made destination behind.
 
 Only config.json is edited. A rule keeps a line's keywords, and its encryption type where one
-comes before the secret, and replaces the secret and the rest of the line with `<removed>`.
+comes before the secret, and replaces the secret and the rest of the line with `<removed>`. (An
+Easy VPN client's lines are the exception: its `group` line keeps no type, since none is
+documented there, nor does its `username` line when two spaces follow `password`.)
 The DevNet sandbox routers carried four forms: `enable password|secret`, `username ...
 password|secret`, the indented `password` of a console or vty line, and the body of a
 `certificate self-signed` block up to its `quit`. The one secret line of the IOSv R3 captured
 on 2026-11-21, `username admin privilege 15 secret 9 <hash>`, is the username rule's form.
 
 Every other form here was written from Cisco's IOS, IOS XE, and NX-OS command references and
-has been tried on made-up lines only, since no capture has held one: `enable` and `username`
-with `algorithm-type`, `view`, or another keyword before the secret; NX-OS's `username <name>
-password <type> <hash> role ...`; BGP `neighbor <address> password`; a key chain's
-`key-string`; OSPF `authentication-key` and `message-digest-key` on an interface or a virtual
-link, and OSPFv3's `authentication|encryption ipsec spi`; TACACS+ and RADIUS keys in the
-`tacacs-server`/`radius-server` lines, in a `tacacs server`/`radius server` block, after
-`server-private`, and as `server-key`; SNMP communities, `snmp-server host` (whose next words
-hold the community), and `snmp-server user ... auth ...` in its IOS and NX-OS forms; NTP's
-`authentication-key`, whose type comes after the key; IKE's `crypto isakmp key`, every
-`pre-shared-key`, and the `key` of an ISAKMP client group; `ppp chap password` and `ppp pap
-sent-username ... password`; the serial of `license udi`; and the user that `! Last
-configuration change ... by <user>` names. The body of any certificate in a `crypto pki
-certificate chain` goes too, an enrolled one included.
+configuration guides (two from weaker sources: the key-wrap keys of a `radius server` block from
+one Cisco technote, and HSRP's text password without the word `text` from examples outside
+Cisco's pages) and has been tried on made-up lines only, since no capture has held one:
+`enable` and `username` with `algorithm-type`, `view`, or another keyword before the secret;
+NX-OS's `username <name> password <type> <hash> role ...`; BGP `neighbor <address> password`;
+`key-string`, on its own line in a key chain and after `authentication md5` on an HSRP, VRRP,
+or GLBP line; those protocols' text password (`standby|vrrp|glbp [<group>] authentication [text]
+<string>` on IOS, `authentication text <string>` in an NX-OS group); OSPF `authentication-key`
+and `message-digest-key` on an interface or a virtual link, and OSPFv3's
+`authentication|encryption ipsec spi`; TACACS+ and RADIUS keys in the `tacacs-server` and
+`radius-server` lines, in a `tacacs server` or `radius server` block (`key`, `pac key`, and the
+two keys of `key-wrap encryption-key`), as the `key` lines of `aaa server radius proxy`, after
+`server-private`, as `server-key`, and as `client <address> key` under `aaa server radius
+dynamic-author`; SNMP communities, `snmp-server host`
+(whose next words hold the community, except on NX-OS's lines that give only the host's VRF or
+source interface), the community map in IOS's and NX-OS's spellings, and `snmp-server user ...
+auth ...` in its IOS and NX-OS forms; NTP's `authentication-key`, whose type comes after the
+key; IKE's `crypto isakmp key`, every `pre-shared-key`, the `key` of an ISAKMP client group, an
+IKEv2 profile's `pre-share key` and `password`, and an Easy VPN client's `group <name> key` and
+`username ... password`; `ppp chap password` and `ppp pap sent-username ... password`; the
+serial of `license udi`; and the user that `! Last configuration change ... by <user>` names.
+The body of any certificate in a `crypto pki certificate chain` goes too, an enrolled one
+included.
 
-Two more checks stand behind the rules. A crypt hash (`$<n>$...`), a type 7 string after a
-` 7 `, or a type 6 string after a ` 6 ` is replaced wherever it appears, whatever keyword comes
-before it; only the string goes, so the line still shows which keyword held it. And a certificate body
-that meets a line which is neither hex nor `quit`, or the end of the config, stops the copy:
-the run is refused, by line number only, before anything is created, where the old copy
-silently dropped the rest of the config.
+An encryption type is one digit, so a secret of several digits is never taken for a type and
+kept. A secret whose first word is a single digit, with more words after it, keeps that digit.
+A rule replaces to the end of its line, so text that holds a rule's words, such as a
+description, a banner line, or an `alias` command with `key-string` in it, loses what follows
+them.
 
-Read a copy before publishing it, line by line for a platform no capture has come from yet,
-and record what was removed in the run's SOURCE.md. tests/test_lab_scripts.py pins these rules
-and checks that the published fixtures are this script's own output.
+Two more checks stand behind the rules. Three shapes are replaced wherever they appear,
+whatever keyword comes before them, and only the string goes, so the line still shows which
+keyword held it: a crypt hash (`$<n>$...`); after a ` 7 `, a type 7 string that holds at least
+one letter; and after a ` 6 `, a type 6 string that ends in `AAB`, as IOS's samples do. NX-OS
+writes both types in double quotes: any quoted string after a ` 7 ` goes, and after a ` 6 ` a
+quoted string of 20 or more base64 characters, so any quoted text after a 7, and a long quoted
+word after a 6, goes with them. A type 7 string of digits only
+is caught only where a rule names its keyword, and a short password often gives one: of random
+letter-and-digit passwords, about one in seven of four characters and one in 55 of eight. A
+type 6 string that ends otherwise is caught only by a rule too. The second check is on
+certificates: a body that meets a line which is neither hex nor `quit`, or the end of the
+config, stops the copy. The run is refused, by line number only, before anything is created,
+where the old copy silently dropped the rest of the config.
+
+Not caught: a plaintext secret under a keyword no rule names, or where no rule expects it. `ip
+ftp password`, `mpls ldp neighbor <address> password`, `ip nhrp authentication`, and IS-IS's
+passwords are four such forms. Read a copy before publishing it, line by line for a platform no
+capture has come from yet, and record what was removed in the run's SOURCE.md.
+tests/test_lab_scripts.py pins these rules and checks that the published fixtures are this
+script's own output.
 """
 
 import json
@@ -53,10 +81,19 @@ USAGE = (
 RUN_ORDER = ("pre", "post", "restored")
 SECTIONS = ("SOURCE.json", "bgp.json", "config.json", "interface.json", "ospf.json", "routing.json")
 REMOVED = "<removed>"
-# The encryption type some commands put before their secret (`0`, `3`, `5`, `6`, `7`, `8`, `9`).
-TYPE = r"(?: \d+)?"
+# The encryption type some commands put before their secret (`0`, `3`, `5`, `6`, `7`, `8`, `9`):
+# one digit, so that a secret made of several digits is never taken for a type and kept.
+TYPE = r"(?: \d)?"
 # An OSPF key, whose type comes before `md5` in IOS's reference and after it in NX-OS's.
 OSPF_KEY = rf"(?:authentication-key|message-digest-key \d+{TYPE} md5){TYPE}"
+# What follows the address on an NX-OS `snmp-server host` line that holds no community: the VRF
+# to send in or to filter by, or the source interface, each with an optional port. NX-OS's
+# references spell the VRF keywords with a hyphen and with an underscore, and write an interface
+# as one word (`mgmt0`) or as a name with no digit and then a number (`ethernet 1/2`).
+SNMP_HOST_NO_SECRET = (
+    r"(?:(?:use|filter)[-_]vrf \S+|source-interface (?:[A-Za-z-]+ \d+(?:/\d+)*|\S+)(?: use[-_]vrf \S+)?)"
+    r"(?: udp-port \d+)?"
+)
 
 
 def _rule(prefix: str) -> tuple[re.Pattern[str], str]:
@@ -69,25 +106,34 @@ RULES = [
     # Logins. `(?:\S+ )*?` lets keywords such as `privilege 15`, `view <v>`, or `algorithm-type
     # scrypt` stand before the secret, and stops at the first `password` or `secret`.
     _rule(rf"enable (?:\S+ )*?(?:password|secret)(?: level \d+)?{TYPE}"),
-    _rule(rf"username \S+ (?:\S+ )*?(?:password|secret){TYPE}"),
+    _rule(rf"\s*username \S+ (?:\S+ )*?(?:password|secret){TYPE}"),  # indented in an Easy VPN client
     # A console or vty line's password, and NX-OS's under a BGP neighbor.
     _rule(rf"\s+password{TYPE}"),
-    # Routing protocols.
+    # Routing protocols. `key-string` is a line of its own in a key chain and comes after
+    # `authentication md5` on an HSRP, VRRP, or GLBP line.
     _rule(rf"\s*neighbor \S+ password{TYPE}"),
-    _rule(rf"\s*key-string{TYPE}"),
+    _rule(rf"\s*(?:\S+ )*?key-string{TYPE}"),
+    # First-hop redundancy text passwords. IOS: `standby|vrrp|glbp [<group>] authentication
+    # [text] <string>`; `md5 key-chain <name>` holds no secret and stays. NX-OS: `authentication
+    # text <string>` inside an `hsrp`, `vrrp`, or `glbp` group.
+    _rule(r"\s+(?:standby|vrrp|glbp)(?: \d+)? authentication(?! md5 )(?: text)?"),
+    _rule(r"\s+authentication text"),
     _rule(rf"\s*ip ospf authentication-key{TYPE}"),
     _rule(rf"\s*ip ospf message-digest-key \d+{TYPE} md5{TYPE}"),
     _rule(rf"\s*area \S+ virtual-link \S+ (?:\S+ )*?{OSPF_KEY}"),
     _rule(rf"\s+{OSPF_KEY}"),  # NX-OS's virtual-link mode
     _rule(r"\s*(?:\S+ )*?(?:authentication|encryption) ipsec spi \d+"),  # OSPFv3
-    # TACACS+ and RADIUS servers. `\S*key` takes `key`, `encryption-key`, and the like.
+    # TACACS+ and RADIUS servers. `\S*key` takes `key`, `encryption-key`, and the like. A `radius
+    # server` block holds its key-wrap keys on one indented line, the second after the first.
     _rule(rf"(?:tacacs|radius)-server (?:\S+ )*?\S*key{TYPE}"),
     _rule(rf"\s+server-private (?:\S+ )*?key{TYPE}"),
     _rule(rf"\s*(?:\S+ )*?server-key{TYPE}"),
-    # SNMP. The words after `snmp-server host <address>` hold the community, or a v3 user.
+    _rule(rf"\s+key-wrap encryption-key{TYPE}"),
+    # SNMP. The words after `snmp-server host <address>` hold the community, or a v3 user, except
+    # on NX-OS's lines that give only the host's VRF or source interface, which stay.
     _rule(r"snmp-server community"),
-    _rule(r"snmp-server host \S+"),
-    _rule(r"snmp mib community-map"),
+    _rule(rf"snmp-server host \S+(?! {SNMP_HOST_NO_SECRET}$)"),
+    _rule(r"snmp(?:-server)? mib community-map"),  # `snmp mib` on IOS, `snmp-server mib` on NX-OS
     _rule(r"snmp-server user \S+ (?:\S+ )*?auth"),
     # NTP: `ntp authentication-key <n> <algorithm> <key> [<type>]`.
     _rule(r"ntp authentication-key \d+ \S+(?: password)?"),
@@ -101,8 +147,11 @@ RULES = [
     _rule(r"! (?:Last configuration change|NVRAM config last updated) at .*? by"),
 ]
 # Rules for an indented line, by the first line of its section. A `tacacs server` or `radius
-# server` block, `aaa server radius dynamic-author`, and an ISAKMP client group hold their key as
-# an indented `key`; a `key chain` holds an indented `key <id>` that is no secret.
+# server` block, `aaa server radius proxy` (at its own level and under each `client`), and an
+# ISAKMP client group hold their key as an indented `key`, where a `key chain` holds an indented
+# `key <id>` that is no secret. `aaa server radius dynamic-author` holds `client <address> key
+# <key>` (`server-key` has a rule above). An IKEv2 profile holds a key after `pre-share key` and a
+# password after `password`. An Easy VPN client holds `group <name> key <key>`, with no type.
 SECTION_RULES = [
     (
         re.compile(
@@ -110,16 +159,23 @@ SECTION_RULES = [
         ),
         *_rule(rf"\s+(?:pac )?key{TYPE}"),
     ),
+    (re.compile(r"^aaa server radius dynamic-author"), *_rule(rf"\s+client \S+ (?:\S+ )*?key{TYPE}")),
+    (re.compile(r"^crypto ikev2 profile "), *_rule(rf"\s+(?:\S+ )*?(?:pre-share key|password){TYPE}")),
+    (re.compile(r"^crypto ipsec client ezvpn "), *_rule(r"\s+group \S+ key")),
 ]
-# Secrets under keywords no rule names. A crypt hash (`$1$`, `$5$`, `$6$`, `$8$`, `$9$`). A type 7
-# string after ` 7 `: two decimal digits from 00 to 15 and then pairs of hex digits, uppercase on
-# IOS and lowercase in NX-OS's samples; it must hold a letter, so that a run of decimal digits
-# such as `7 1000` stays. NX-OS's quoted form, `7 "..."`. And a type 6 string after ` 6 `, which
-# Cisco's samples write in letters and ``[\]^_` `` with no digit, ending in `AAB`.
+# Secrets under keywords no rule names. A crypt hash (`$1$`, `$5$`, `$6$`, `$8$`, `$9$`), up to
+# the next space or double quote. A type 7 string after ` 7 `: two decimal digits from 00 to 15
+# and then pairs of hex digits, uppercase on IOS and lowercase in NX-OS's samples; it must hold a
+# letter, so that a run of decimal digits such as `7 1000` stays, and a type 7 string of digits
+# only is not caught here. NX-OS's quoted forms: any quoted string after ` 7 `, and after ` 6 ` a
+# quoted string of 20 or more base64 characters, as its one sample is, so that a short quoted
+# word after a 6 stays. And IOS's type 6 string after ` 6 `, which Cisco's samples write in
+# letters and ``[\]^_` `` with no digit, ending in `AAB`; one that ends otherwise is not caught
+# here.
 CATCH_ALL = [
-    re.compile(r"\$\d+\$\S*"),
+    re.compile(r'\$\d+\$[^\s"]*'),
     re.compile(r"(?<= 7 )(?=[0-9A-Fa-f]*[A-Fa-f])(?:0\d|1[0-5])(?:[0-9A-Fa-f]{2})+(?=\s|$)"),
-    re.compile(r'(?<= 7 )"[^"]*"'),
+    re.compile(r'(?<= 7 )"[^"]*"|(?<= 6 )"[A-Za-z0-9+/=]{20,}"'),
     re.compile(r"(?<= 6 )[A-Za-z\[\\\]^_`]*AAB(?=\s|$)"),
 ]
 CERT_START = re.compile(r"^\s+certificate (?:self-signed|ca) \S+")
