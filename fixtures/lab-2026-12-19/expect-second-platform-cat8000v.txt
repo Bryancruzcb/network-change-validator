@@ -1,0 +1,34 @@
+# The predicted findings of the second-platform run's change comparison (pre vs post) with R3 on
+# cat8000v, for the run in fixtures/lab-2026-12-19/second-platform-cat8000v (see SOURCE.md). A
+# prediction file is written before any capture exists: this one was first merged in PR #16, and
+# PR #25 rewrote its OSPF lines for the by-interface shape, both before the run. It was copied
+# here with its findings unchanged once the run was recorded. The run's change comparison gave
+# exactly these findings. One finding per line: <policy> <device> <path>. Blank lines and
+# everything after a # are ignored.
+#
+# This file is the recorded run's prediction, and tests/test_lab_evidence.py holds it to the
+# recorded captures. The next run's prediction is scripts/lab/expect-second-platform-cat8000v.txt,
+# which today holds the same findings.
+#
+# Nine findings, on the assumption that R3's interface stays up when R1 shuts its own end (CML
+# does not pass carrier across a link). If it goes down too, R3 also loses its connected
+# 10.1.3.0/24 and the run gives ten: add
+#   V_ROUTE R3 routing.vrfs.default.routes.10.1.3.0/24
+# only after a capture shows it.
+
+# OSPF: R1 drops R3 at once with its interface; R3 drops R1 on its 4 s dead interval.
+V_ADJ R1 ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3
+V_ADJ R3 ospf.interfaces.GigabitEthernet1.neighbors.1.1.1.1
+
+# eBGP: R1 resets the session with its interface; R3 gives up on its 9 s hold time.
+V_ADJ R1 bgp.vrfs.default.neighbors.10.1.3.3
+V_ADJ R3 bgp.vrfs.default.neighbors.10.1.3.1
+
+# R1 loses the link's connected route and what it learned from R3.
+V_ROUTE R1 routing.vrfs.default.routes.10.1.3.0/24
+V_ROUTE R1 routing.vrfs.default.routes.3.3.3.3/32
+V_ROUTE R1 routing.vrfs.default.routes.172.16.3.0/24
+
+# R3 loses what it learned from R1.
+V_ROUTE R3 routing.vrfs.default.routes.1.1.1.0/24
+V_ROUTE R3 routing.vrfs.default.routes.10.10.10.0/24

@@ -7,9 +7,9 @@
 #   features=bgp,routing,interface
 #   intent=scripts/lab/intent-<run>.yaml
 #
-# and ends with lab_finish. Once a run is recorded, its intent moves next to its evidence, as in
-# intent=fixtures/lab-2026-11-21/intent-ibgp.yaml; its prediction for the next run stays here in
-# scripts/lab. The four runs recorded before this file existed (run-lab.sh, run-ospf.sh,
+# and ends with lab_finish. Once a run is recorded, its intent moves next to its evidence in
+# fixtures/lab-<day>, as in intent=fixtures/lab-2026-11-21/intent-ibgp.yaml; its prediction for
+# the next run stays here in scripts/lab. The four runs recorded before this file existed (run-lab.sh, run-ospf.sh,
 # run-bgp.sh, run-bgp-holdtimer.sh) keep their own copy of these lines: they reproduce recorded
 # runs.
 #
@@ -43,7 +43,9 @@
 #   there is no path; and "no answer in 3 s" (returns 124), where nothing came back at all, so
 #   the packets were dropped on the way or never routed. Which of these it is was the question
 #   the 2026-09-12 attempt to reach the management addresses left open. The probe answered it on
-#   2026-11-21: every test of ports 22 and 23 gave "no answer in 3 s".
+#   2026-11-21: every test of ports 22 and 23 gave "no answer in 3 s". On 2026-12-19, in a new
+#   reservation, port 22 gave "refused" and port 23 "open", the first time lab_tcp gave either
+#   on the sandbox.
 # step <text>                          a timestamped line on the terminal and in the log
 # ctl <args>                           labctl.py, logged, returning its exit code
 # cap <args>                           cml_capture.py, logged, returning its exit code

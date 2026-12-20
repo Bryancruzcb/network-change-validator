@@ -509,7 +509,8 @@ time.
 - One more platform only: classic IOS 15.9 on IOSv, as R3, beside the same IOS XE 17.15 IOL
   R1 and R2. Still one simulated lab, reached through the console server. No run used the SSH
   path. NX-OS and Catalyst 8000V have no capture: the NX-OS attempt stopped before any, and
-  Catalyst 8000V was not tried. Other Genie releases were not tried.
+  Catalyst 8000V was not tried; `fixtures/lab-2026-12-19` holds the later Catalyst 8000V run.
+  Other Genie releases were not tried.
 - Nothing here is evidence about ncv on NX-OS. ncv has still never talked to an NX-OS device.
   R3's virtual machine never loaded NX-OS; that it stopped in its firmware, likely because of
   the AMD host, is inference (see "R3 after the NX-OS attempt"). Whether NX-OS 9000v can boot

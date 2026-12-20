@@ -329,8 +329,9 @@ def test_a_lab_that_cannot_be_found_exits_1(cml_lab, monkeypatch, capsys):
 # add-r3 and remove-r3 against an invented controller that changes as it is told. The node
 # definition ids and interface labels are from CML's documentation. On the sandbox's CML 2.7.2 on
 # 2026-11-21, add-r3 created an IOSv R3 with GigabitEthernet0/0 and an NX-OS R3 with Ethernet1/1,
-# and remove-r3 took the IOSv one out; GigabitEthernet1 (cat8000v) has not been tried, and a real
-# controller may still differ in any field read with .get().
+# and remove-r3 took the IOSv one out. On 2026-12-19 add-r3 created a Catalyst 8000V R3 with
+# GigabitEthernet1 and remove-r3 took it out. A real controller may still differ in any field
+# read with .get().
 LAB_PASS = "r3-admin-value"
 NODES = f"/labs/{LAB}/nodes?populate_interfaces=true"
 R3_STATE = f"/labs/{LAB}/nodes/n3/state"
@@ -720,7 +721,9 @@ def test_kept_day0_reads_the_hostname_from_a_string_or_a_list_of_files(cml_lab):
 # the nxosv9000 node definition's 480 s boot timeout ran out (its events: 478 s after STARTED), and
 # that R3 had never loaded NX-OS. An IOSv R3 was marked BOOTED 177 s after STARTED, which fits the
 # iosv 180 s timeout (its console log was not read); add-r3's poll first saw it at 181 s. So
-# add-r3 can get BOOTED whether the node booted or not, well before this 20-minute limit.
+# add-r3 can get BOOTED whether the node booted or not, well before this 20-minute limit. On
+# 2026-12-19 add-r3's poll first saw a Catalyst 8000V R3 BOOTED at 151 s, before the cat8000v
+# 250 s timeout, with a boot line in its console log: not every BOOTED comes from the timeout.
 def test_a_node_that_never_boots_times_out_with_exit_1(r3_env, capsys):
     fake = FakeCML(states=("STARTED",))
     code, clock = _r3(r3_env, fake, "add-r3", "nxosv9000")
@@ -869,8 +872,10 @@ def test_an_existing_r3_without_its_link_is_refused(r3_env, capsys):
 
 
 # R3's console once CML says BOOTED. The call, its reply (one JSON string), and the 12-character
-# log are from 2026-11-21, read outside add-r3; no add-r3 has made this call on a real CML, and
-# how much a node that did boot has printed when CML says BOOTED is not known.
+# log are from 2026-11-21, read outside add-r3. On 2026-12-19 add-r3 made this call once on a real
+# CML and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's log; it
+# prints no character count when it finds a boot line, so how much a node that did boot has
+# printed when CML says BOOTED is still not known.
 @pytest.mark.parametrize(
     ("log", "printed"),
     [

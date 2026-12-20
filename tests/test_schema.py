@@ -96,7 +96,7 @@ def test_a_bgp_vrfs_or_neighbors_value_that_is_not_an_object_is_refused(tmp_path
         load_snapshot(tmp_path)
 
 
-# OSPF snapshots keyed by interface, built here: the published fixtures keep the flat shape.
+# OSPF snapshots keyed by interface, built here: the fixtures before 2026-12-19 keep the flat shape.
 BY_INTERFACE = {
     "r1": {
         "interfaces": {

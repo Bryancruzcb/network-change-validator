@@ -95,6 +95,11 @@ LAB_RUNS = (
         "2026-11-21 second platform, R3 on IOSv",
         "shutdown on R1 Ethernet0/3, the link to R3",
     ),
+    (
+        lab_case("2026-12-19", "second-platform-cat8000v", "intent-second-platform-cat8000v.yaml", 9),
+        "2026-12-19 second platform, R3 on Catalyst 8000V",
+        "shutdown on R1 Ethernet0/3, the link to R3",
+    ),
 )
 CASES = (DEMO, *(case for case, _, _ in LAB_RUNS))
 
@@ -205,7 +210,7 @@ def findings_svg(report: dict[str, Any], title: str, subtitle: str) -> str:
 def lab_svg(runs: list[tuple[str, str, dict[str, Any]]]) -> str:
     """One block per lab run, (title, change, report), listing the findings of pre vs post."""
     header_h, block_gap = 108, 16
-    height = header_h + 8 + sum(48 + 26 * len(report["findings"]) + block_gap for _, _, report in runs) + 28
+    height = header_h + 8 + sum(48 + 26 * len(report["findings"]) + block_gap for _, _, report in runs) + 44
     first = runs[0][2]
     body = [
         f'  <rect x="0" y="0" width="{WIDTH}" height="{header_h}" fill="#0f172a"/>',
@@ -213,7 +218,7 @@ def lab_svg(runs: list[tuple[str, str, dict[str, Any]]]) -> str:
         f' font-weight="700">Lab evidence — {len(runs)} DevNet CML runs</text>',
         f'  <text x="24" y="56" font-size="13" font-family="{SANS}" fill="#cbd5e1">'
         "R1 and R2 are IOS XE 17.15 IOL in Cisco Modeling Labs 2.7.2 default-lab."
-        " The last run adds R3 on IOSv (IOS 15.9).</text>",
+        " The last two runs add R3: on IOSv, then on Catalyst 8000V.</text>",
         f'  <text x="24" y="76" font-size="13" font-family="{SANS}" fill="#cbd5e1">'
         "Sanitized captures replayed by tests/test_lab_evidence.py.</text>",
         f'  <text x="24" y="96" font-size="12" font-family="{SANS}" fill="#94a3b8">'
@@ -244,12 +249,13 @@ def lab_svg(runs: list[tuple[str, str, dict[str, Any]]]) -> str:
             ]
             fy += 26
         y += block_h + block_gap
-    body.append(
+    body += [
+        f'  <text x="24" y="{height - 26}" font-size="11" font-family="{SANS}" fill="#64748b">'
+        "Rows are the findings ncv wrote from the sanitized captures under fixtures/lab-*.</text>",
         f'  <text x="24" y="{height - 10}" font-size="11" font-family="{SANS}" fill="#64748b">'
-        "Rows are the findings ncv wrote from the sanitized captures under fixtures/lab-*."
-        " Two images (IOS XE 17.15 on IOL, IOS 15.9 on IOSv), one simulated lab"
-        " — not routers in general.</text>"
-    )
+        "Three images (IOS XE 17.15 on IOL and on Catalyst 8000V, IOS 15.9 on IOSv), one simulated lab"
+        " — not routers in general.</text>",
+    ]
     return _svg(height, "Lab evidence findings", "#f8fafc", body)
 
 

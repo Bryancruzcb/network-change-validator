@@ -6,8 +6,10 @@
 # on 2026-09-12 for reasons nobody recorded, and which node images the CML controller has. On
 # 2026-11-21 this probe answered both on the DevNet sandbox: no answer on ports 22 and 23 within
 # 3 s and no ping reply, SSH disabled with no host keys on both routers, and node definitions
-# with an image for iosv, cat8000v, and nxosv9000 on CML 2.7.2. A new reservation may differ, so
-# ask again. This asks, in four steps:
+# with an image for iosv, cat8000v, and nxosv9000 on CML 2.7.2. On 2026-12-19, in a new
+# reservation, both addresses refused port 22, accepted port 23, and answered ping; SSH was still
+# disabled with no host keys, and the same three node definitions had an image. A new reservation
+# may differ, so ask again. This asks, in four steps:
 #
 #   1. from this machine: the VPN address and the route to 10.10.20.171, then for both
 #      management addresses a TCP connect test to ports 22 and 23 (open; refused, when

@@ -3,10 +3,11 @@
 scripts/lab/sanitize_capture.py is what removed the passwords and certificate bodies from
 the captures under fixtures/lab-* before they were committed. The first tests pin its rules on
 a synthetic config and check that every published config.json is its own fixed point, so the
-evidence in the repository is exactly what those rules leave behind. Then come the forms no
-capture has held, each with made-up values and a harmless line beside it, a check that every rule
-catches something no other rule does, which stage directories of a run it copies, and that it
-refuses a run, a certificate with no `quit` included, before creating anything.
+evidence in the repository is exactly what those rules leave behind. Then come the forms written
+from Cisco's command references (of which only `license udi` has met a capture, the Catalyst
+8000V R3 of 2026-12-19), each with made-up values and a harmless line beside it, a check that
+every rule catches something no other rule does, which stage directories of a run it copies, and
+that it refuses a run, a certificate with no `quit` included, before creating anything.
 
 scripts/lab/labctl.py reads router show output to know when a change has taken. The rest pin
 its parsers on sample output, and the findings the BGP run's planned change was predicted to
@@ -24,10 +25,10 @@ ncv's own adapter from Genie-shaped data, and the predicted change findings are 
 file the run script checks. The next tests pin what `labctl.py reset` would send, on the
 published configs and on ones built here; tests/test_labctl_commands.py runs the commands on a
 fake lab. Then come the SSH testbed example, the read-only probe, and the order of the prepared
-SSH path run. After those come the second-platform run, recorded with R3 on IOSv: R1's side of
-the R3 link, the three per-platform intents, the prediction on synthetic snapshots whose R3
-records are shaped as each platform's Genie data writes them, the R3 testbed example, and the
-run script's order.
+SSH path run. After those come the second-platform run, recorded with R3 on IOSv and on Catalyst
+8000V: R1's side of the R3 link, the three per-platform intents, the prediction on synthetic
+snapshots whose R3 records are shaped as each platform's Genie data writes them, the R3 testbed
+example, and the run script's order.
 After them, the session script: every name it knows names a script that exists, and every run
 script that sources _lib.sh is one of its names, so a new run cannot be forgotten; and every
 script here has a row in the README. The last ones hold the README to the code: the runs it
@@ -104,7 +105,7 @@ def test_sanitizer_replaces_passwords_and_certificate_bodies_only(root):
 def test_published_lab_configs_are_the_sanitizers_fixed_point(root):
     sanitize = _load_script(root, "sanitize_capture.py").sanitize
     configs = sorted((root / "fixtures").glob("lab-*/**/config.json"))
-    assert len(configs) == 24  # 3 stages of 8 runs: 4 runs before 2026-11-21, 4 on that day
+    assert len(configs) == 27  # 3 stages of 9 runs: 4 before 2026-11-21, 4 that day, 1 on 2026-12-19
     for path in configs:
         for device, record in json.loads(path.read_text(encoding="utf-8")).items():
             sanitized, secrets, _ = sanitize(record["running"])
@@ -134,9 +135,11 @@ def test_sanitizer_replaces_the_nxos_admin_hash_and_the_snmp_keys_derived_from_i
     assert (secrets, cert_lines) == (3, 0)
 
 
-# One case per form no capture has held, written from Cisco's command references, with made-up
-# values. A rule's value is plaintext, so that the hash and type 7 catch-all cannot stand in for
-# a missing rule. Each config is the secret line with the section line it needs, if any.
+# One case per form, written from Cisco's command references, with made-up values. Before
+# 2026-12-19 no capture had held any of them; the Catalyst 8000V R3 captured that day carried
+# `license udi`, and its case below still pins the rule on a made-up serial. A rule's value is
+# plaintext, so that the hash and type 7 catch-all cannot stand in for a missing rule. Each config
+# is the secret line with the section line it needs, if any.
 SECRET_CASES = [
     pytest.param(
         "enable algorithm-type scrypt secret made-up-1\n",
@@ -1035,15 +1038,17 @@ def _bgp_diff(root, tmp_path, before, after, label, intent=None):
 
 
 # Where a run's intent and predictions live. A recorded run keeps its intent and the prediction
-# it was checked against beside its evidence. The prediction for a run's next attempt is in
-# scripts/lab, because new captures key OSPF neighbors by interface and the recorded files name
-# the flat OSPF paths. Of the second-platform run's three platforms only iosv has a recorded
-# run, so only its intent is beside evidence; run-second-platform.sh makes the same choice in
-# its own `case`.
+# it was checked against beside its evidence, as made. The prediction for a run's next attempt
+# is in scripts/lab, so that it can change without touching the recorded one; the 2026-11-21
+# recorded files also name the flat OSPF paths that new captures no longer write. Of the
+# second-platform run's three platforms, iosv (2026-11-21) and cat8000v (2026-12-19) have a
+# recorded run, so only their intents are beside evidence; run-second-platform.sh makes the
+# same choice in its own `case`. RECORDED is 2026-11-21, the day of most recorded runs.
 RECORDED = ("fixtures", "lab-2026-11-21")
+RECORDED_1219 = ("fixtures", "lab-2026-12-19")
 UNRECORDED = ("scripts", "lab")
 NEXT = UNRECORDED
-SECOND_PLATFORM_INTENT_DIRS = {"nxosv9000": UNRECORDED, "cat8000v": UNRECORDED, "iosv": RECORDED}
+SECOND_PLATFORM_INTENT_DIRS = {"nxosv9000": UNRECORDED, "cat8000v": RECORDED_1219, "iosv": RECORDED}
 
 
 def _expected(root, *parts):
@@ -1933,7 +1938,8 @@ def test_reset_never_touches_the_management_path_or_the_static_routes(root):
     configs = [EVERYTHING_ON_R1]
     for path in sorted((root / "fixtures").glob("lab-*/**/config.json")):
         configs += [record["running"] for record in json.loads(path.read_text(encoding="utf-8")).values()]
-    assert len(configs) == 52  # 1 + 24 files x 2 routers + 3 for R3 (second-platform-iosv)
+    # 1 + 27 files x 2 routers + 3 for each R3 (second-platform-iosv, second-platform-cat8000v)
+    assert len(configs) == 61
     for config in configs:
         for line in labctl.reset_lines(config):
             assert "Mgmt-intf" not in line
@@ -2251,10 +2257,10 @@ def test_the_ssh_path_run_checks_the_port_before_it_resets_and_captures_both_pat
     assert "#   3. labctl.py reset" in text
 
 
-# The second-platform run, prepared before it ran on 2026-11-21 with R3 on IOSv (nxosv9000 and
-# cat8000v have no recorded run): R3, a router of another platform that cml_lab.py adds and
-# links to R1 Ethernet0/3, peering with R1 over OSPF and eBGP, and `shutdown` on R1 Ethernet0/3
-# as the planned change.
+# The second-platform run, prepared before it ran on 2026-11-21 with R3 on IOSv and on 2026-12-19
+# with R3 on Catalyst 8000V (nxosv9000 has no recorded run): R3, a router of another platform that
+# cml_lab.py adds and links to R1 Ethernet0/3, peering with R1 over OSPF and eBGP, and `shutdown`
+# on R1 Ethernet0/3 as the planned change.
 
 PLATFORMS = ("nxosv9000", "cat8000v", "iosv")
 
@@ -2353,7 +2359,9 @@ def test_the_three_platform_intents_differ_only_in_r3s_interface_and_its_connect
 
 # How each platform's capture writes R3's records, as the prediction below builds them through
 # ncv's adapter: NX-OS as Genie's NX-OS test data does (lowercase BGP states, `direct`, and
-# interface records that carry no status), IOS as the IOS XE captures do.
+# interface records that carry no status), IOS as the IOS XE captures do. The `down` state stands
+# for any state but Established, which is all the prediction needs: the recorded IOSv R3 read
+# `Active` in its post capture and the recorded Catalyst 8000V R3 read `Idle`.
 R3_FORMS = {
     "nxosv9000": {
         "established": "established",
@@ -2525,6 +2533,14 @@ def test_each_next_prediction_is_its_recorded_twin_with_the_ospf_paths_keyed_by_
     assert [f for f in upcoming if f[2].startswith("ospf.")] == sorted(rewritten)
 
 
+def test_the_next_cat8000v_prediction_holds_the_recorded_runs_findings(root):
+    """The 2026-12-19 run's prediction was copied beside its evidence unchanged, and the next run's
+    file in scripts/lab keeps the same findings. This test changes when the next prediction is
+    deliberately changed; the recorded copy stays as made."""
+    name = "expect-second-platform-cat8000v.txt"
+    assert _expected(root, *NEXT, name) == _expected(root, *RECORDED_1219, name)
+
+
 def test_the_second_platform_stop_message_names_the_prediction_to_correct_with_the_intent(root):
     """A wrong R3 interface string in a draft intent is also in R3's OSPF line of that platform's
     prediction, so correcting the intent alone would make the rerun exit 3."""
@@ -2588,9 +2604,9 @@ def test_the_r3_testbed_example_adds_r3_through_the_console_server_and_holds_no_
 def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the_reset(root):
     text = (root / "scripts" / "lab" / "run-second-platform.sh").read_text(encoding="utf-8")
     header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()[1:5])
-    assert "With iosv, this is the run recorded in fixtures/lab-2026-11-21/second-platform-iosv." in header
-    assert "An nxosv9000 attempt the same day stopped before any capture" in header
-    assert "cat8000v has not run." in header
+    assert "With iosv, this is the run recorded in fixtures/lab-2026-11-21/second-platform-iosv," in header
+    assert "with cat8000v the one in fixtures/lab-2026-12-19/second-platform-cat8000v." in header
+    assert "An nxosv9000 attempt on 2026-11-21 stopped before any capture" in header
     steps = [
         '. "$here/_lib.sh"',
         "case ${1:-} in -h | --help) lab_print_header; exit 0 ;; esac",

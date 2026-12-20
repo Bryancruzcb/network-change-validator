@@ -7,7 +7,7 @@
 # correct them after the first pre capture; the no-change check is what will say so, naming the
 # rule whose string the capture does not hold. The strings are NX-OS's own, copied as Genie
 # writes them: R3's connected route is `direct`, not `connected`, and its first data port is
-# Ethernet1/1. intent-second-platform-cat8000v.yaml, beside this file, and
+# Ethernet1/1. fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml and
 # fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml differ from it only in those two
 # strings.
 #

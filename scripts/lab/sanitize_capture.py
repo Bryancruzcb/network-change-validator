@@ -13,7 +13,10 @@ documented there, nor does its `username` line when two spaces follow `password`
 The DevNet sandbox routers carried four forms: `enable password|secret`, `username ...
 password|secret`, the indented `password` of a console or vty line, and the body of a
 `certificate self-signed` block up to its `quit`. The one secret line of the IOSv R3 captured
-on 2026-11-21, `username admin privilege 15 secret 9 <hash>`, is the username rule's form.
+on 2026-11-21, `username admin privilege 15 secret 9 <hash>`, is the username rule's form. The
+Catalyst 8000V R3 captured on 2026-12-19 carried that line too, and two forms no earlier capture
+had held: `license udi pid C8000V sn <serial>`, and a certificate body that is not self-signed,
+the `certificate ca 01` under `crypto pki certificate chain SLA-TrustPoint`.
 
 Every other form here was written from Cisco's IOS, IOS XE, and NX-OS command references and
 configuration guides (two from weaker sources: the key-wrap keys of a `radius server` block from
@@ -35,8 +38,8 @@ source interface), the community map in IOS's and NX-OS's spellings, and `snmp-s
 auth ...` in its IOS and NX-OS forms; NTP's `authentication-key`, whose type comes after the
 key; IKE's `crypto isakmp key`, every `pre-shared-key`, the `key` of an ISAKMP client group, an
 IKEv2 profile's `pre-share key` and `password`, and an Easy VPN client's `group <name> key` and
-`username ... password`; `ppp chap password` and `ppp pap sent-username ... password`; the
-serial of `license udi`; and the user that `! Last configuration change ... by <user>` names.
+`username ... password`; `ppp chap password` and `ppp pap sent-username ... password`; and the
+user that `! Last configuration change ... by <user>` names.
 The body of any certificate in a `crypto pki certificate chain` goes too, an enrolled one
 included.
 

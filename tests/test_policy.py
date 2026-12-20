@@ -154,7 +154,8 @@ def test_missing_config_is_reported_once_across_rule_groups(demo_intent, pre_sna
     assert finding.after is None
 
 
-# BGP snapshots keyed by VRF, built here: the published fixtures keep the flat shape.
+# BGP snapshots keyed by VRF, built here: the demo fixtures and the captures before 2026-11-21 keep
+# the flat shape.
 PEER = "198.51.100.1"
 UP = {"state": "Established", "remote_as": 65010}
 DOWN = {"state": "Idle", "remote_as": 65010}
@@ -323,7 +324,7 @@ def test_a_by_vrf_pre_meets_a_legacy_post(vrf, why):
     assert finding.why == why
 
 
-# OSPF snapshots keyed by interface, built here: the published fixtures keep the flat shape.
+# OSPF snapshots keyed by interface, built here: the fixtures before 2026-12-19 keep the flat shape.
 RID = "2.2.2.2"
 FULL = {"state": "FULL"}
 INIT = {"state": "INIT"}
@@ -575,8 +576,34 @@ FLAT_OSPF_EVIDENCE = (
 def test_the_ospf_evidence_published_before_the_interface_key_is_all_flat(root, place):
     """These snapshots keep reporting OSPF findings at ospf.neighbors.<router id>, because every
     device node in them holds `neighbors` and no `interfaces`."""
-    files = sorted((root / place).glob("ospf.json")) + sorted((root / place).rglob("*/ospf.json"))
-    assert files, place
-    for path in files:
+    for path in _ospf_files(root, place):
         for device, node in json.loads(path.read_text(encoding="utf-8")).items():
             assert "neighbors" in node and "interfaces" not in node, (path, device)
+
+
+def _ospf_files(root, place):
+    files = sorted((root / place).glob("ospf.json")) + sorted((root / place).rglob("*/ospf.json"))
+    assert files, place
+    return files
+
+
+# The OSPF evidence published in the shape ncv writes since the interface key, named one by one.
+BY_INTERFACE_OSPF_EVIDENCE = ("fixtures/lab-2026-12-19",)
+
+
+@pytest.mark.parametrize("place", BY_INTERFACE_OSPF_EVIDENCE)
+def test_the_ospf_evidence_published_after_the_interface_key_is_all_by_interface(root, place):
+    """These snapshots report OSPF findings at ospf.interfaces.<link>.neighbors.<router id>,
+    because every device node in them holds `interfaces` and no `neighbors`."""
+    for path in _ospf_files(root, place):
+        for device, node in json.loads(path.read_text(encoding="utf-8")).items():
+            assert "interfaces" in node and "neighbors" not in node, (path, device)
+
+
+def test_every_published_snapshot_directory_is_classed_flat_or_by_interface(root):
+    """A new fixtures/lab-* day cannot be left out of both lists above."""
+    classed = [*FLAT_OSPF_EVIDENCE, *BY_INTERFACE_OSPF_EVIDENCE]
+    assert len(set(classed)) == len(classed)
+    published = {"fixtures/pre", "fixtures/post"}
+    published |= {f"fixtures/{path.name}" for path in (root / "fixtures").glob("lab-*") if path.is_dir()}
+    assert set(classed) == published

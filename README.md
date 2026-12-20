@@ -5,12 +5,13 @@ compares saved before/after snapshots to that checklist and names every rule tha
 failed.
 
 - **Fixtures (default and CI):** synthetic, hand-authored snapshots. No SSH or pyATS.
-- **Lab evidence:** sanitized captures from eight live runs against a Cisco DevNet
+- **Lab evidence:** sanitized captures from nine live runs against a Cisco DevNet
   CML sandbox, replayed by the tests. See
   [fixtures/lab-2026-09-12](fixtures/lab-2026-09-12/SOURCE.md),
   [fixtures/lab-2026-09-18](fixtures/lab-2026-09-18/SOURCE.md),
-  [fixtures/lab-2026-11-20](fixtures/lab-2026-11-20/SOURCE.md), and
-  [fixtures/lab-2026-11-21](fixtures/lab-2026-11-21/SOURCE.md).
+  [fixtures/lab-2026-11-20](fixtures/lab-2026-11-20/SOURCE.md),
+  [fixtures/lab-2026-11-21](fixtures/lab-2026-11-21/SOURCE.md), and
+  [fixtures/lab-2026-12-19](fixtures/lab-2026-12-19/SOURCE.md).
 - **Live (optional):** collect from a lab you own using pyATS/Genie. Requires
   `--i-am-in-a-lab` on every capture.
 
@@ -124,16 +125,17 @@ Both reports record the JSON format version and the `ncv` version that wrote the
 
 ### Live lab (Cisco DevNet CML)
 
-Eight runs, all in the CML 2.7.2 `default-lab` and reached through the console server.
-Every run captured the lab's two IOS XE 17.15 IOL routers, R1 and R2. The last one also
-captured R3, an IOSv node running classic IOS 15.9, added to the lab for that run and linked
-to R1. Each run is sanitized in-repo and replayed by `tests/test_lab_evidence.py`.
+Nine runs, all in the CML 2.7.2 `default-lab` and reached through the console server.
+Every run captured the lab's two IOS XE 17.15 IOL routers, R1 and R2. The last two runs also
+captured R3, added to the lab for each run and linked to R1: first an IOSv node running
+classic IOS 15.9, then a Catalyst 8000V running IOS XE 17.15. Each run is sanitized in-repo
+and replayed by `tests/test_lab_evidence.py`.
 
 ```mermaid
 flowchart LR
     R1["R1, IOS XE on IOL<br/>Ethernet0/1 1.1.1.1/24"]
     R2["R2, IOS XE on IOL<br/>Ethernet0/1 1.1.1.2/24"]
-    R3["R3, IOS on IOSv, last run only<br/>GigabitEthernet0/0 10.1.3.3/24"]
+    R3["R3, last two runs only, 10.1.3.3/24<br/>IOS on IOSv: GigabitEthernet0/0<br/>IOS XE on Catalyst 8000V: GigabitEthernet1"]
     R1 --- R2
     R1 ---|"Ethernet0/3 10.1.3.1/24"| R3
 ```
@@ -149,7 +151,7 @@ sequenceDiagram
     Note over NCV: pre vs restored → exit 0
 ```
 
-![Findings ncv wrote from the eight sanitized CML captures](docs/artifacts/lab-findings.svg)
+![Findings ncv wrote from the nine sanitized CML captures](docs/artifacts/lab-findings.svg)
 
 | Date | Change | `ncv diff` pre vs post | Report |
 |---|---|---|---|
@@ -161,6 +163,7 @@ sequenceDiagram
 | 2026-11-21 iBGP over OSPF | the same ACL, with iBGP in AS 65010 between loopbacks that OSPF carries | exit 1, 8 findings: both OSPF neighbors out of FULL and both iBGP peers Idle (`V_ADJ`); on each router the peer's loopback (was `ospf`) and its BGP network (was `bgp`) missing (`V_ROUTE`) | [report](docs/artifacts/lab-2026-11-21-ibgp-post.md) |
 | 2026-11-21 BGP in vrf NCV | `shutdown` on R1 Ethernet0/1.100, the dot1Q subinterface of vrf NCV, beside a global session to the same address | exit 1, 5 findings, all in vrf NCV: R1 peer Idle and R2 peer Active (`V_ADJ`); `1.1.1.0/24` and `172.16.102.0/24` missing on R1 and `172.16.101.0/24` on R2 (`V_ROUTE`) | [report](docs/artifacts/lab-2026-11-21-bgp-vrf-post.md) |
 | 2026-11-21 second platform | `shutdown` on R1 Ethernet0/3, the link to R3 on IOSv | exit 1, 9 findings: on R1 and on R3 the OSPF neighbor gone and the BGP peer down, Idle on R1 and Active on R3 (`V_ADJ`); three routes missing on R1 and two on R3 (`V_ROUTE`) | [report](docs/artifacts/lab-2026-11-21-second-platform-iosv-post.md) |
+| 2026-12-19 second platform | `shutdown` on R1 Ethernet0/3, the link to R3 on Catalyst 8000V | exit 1, 9 findings: on R1 and on R3 the OSPF neighbor gone and the BGP peer down, Idle on both (`V_ADJ`); three routes missing on R1 and two on R3 (`V_ROUTE`) | [report](docs/artifacts/lab-2026-12-19-second-platform-cat8000v-post.md) |
 
 On every run, `pre` vs `pre` and `pre` vs `restored` exited **0** with zero findings.
 R2's end of the link stayed up in the route simulation, so R2's route rules stayed
@@ -173,10 +176,10 @@ packet capture of the link from a second run shows the cause ncv cannot see: R1 
 ([summary](fixtures/lab-2026-11-20/bgp-holdtimer-pcap/summary.txt)).
 
 `pre` vs `pre` checks the pre capture against itself, so it shows the pre capture met every
-rule. In the 2026-11-21 runs the normalized JSON of `restored` also equals `pre`, but the lab
-was not identical: config text differs in timestamps and stray blank lines, and the link
-captures show the OSPF DR and BDR roles swapped after recovery and the BGP sessions back on
-new TCP ports. ncv compares none of those.
+rule. In the 2026-11-21 and 2026-12-19 runs the normalized JSON of `restored` also equals
+`pre`, but the lab was not identical. Config text differs in timestamps, and on 2026-11-21 in
+stray blank lines too. The 2026-11-21 link captures show the OSPF DR and BDR roles swapped
+after recovery and the BGP sessions back on new TCP ports. ncv compares none of those.
 
 Each 2026-11-21 run's intent and predicted findings were merged before the run (PR #16), and
 each change comparison gave exactly the predicted findings. The first three of those runs
@@ -195,16 +198,24 @@ captured the R1-R2 link:
   The summary marks the second as a retransmission. The untagged global
   session ran on untouched.
 
-The second-platform run has no packet capture. R3's GigabitEthernet0/0 stayed up and R3 kept
-its connected 10.1.3.0/24, which is why it gave nine findings and not ten. R2 lost three
-routes it had learned through R1, with no finding, because the intent does not list R2.
+Neither second-platform run has a packet capture. In both, R3's end of the link stayed up and
+R3 kept its connected 10.1.3.0/24, which is why each gave nine findings and not ten. In both,
+R2 lost three routes it had learned through R1, with no finding, because the intent does not
+list R2.
 
-An NX-OS 9000v node took R3's place that evening, but it never loaded its system in this
+The 2026-12-19 run is the same run with a Catalyst 8000V as R3. Its intent and predicted
+findings were merged before it ran (PR #16, with the OSPF lines rewritten for the
+by-interface shape in PR #25), and the change comparison gave exactly the predicted findings.
+Both BGP ends read `Idle` in its post capture, where the IOSv R3 had read `Active`. That is
+what two captures read, not a difference between the images
+([what was captured](fixtures/lab-2026-12-19/SOURCE.md)).
+
+An NX-OS 9000v node took R3's place on 2026-11-21, but it never loaded its system in this
 sandbox, so no NX-OS capture exists and ncv has still never talked to an NX-OS device
 ([what was seen](docs/LIVE.md#when-cml-says-booted)).
 
-That is evidence about IOS XE 17.15 on IOL and classic IOS 15.9 on IOSv in that lab, not
-about routers in general.
+That is evidence about IOS XE 17.15 on IOL and on Catalyst 8000V and classic IOS 15.9 on
+IOSv in that lab, not about routers in general.
 
 ## How the pieces fit
 
@@ -245,9 +256,10 @@ Snapshots use up to five JSON files: `ospf.json`, `bgp.json`, `routing.json`,
 Malformed data is an input error. New captures store BGP neighbors under
 `vrfs.<vrf>.neighbors`, so one peer address can sit in two VRFs, and OSPF neighbors under
 `interfaces.<link>.neighbors`, so one router id can sit on two links. Older snapshots with
-the flat `neighbors` shape still load. For OSPF that is the demo fixtures and every published
-lab capture; for BGP it is the demo fixtures and the 2026-09-18 and 2026-11-20 captures (the
-2026-09-12 captures hold no BGP, and the 2026-11-21 ones store it by VRF).
+the flat `neighbors` shape still load. For OSPF that is the demo fixtures and the lab captures
+before 2026-12-19 (the 2026-12-19 capture stores OSPF by interface); for BGP it is the demo
+fixtures and the 2026-09-18 and 2026-11-20 captures (the 2026-09-12 captures hold no BGP, and
+the 2026-11-21 and 2026-12-19 ones store it by VRF).
 
 Copy a validated snapshot without connecting to devices:
 
@@ -301,32 +313,38 @@ Nor does it let Unicon's connect change a device: a capture fails at connect, wi
 nothing sent, when the device shows a first-boot setup dialog, a loader or ROMMON prompt,
 or NX-OS's boot-mode prompt, each of which Unicon would otherwise answer or boot. It fails
 the same way, naming the mode, when the device was left in configuration mode, a shell, or
-another mode that Unicon would leave by itself. That guard is checked against Unicon's mock
-devices only; see "Collection behavior" in [docs/LIVE.md](docs/LIVE.md).
+another mode that Unicon would leave by itself. Those refusals are checked against Unicon's
+mock devices only. On 2026-12-19 the guard ran on nine real connects to healthy routers and
+refused none; see "Collection behavior" in [docs/LIVE.md](docs/LIVE.md).
 
 Tests use synthetic data and mocked connections. They verify the lab flag,
 initialization safeguards, normalization, cleanup, and failure reporting **without
 pyATS installed**. One module, `tests/test_live_unicon.py`, checks the connect guard
 against Unicon's own mock devices; it needs the `lab` extra and is skipped without it.
-Eight live runs with published snapshots have happened in a Cisco DevNet CML sandbox: two on
-2026-09-12, one on 2026-09-18, one on 2026-11-20, and four on 2026-11-21.
+Nine live runs with published snapshots have happened in a Cisco DevNet CML sandbox: two on
+2026-09-12, one on 2026-09-18, one on 2026-11-20, four on 2026-11-21, and one on 2026-12-19.
 
 What the lab evidence covers, and what it does not:
 
-- Two platforms have been captured: IOS XE 17.15 on IOL (R1 and R2, in every run) and
-  classic IOS 15.9 on IOSv (R3, in one run). Genie's output for classic IOS normalized into
-  the same snapshot layout as IOS XE, with no adapter change.
+- Three images of two operating systems have been captured: IOS XE 17.15 on IOL (R1 and R2,
+  in every run) and on a Catalyst 8000V (R3, in one run), and classic IOS 15.9 on IOSv (R3,
+  in one run). The Catalyst 8000V was read by the same Unicon and Genie `iosxe` plugin as R1
+  and R2. Genie's output for both R3s normalized into the same snapshot layout as R1's, with
+  no adapter change.
 - OSPF, eBGP, iBGP between loopbacks, and BGP in one non-default VRF beside the default one,
   all IPv4 unicast.
-- Every published capture stores OSPF neighbors in the flat shape. The by-interface shape new
-  captures write was prepared from Genie 26.8's Ops model and test data; no capture holds it yet.
+- The captures before 2026-12-19 store OSPF neighbors in the flat shape. The 2026-12-19
+  capture is the only one in the by-interface shape new captures write, and there each
+  neighbor sits on exactly one link, all in area 0. One router id on two links, virtual and
+  sham links, and IOS 15.9 or NX-OS in that shape are still test data only, prepared from
+  Genie 26.8's Ops model and test data.
 - Still one simulated lab, reached only through the CML console server.
-- NX-OS and Catalyst 8000V have no capture. The one NX-OS node tried, on 2026-11-21, never
-  loaded its system in this sandbox, so ncv has still never talked to NX-OS; Catalyst 8000V
-  was not tried.
-- The SSH path has not run. In this sandbox the routers' management addresses gave no answer
-  on ports 22 and 23 over the VPN, and the routers report SSH disabled with no host keys, so
-  the SSH run was not started.
+- NX-OS has no capture; Catalyst 8000V has one, from 2026-12-19. The one NX-OS node tried, on
+  2026-11-21, never loaded its system in this sandbox, so ncv has still never talked to NX-OS.
+- The SSH path has not run. On 2026-11-21 the routers' management addresses gave no answer
+  on ports 22 and 23 over the VPN. On 2026-12-19, in a new reservation, they answered ping and
+  port 23 and refused port 22. Both times the routers reported SSH disabled with no host keys,
+  so the SSH run was not started.
 
 ## Development
 

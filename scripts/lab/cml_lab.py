@@ -36,9 +36,12 @@ the new node. The notes where the calls are made say so. Once CML says R3 is BOO
 reads R3's console log (a GET of /labs/{id}/nodes/{id}/consoles/0/log) and says only how many
 characters it holds and which of the node definition's boot lines, if any, is in it; the log
 itself can hold configuration lines with passwords, so it is never printed, saved, or logged. A
-silent console stops add-r3 with exit 1. That call is UNVERIFIED on a real CML: no add-r3 has
-made it yet (see SILENT_CHARACTERS). Exit 2 is bad usage or a missing login. Standard library
-only, and outside ncv like the rest of scripts/lab.
+silent console stops add-r3 with exit 1. On 2026-12-19 add-r3 made that call once, on the
+sandbox's CML 2.7.2, and found the boot line `Press RETURN to get started!` in a Catalyst 8000V
+R3's console log. The 100-character limit, the 404 case, and the branches for a log with no boot
+line or one that cannot be read are still UNVERIFIED on a real CML (see SILENT_CHARACTERS). Exit
+2 is bad usage or a missing login. Standard library only, and outside ncv like the rest of
+scripts/lab.
 """
 
 from __future__ import annotations
@@ -399,10 +402,13 @@ POLL_SECONDS = 15
 # (the nxosv9000 timeout is 480 s), and that R3 had not loaded NX-OS. For an IOSv R3 they put it
 # 177 s after STARTED (the iosv timeout is 180 s), and add-r3's poll first saw it at 181 s. That
 # R3 did boot; its console log was not read, so that its BOOTED came from the timeout is inferred
-# from the timing only. Both timeouts are shorter than BOOT_SECONDS, so on those platforms this
-# limit cannot catch a stuck boot. That is why add-r3 reads R3's console log once CML says BOOTED
-# (see _check_console): a silent console is refused, and a console without any of the node
-# definition's boot lines is said so, with the reminder that BOOTED also comes from the timeout.
+# from the timing only. Not every BOOTED comes from the timeout: on 2026-12-19 add-r3's poll read
+# a Catalyst 8000V R3 STARTED at 136 s and first saw BOOTED at 151 s (the cat8000v timeout is
+# 250 s), and its console log held a boot line. All three timeouts are shorter than BOOT_SECONDS,
+# so on those platforms this limit cannot catch a stuck boot. That is why add-r3 reads R3's
+# console log once CML says BOOTED (see _check_console): a silent console is refused, and a
+# console without any of the node definition's boot lines is said so, with the reminder that
+# BOOTED also comes from the timeout.
 BOOT_SECONDS = 20 * 60  # an NX-OS 9000v is said to take 5 to 15 minutes; IOSv one to three
 # The console add-r3 reads R3's log from: 0 is the first serial line.
 CONSOLE = 0
@@ -410,8 +416,9 @@ CONSOLE = 0
 # counts as silent: R3 has not booted, whatever CML's state says. The first number is observed:
 # on 2026-11-21 the stuck NX-OS R3's console log held 12 characters, `|0000000000|`, 36 minutes
 # after its start. That a Cisco image prints far more than 100 characters while it boots is an
-# assumption no capture has checked: no console log of a virtual-machine node that had just
-# booted has been read, so this limit is UNVERIFIED on a real CML. 0 turns the refusal off.
+# assumption no capture has checked. The one log of a just-booted node add-r3 has read, a
+# Catalyst 8000V R3's on 2026-12-19, held a boot line, and add-r3 prints no character count when
+# it finds one. So this limit is UNVERIFIED on a real CML. 0 turns the refusal off.
 SILENT_CHARACTERS = 100
 # Still QUEUED, DEFINED_ON_CORE, or STOPPED this long after the start: R3 will not boot.
 NOT_STARTED_SECONDS = 3 * 60
@@ -521,7 +528,8 @@ class Platform(NamedTuple):
 # In the order the inventory's answers list them. The node definition ids and interface labels
 # are from CML's documentation of its node definitions. On the sandbox's CML 2.7.2 on 2026-11-21,
 # all three node definitions existed, and add-r3 found GigabitEthernet0/0 on the IOSv R3 and
-# Ethernet1/1 on the NX-OS R3 it created; GigabitEthernet1 (cat8000v) has not been tried.
+# Ethernet1/1 on the NX-OS R3 it created. On 2026-12-19 it found GigabitEthernet1 on the
+# Catalyst 8000V R3 it created.
 PLATFORM_TABLE = MappingProxyType(
     {
         "nxosv9000": Platform("nxosv9000", "nxos", "Ethernet1/1", nxos_day0),
@@ -849,9 +857,11 @@ def _check_console(call, lab_id: str, node_id: str, lines: tuple[str, ...] | Non
     console_reading takes from it does. A log that cannot be read is said and let pass, an HTTP
     error by its code only and a reply cut short by its type only. That includes a 404, which
     CML gives when a console has no log: it may mean R3 printed nothing, and it is let pass, since
-    on a call no add-r3 has made it may as well mean a wrong path. UNVERIFIED on a real CML: the
-    call and its reply, one JSON string, are from CML 2.7.2's API description and one read of the
-    stuck NX-OS R3's log on 2026-11-21, made outside add-r3."""
+    it may as well mean a wrong path. The call and its reply, one JSON string, are from CML
+    2.7.2's API description and one read of the stuck NX-OS R3's log on 2026-11-21, made outside
+    add-r3. On 2026-12-19 add-r3 made the call once on CML 2.7.2 and found a boot line in a
+    Catalyst 8000V R3's log. UNVERIFIED on a real CML: the 404 case and the branches for a log
+    with no boot line or one that cannot be read."""
     path = _console_log_path(lab_id, node_id)
     try:
         log = call("GET", path)

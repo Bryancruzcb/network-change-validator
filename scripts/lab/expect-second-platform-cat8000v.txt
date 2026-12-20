@@ -1,19 +1,20 @@
 # The predicted findings of the second-platform run's change comparison (pre vs post) with R3 on
-# cat8000v, written before any capture exists. One finding per line: <policy> <device> <path>.
-# Blank lines and everything after a # are ignored.
+# cat8000v. A prediction file is written before any capture exists: this one was written before
+# the 2026-12-19 run (PR #16, its OSPF lines in PR #25), which gave exactly these findings. It
+# stays here as the prediction for the next run of run-second-platform.sh cat8000v. One finding
+# per line: <policy> <device> <path>. Blank lines and everything after a # are ignored.
 #
-# These are the findings of the recorded iosv run's prediction
+# The recorded run's prediction is its copy beside the evidence,
+# fixtures/lab-2026-12-19/expect-second-platform-cat8000v.txt, and it stays as made. These are the
+# findings of the recorded iosv run's prediction
 # (fixtures/lab-2026-11-21/expect-second-platform-iosv.txt), with each OSPF path at the interface
-# the draft intent (scripts/lab/intent-second-platform-cat8000v.yaml) names, because new captures
-# key OSPF neighbors by interface. The three platforms' files predict the same findings except
-# R3's OSPF line, which names R3's interface on that platform. If the no-change check shows that
-# the draft intent's R3 interface is wrong, correct it here in R3's OSPF line too, or the rerun
-# exits 3.
+# the intent (fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml) names, because new
+# captures key OSPF neighbors by interface. The three platforms' files predict the same findings
+# except R3's OSPF line, which names R3's interface on that platform.
 #
 # run-second-platform.sh cat8000v checks its change report against this file with
 # check_findings.py, and tests/test_lab_scripts.py reads it to pin the prediction on synthetic
-# snapshots. Once a run is recorded, a copy goes beside its evidence as that run's prediction, and
-# this file stays as the next run's.
+# snapshots.
 #
 # Nine findings, on the assumption that R3's interface stays up when R1 shuts its own end (CML
 # does not pass carrier across a link). If it goes down too, R3 also loses its connected

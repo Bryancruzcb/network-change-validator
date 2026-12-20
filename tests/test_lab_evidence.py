@@ -1,11 +1,11 @@
 """The live lab captures, sanitized, replayed offline.
 
-fixtures/lab-2026-09-12, fixtures/lab-2026-09-18, fixtures/lab-2026-11-20, and
-fixtures/lab-2026-11-21 hold real captures from a Cisco DevNet CML sandbox (see each
-SOURCE.md), and some runs also hold a capture of the R1-R2 link. These tests pin what those
-runs showed, so an adapter or policy change that would have missed the real change fails
-here first. They also pin each 2026-11-21 run's findings to the prediction file written
-before it, and each link summary to the capture it was read from.
+fixtures/lab-2026-09-12, fixtures/lab-2026-09-18, fixtures/lab-2026-11-20,
+fixtures/lab-2026-11-21, and fixtures/lab-2026-12-19 hold real captures from a Cisco DevNet CML
+sandbox (see each SOURCE.md), and some runs also hold a capture of the R1-R2 link. These tests
+pin what those runs showed, so an adapter or policy change that would have missed the real
+change fails here first. They also pin each 2026-11-21 and 2026-12-19 run's findings to the
+prediction file written before it, and each link summary to the capture it was read from.
 """
 
 from __future__ import annotations
@@ -263,13 +263,13 @@ def test_each_2026_11_21_runs_findings_are_the_ones_its_expect_file_predicted(ro
     assert predicted == frozenset(RUNS_1121[run])
 
 
-def _capture(root, run, capture, section):
-    path = root / "fixtures" / LAB_1121 / run / capture / f"{section}.json"
+def _capture(root, run, capture, section, lab=LAB_1121):
+    path = root / "fixtures" / lab / run / capture / f"{section}.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _running(root, run, capture, device="R1"):
-    return _capture(root, run, capture, "config")[device]["running"].splitlines()
+def _running(root, run, capture, device="R1", lab=LAB_1121):
+    return _capture(root, run, capture, "config", lab)[device]["running"].splitlines()
 
 
 def _block(lines, header):
@@ -287,15 +287,15 @@ def _routes(routing):
     }
 
 
-def _lost_routes(root, run):
+def _lost_routes(root, run, lab=LAB_1121):
     """Routes in pre that are gone from post, with their pre protocol; post gained or changed none."""
-    pre, post = (_routes(_capture(root, run, capture, "routing")) for capture in ("pre", "post"))
+    pre, post = (_routes(_capture(root, run, capture, "routing", lab)) for capture in ("pre", "post"))
     assert post.items() <= pre.items()
     return {key: protocol for key, protocol in pre.items() if key not in post}
 
 
-def _oper_status(root, run, capture, interface):
-    interfaces = _capture(root, run, capture, "interface")
+def _oper_status(root, run, capture, interface, lab=LAB_1121):
+    interfaces = _capture(root, run, capture, "interface", lab)
     return {
         dev: rec["interfaces"][interface]["oper_status"]
         for dev, rec in interfaces.items()
@@ -428,10 +428,138 @@ def test_second_platform_post_capture_holds_r3_and_the_shut_link(root):
     }
 
 
+LAB_1219 = "lab-2026-12-19"
+RUN_1219 = "second-platform-cat8000v"
+INTENT_1219 = "intent-second-platform-cat8000v.yaml"
+
+# What the 2026-12-19 change comparison (pre vs post) gave, sorted as _diff sorts them. The run keeps
+# its intent and its prediction beside its evidence, as intent-<run>.yaml and expect-<run>.txt.
+FINDINGS_1219 = [
+    ("V_ADJ", "R1", "bgp.vrfs.default.neighbors.10.1.3.3"),
+    ("V_ADJ", "R1", "ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3"),
+    ("V_ADJ", "R3", "bgp.vrfs.default.neighbors.10.1.3.1"),
+    ("V_ADJ", "R3", "ospf.interfaces.GigabitEthernet1.neighbors.1.1.1.1"),
+    ("V_ROUTE", "R1", "routing.vrfs.default.routes.10.1.3.0/24"),
+    ("V_ROUTE", "R1", "routing.vrfs.default.routes.172.16.3.0/24"),
+    ("V_ROUTE", "R1", "routing.vrfs.default.routes.3.3.3.3/32"),
+    ("V_ROUTE", "R3", "routing.vrfs.default.routes.1.1.1.0/24"),
+    ("V_ROUTE", "R3", "routing.vrfs.default.routes.10.10.10.0/24"),
+]
+
+
+def test_the_2026_12_19_run_catches_exactly_its_recorded_findings(root, tmp_path):
+    code, findings = _diff(root, tmp_path, RUN_1219, "pre", "post", INTENT_1219, lab=LAB_1219)
+    assert code == 1
+    assert findings == FINDINGS_1219
+
+
+@pytest.mark.parametrize("after", ["pre", "restored"])
+def test_the_2026_12_19_run_is_clean_without_the_change(root, tmp_path, after):
+    """pre vs pre is the no-change check: the first pre capture of a Catalyst 8000V met every rule
+    of the intent written before it, so none needed correcting."""
+    code, findings = _diff(root, tmp_path, RUN_1219, "pre", after, INTENT_1219, lab=LAB_1219)
+    assert code == 0
+    assert findings == []
+
+
+def test_the_2026_12_19_runs_findings_are_the_ones_its_expect_file_predicted(root):
+    """The expect file was merged (PR #16, its OSPF lines in PR #25) before the run, and copied
+    beside the evidence unchanged. The recorded findings must be exactly its findings."""
+    check = _load_script(root, "check_findings.py")
+    path = root / "fixtures" / LAB_1219 / f"expect-{RUN_1219}.txt"
+    predicted = check.parse_expected(path.read_text(encoding="utf-8"), path.name)
+    assert len(set(FINDINGS_1219)) == len(FINDINGS_1219)
+    assert predicted == frozenset(FINDINGS_1219)
+
+
+def test_cat8000v_post_capture_holds_r3_and_the_shut_link(root):
+    """R3, the Catalyst 8000V, is in every section file of every capture, and its config records
+    'version 17.15' as R1's does, with the serial removed from its license line. In post R1's
+    Ethernet0/3 is shut and down, but R3's GigabitEthernet1 stayed up and R3 kept its connected
+    10.1.3.0/24: nine findings, not ten. Every capture stores OSPF by interface. Both BGP ends read
+    Idle in post; that is what this capture read, not a trait of the image. R2 kept its own OSPF
+    and BGP neighbors but lost three routes, with no finding, because the intent does not list R2."""
+    run, lab = RUN_1219, LAB_1219
+    for capture in ("pre", "post", "restored"):
+        assert _capture(root, run, capture, "SOURCE", lab)["devices"] == ["R1", "R2", "R3"]
+        for section in ("ospf", "bgp", "routing", "interface", "config"):
+            devices = sorted(_capture(root, run, capture, section, lab))
+            assert devices == ["R1", "R2", "R3"], (capture, section)
+        for device, node in _capture(root, run, capture, "ospf", lab).items():
+            assert "interfaces" in node and "neighbors" not in node, (capture, device)
+    r3 = _running(root, run, "post", "R3", lab)
+    assert "version 17.15" in r3
+    assert "license udi pid C8000V sn <removed>" in r3
+    assert "version 17.15" in _running(root, run, "post", "R1", lab)
+    for capture in ("pre", "post", "restored"):
+        shut = " shutdown" in _block(_running(root, run, capture, lab=lab), "interface Ethernet0/3")
+        assert shut == (capture == "post"), capture
+    assert _oper_status(root, run, "pre", "Ethernet0/3", lab)["R1"] == "up"
+    assert _oper_status(root, run, "post", "Ethernet0/3", lab)["R1"] == "down"
+    assert _oper_status(root, run, "post", "GigabitEthernet1", lab)["R3"] == "up"
+    routing = _capture(root, run, "post", "routing", lab)
+    assert routing["R3"]["vrfs"]["default"]["routes"]["10.1.3.0/24"] == {"protocol": "connected"}
+    for section in ("ospf", "bgp"):
+        pre, post = (_capture(root, run, capture, section, lab)["R2"] for capture in ("pre", "post"))
+        assert post == pre, section
+    assert _lost_routes(root, run, lab) == {
+        ("R1", "default", "10.1.3.0/24"): "connected",
+        ("R1", "default", "10.1.3.1/32"): "local",
+        ("R1", "default", "172.16.3.0/24"): "bgp",
+        ("R1", "default", "3.3.3.3/32"): "ospf",
+        ("R2", "default", "10.1.3.0/24"): "ospf",
+        ("R2", "default", "172.16.3.0/24"): "bgp",
+        ("R2", "default", "3.3.3.3/32"): "ospf",
+        ("R3", "default", "1.1.1.0/24"): "ospf",
+        ("R3", "default", "10.10.10.0/24"): "bgp",
+        ("R3", "default", "20.20.20.0/24"): "bgp",
+    }
+    full = {"state": "full"}
+    assert _capture(root, run, "post", "ospf", lab) == {
+        "R1": {"interfaces": {"Ethernet0/1": {"neighbors": {"2.2.2.2": full}}}},
+        "R2": {"interfaces": {"Ethernet0/1": {"neighbors": {"1.1.1.1": full}}}},
+        "R3": {"interfaces": {}},
+    }
+    assert _capture(root, run, "post", "bgp", lab) == {
+        "R1": {
+            "vrfs": {
+                "default": {
+                    "neighbors": {
+                        "10.1.3.3": {"state": "Idle", "remote_as": 65003},
+                        "1.1.1.2": {"state": "Established", "remote_as": 65002},
+                    }
+                }
+            }
+        },
+        "R2": {"vrfs": {"default": {"neighbors": {"1.1.1.1": {"state": "Established", "remote_as": 65001}}}}},
+        "R3": {"vrfs": {"default": {"neighbors": {"10.1.3.1": {"state": "Idle", "remote_as": 65001}}}}},
+    }
+
+
 def _config_body(running):
     """Config text without the two header lines IOS rewrites on every change, and without blank lines."""
     volatile = ("Current configuration : ", "! Last configuration change at ")
     return [line for line in running.splitlines() if line.strip() and not line.startswith(volatile)]
+
+
+def _assert_restored_equals_pre_outside_the_config_text(root, lab, run):
+    """Every normalized section file of restored equals pre's, except config.json, whose text
+    differs only in the 'Current configuration' and 'Last configuration change' lines and in
+    blank lines."""
+    path = root / "fixtures" / lab / run
+    for capture in ("pre", "restored"):
+        assert sorted(p.name for p in (path / capture).iterdir()) == SECTIONS
+    for name in SECTIONS:
+        if name != "config.json":
+            pre, restored = (
+                json.loads((path / c / name).read_text(encoding="utf-8")) for c in ("pre", "restored")
+            )
+            assert restored == pre, name
+    pre, restored = (_capture(root, run, c, "config", lab) for c in ("pre", "restored"))
+    assert restored != pre
+    assert {dev: _config_body(rec["running"]) for dev, rec in restored.items()} == {
+        dev: _config_body(rec["running"]) for dev, rec in pre.items()
+    }
 
 
 @pytest.mark.parametrize("run", RUNS_1121)
@@ -440,20 +568,23 @@ def test_each_2026_11_21_restored_capture_equals_pre_outside_the_config_text(roo
     differs only in the 'Current configuration' and 'Last configuration change' lines and in blank
     lines. This is not a claim that the lab came back identical: ncv compares no OSPF DR/BDR role
     or TCP port, and the link captures show both changed (see the pcap tests below)."""
-    lab = root / "fixtures" / LAB_1121 / run
-    for capture in ("pre", "restored"):
-        assert sorted(path.name for path in (lab / capture).iterdir()) == SECTIONS
-    for name in SECTIONS:
-        if name != "config.json":
-            pre, restored = (
-                json.loads((lab / c / name).read_text(encoding="utf-8")) for c in ("pre", "restored")
-            )
-            assert restored == pre, name
-    pre, restored = (_capture(root, run, c, "config") for c in ("pre", "restored"))
-    assert restored != pre
-    assert {dev: _config_body(rec["running"]) for dev, rec in restored.items()} == {
-        dev: _config_body(rec["running"]) for dev, rec in pre.items()
-    }
+    _assert_restored_equals_pre_outside_the_config_text(root, LAB_1121, run)
+
+
+def test_the_2026_12_19_restored_capture_equals_pre_outside_one_line_of_r1s_config(root):
+    """As on 2026-11-21, restored equals pre in every normalized section file but config.json.
+    Here the config text is closer still: R2's and R3's are identical in all three captures, and
+    R1's pre and restored differ in one line only, its 'Last configuration change' stamp. No
+    packet capture was taken, so nothing here speaks to the DR/BDR role or the TCP port."""
+    _assert_restored_equals_pre_outside_the_config_text(root, LAB_1219, RUN_1219)
+    configs = {c: _capture(root, RUN_1219, c, "config", LAB_1219) for c in ("pre", "post", "restored")}
+    for device in ("R2", "R3"):
+        assert configs["pre"][device] == configs["post"][device] == configs["restored"][device], device
+    pre, restored = (configs[c]["R1"]["running"].splitlines() for c in ("pre", "restored"))
+    assert len(pre) == len(restored)
+    differing = [(a, b) for a, b in zip(pre, restored, strict=True) if a != b]
+    assert len(differing) == 1
+    assert all(line.startswith("! Last configuration change at ") for line in differing[0])
 
 
 def _link_pcap(root, monkeypatch):
