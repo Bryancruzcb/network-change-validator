@@ -207,7 +207,7 @@ The 2026-12-19 run is the same run with a Catalyst 8000V as R3. Its intent and p
 findings were merged before it ran (PR #16, with the OSPF lines rewritten for the
 by-interface shape in PR #25), and the change comparison gave exactly the predicted findings.
 Both BGP ends read `Idle` in its post capture, where the IOSv R3 had read `Active`. That is
-what two captures read, not a difference between the images
+what two captures read. It does not show a difference between the images
 ([what was captured](fixtures/lab-2026-12-19/SOURCE.md)).
 
 An NX-OS 9000v node took R3's place on 2026-11-21, but it never loaded its system in this

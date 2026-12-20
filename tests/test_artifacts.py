@@ -35,13 +35,17 @@ def test_checked_in_artifacts_are_what_the_code_produces(root, tmp_path):
         )
 
 
-# Average glyph width as a share of the font size, for DejaVu Sans, the widest of the fonts the
-# SVG's sans-serif stack falls back to that were measured. An estimate, not a layout engine.
-REGULAR_WIDTH, BOLD_WIDTH = 0.52, 0.60
+# Glyph width as a share of the font size, for DejaVu Sans, the widest of the fonts the SVG's
+# sans-serif stack falls back to that were measured. Summing that font's advance widths over each
+# line of the chart built on 2026-12-19 gave shares from 0.50 to 0.534 for regular text and from
+# 0.59 to 0.622 for bold (Segoe UI: at most 0.47 and 0.53). The two numbers round the largest up,
+# so for those lines the estimate is an upper bound in that font. It is still an estimate, not a
+# layout engine: a line of wider letters could measure more.
+REGULAR_WIDTH, BOLD_WIDTH = 0.54, 0.63
 
 
 def test_no_line_of_the_lab_svg_runs_past_its_right_edge(root, tmp_path):
-    """An estimate taken from DejaVu Sans: start x + characters x font size x 0.52 (0.60 for
+    """An estimate taken from DejaVu Sans: start x + characters x font size x 0.54 (0.63 for
     bold) stays within the SVG's width. Only start-anchored lines are checked; a line with a
     `text-anchor` is placed by its middle or end, which this estimate does not model."""
     renderer = _renderer(root)
@@ -61,7 +65,8 @@ def test_no_line_of_the_lab_svg_runs_past_its_right_edge(root, tmp_path):
 def test_every_lab_run_in_the_fixtures_is_rendered_and_has_a_readme_row(root):
     """A run's evidence is a fixtures/lab-<day>/<run>/pre directory. Each one is a LAB_RUNS case,
     so its report and its block in lab-findings.svg are built, and the README's live-lab table has
-    one row per case. Nothing else ties a newly published run to the renderer or the README."""
+    one row per case, in the same order, each ending with a link to that case's report. Nothing
+    else ties a newly published run to the renderer or the README."""
     renderer = _renderer(root)
     published = {path.relative_to(root).as_posix() for path in (root / "fixtures").glob("lab-*/*/pre")}
     rendered = {case.pre.relative_to(renderer.ROOT).as_posix() for case, _, _ in renderer.LAB_RUNS}
@@ -71,3 +76,46 @@ def test_every_lab_run_in_the_fixtures_is_rendered_and_has_a_readme_row(root):
     table = section[section.index("| Date | Change |") :].split("\n\n")[0]
     rows = [line for line in table.splitlines() if re.match(r"\| \d{4}-\d{2}-\d{2} ", line)]
     assert len(rows) == len(renderer.LAB_RUNS)
+    linked = [re.search(r"\[report\]\(docs/artifacts/([^)]+)\.md\) \|$", row) for row in rows]
+    assert [link and link.group(1) for link in linked] == [case.name for case, _, _ in renderer.LAB_RUNS]
+
+
+DAY_LISTS = (
+    "README.md",
+    "docs/EXPLAIN.md",
+    "docs/LIVE.md",
+    "docs/artifacts/SOURCE.md",
+    "scripts/lab/README.md",
+)
+
+
+def test_every_fixture_day_and_rendered_run_is_named_where_the_docs_list_them(root):
+    """A new fixtures/lab-<day> has to join each list of the days: the SOURCE.md links in the README
+    and in docs/artifacts/SOURCE.md, and the lists in docs/EXPLAIN.md, docs/LIVE.md, and the opening
+    of scripts/lab/README.md. Each LAB_RUNS case has its command in docs/artifacts/SOURCE.md, with
+    the finding count the case must produce, and its row in the file table there. This holds the
+    lists only: the sentences around them are still for a reader to check."""
+    renderer = _renderer(root)
+    readme, explain, live, artifacts, lab_readme = (
+        (root / name).read_text(encoding="utf-8") for name in DAY_LISTS
+    )
+    recorded = re.search(r"\nThe ([\d, and-]+) runs are recorded that way\.", live)
+    assert recorded, "docs/LIVE.md no longer lists the recorded days"
+    days = sorted(path.name for path in (root / "fixtures").glob("lab-*") if path.is_dir())
+    assert days == sorted({case.pre.parents[1].name for case, _, _ in renderer.LAB_RUNS})
+    for day in days:
+        date = day.removeprefix("lab-")
+        assert (root / "fixtures" / day / "SOURCE.md").is_file(), day
+        assert f"[fixtures/{day}](fixtures/{day}/SOURCE.md)" in readme, day
+        assert f"[fixtures/{day}/SOURCE.md](../../fixtures/{day}/SOURCE.md)" in artifacts, day
+        assert f"`fixtures/{day}`" in explain, day
+        assert date in recorded.group(1), day
+        assert date in lab_readme.split("\n\n")[1], day
+    for case, _, _ in renderer.LAB_RUNS:
+        pre, post, intent = (
+            path.relative_to(renderer.ROOT).as_posix() for path in (case.pre, case.post, case.intent)
+        )
+        command = re.escape(f"python3 -m ncv diff {pre} \\\n  {post} \\\n  --intent {intent} \\\n  --report ")
+        documented = re.search(command + r"\S+\n# exit 1, finding_count (\d+)\n", artifacts)
+        assert documented and int(documented.group(1)) == case.findings, case.name
+        assert f"| `{case.name}.*` |" in artifacts, case.name

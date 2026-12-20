@@ -778,11 +778,11 @@ on IOL, with no adapter change. It is the first published capture that stores OS
 interface: in `pre`, R1 lists 2.2.2.2 under Ethernet0/1 and 3.3.3.3 under Ethernet0/3, R2 lists
 1.1.1.1 under Ethernet0/1, and R3 lists 1.1.1.1 under GigabitEthernet1, one neighbor per link.
 In `post` both BGP ends read `Idle`, where the IOSv R3 had read `Active`. That is what two
-captures read, not a difference between the images, and with no packet capture nothing shows
-how either side ended. R2 again lost three routes it had learned through R1, with no finding,
-and R3 also lost 20.20.20.0/24 (`bgp`), which the intent does not name. The captures record R3
-as `version 17.15`; `show install summary` on R3 printed `IMG C 17.15.01a.0.193`. R3's config
-is the same in all three captures. The restored comparison gave 0 findings.
+captures read. It does not show a difference between the images, and with no packet capture
+nothing shows how either side ended. R2 again lost three routes it had learned through R1, with
+no finding, and R3 also lost 20.20.20.0/24 (`bgp`), which the intent does not name. The captures
+record R3 as `version 17.15`; `show install summary` on R3 printed `IMG C 17.15.01a.0.193`. R3's
+config is the same in all three captures. The restored comparison gave 0 findings.
 
 Assumptions the attempts had to check, each with how it fails and what 2026-11-21 and
 2026-12-19 showed:
@@ -1223,17 +1223,23 @@ way, and steps 5, 10, and 11 are what it had to find by hand.
    `case`. Name the recorded prediction in the header of the one that stays in `scripts/lab`.
 6. Register the run in `LAB_RUNS` in `scripts/render_artifacts.py`, and run that script to write
    the run's report into `docs/artifacts`. `tests/test_artifacts.py` fails while a
-   `fixtures/lab-<date>/<run>/pre` has no `LAB_RUNS` case.
+   `fixtures/lab-<date>/<run>/pre` has no `LAB_RUNS` case. `lab_svg` there writes two sentences
+   by hand that no test reads, the header line on which runs add R3 and the footer line that
+   names the images: reread both.
 7. Add replay tests to `tests/test_lab_evidence.py`: the change comparison gives exactly the
    expect file's findings, the no-change and restored comparisons give none, and each
    `summary.txt` is what `link_pcap.py` reads from its `link.pcap`.
 8. Write a `SOURCE.md` beside the runs recording the environment, the date, what each run did
    and showed, and exactly what was removed, as `fixtures/lab-2026-11-21/SOURCE.md` does.
 9. Update the places that count or list the runs: the root README's live-lab count and table
-   (`tests/test_lab_evidence.py` counts the rows, and `tests/test_artifacts.py` holds them to
-   `LAB_RUNS`), the config counts in `tests/test_lab_scripts.py`, the OSPF shape lists in
-   `tests/test_policy.py` (a new `fixtures/lab-<date>` must be named in one of them),
-   `docs/artifacts/SOURCE.md`'s commands and file table, `docs/LIVE.md`, and `HANDOFF.md`.
+   (`tests/test_lab_evidence.py` counts the rows, and `tests/test_artifacts.py` holds them and
+   their report links to `LAB_RUNS`), the config counts in `tests/test_lab_scripts.py`, the OSPF
+   shape lists in `tests/test_policy.py` (a new `fixtures/lab-<date>` must be named in one of
+   them), `docs/artifacts/SOURCE.md`'s commands and file table, `docs/LIVE.md`, and `HANDOFF.md`.
+   `tests/test_artifacts.py` also fails until a new day is in each list of the days (the root
+   README's evidence links, `docs/EXPLAIN.md`, `docs/LIVE.md`, `docs/artifacts/SOURCE.md`, and
+   the first paragraph of this file) and each run has its command, finding count, and file row in
+   `docs/artifacts/SOURCE.md`. No test reads the sentences around those lists.
 10. When a sanitizer rule written from documentation meets a real capture for the first time,
     say so in `sanitize_capture.py`'s docstring, in the comment above `SECRET_CASES` in
     `tests/test_lab_scripts.py`, and in this README.
@@ -1248,8 +1254,9 @@ way, and steps 5, 10, and 11 are what it had to find by hand.
 
     `--untracked` takes in the new files before they are committed, and the SVGs are left out
     because `eight` matches `height`. It also matches `weight`; with `-P` in place of `-E` and
-    `\beight\b` in place of `eight`, neither does. Count words change with the number of runs,
-    so put the old count's word (here `eight`) in the pattern each time.
+    `\beighth?\b` in place of `eight`, neither does, and `eighth` still matches. Count words
+    change with the number of runs, so put the old count's word (here `eight`) in the pattern
+    each time.
 12. After a later change to the decoder, regenerate each published `summary.txt` with the tool
     that wrote it, never by hand: `link_pcap.py` for the 2026-11-21 captures and `bgp_pcap.py`
     for the 2026-11-20 one, as in `.venv/bin/python scripts/lab/link_pcap.py <dir>/link.pcap >

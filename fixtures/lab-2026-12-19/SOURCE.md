@@ -16,14 +16,15 @@ run adds:
 
 The run's intent and predicted findings were written and merged before it ran, and sit next to
 the evidence as `intent-second-platform-cat8000v.yaml` and `expect-second-platform-cat8000v.txt`.
-The intent was merged in PR #16 and has not changed. The expect file was merged in PR #16, and
-PR #25 rewrote its two OSPF lines to the by-interface paths. PR #25 was merged at 17:21 PT, an
-hour and a half before the session began; it changed where the two OSPF findings are reported,
-not which findings were predicted. The
-change comparison gave exactly the findings of the expect file. The match is on the findings
-only. The comments in the expect file are the prediction's reasons as written before the run;
-this note says which of them the capture shows. The synthetic fixtures in `fixtures/pre` and
-`fixtures/post` are unchanged and remain the demo.
+The intent was merged in PR #16, and its rules have not changed since. The expect file was
+merged in PR #16, and PR #25 rewrote its two OSPF lines to the by-interface paths. PR #25 was
+merged at 17:21 PT, an hour and a half before the session began; it changed where the two OSPF
+findings are reported, not which findings were predicted. Only the header comments of the two
+files were reworded when they were placed here. The change comparison gave exactly the findings
+of the expect file. The match is on the findings only. The comments beside the findings in the
+expect file are the prediction's reasons as written before the run; this note says which of
+them the capture shows. The synthetic fixtures in `fixtures/pre` and `fixtures/post` are
+unchanged and remain the demo.
 
 ## Environment
 
@@ -47,8 +48,8 @@ this note says which of them the capture shows. The synthetic fixtures in `fixtu
   lines, `Press RETURN to get started!`. That was the check's first run against a real CML.
   CML's lab events were not read this time, so the two poll times are all that dates the BOOTED
   state. R3's config stamp reads 02:55:37 UTC, which is 18:55:37 PT, about when the poll saw
-  BOOTED. R3's config is the same in all three captures, so nothing configured R3 after its
-  day-0 configuration.
+  BOOTED. R3's config, that stamp included, is the same in all three captures, so nothing
+  changed R3's configuration after that time.
 - Collector: `ncv snapshot --testbed ... --features ospf,bgp,routing,interface
   --i-am-in-a-lab` from WSL with pyATS, Genie, and Unicon 26.8 on Python 3.12.14, running ncv
   0.1.0 at commit `f3bbc7f` on `main`.
@@ -66,7 +67,11 @@ this note says which of them the capture shows. The synthetic fixtures in `fixtu
 - Four earlier starts that evening stopped before any run and changed nothing in the lab. Three
   stopped at the probe's router connects, because the enable password typed was not the
   routers'. Unicon reports that as `CredentialsExhaustedError ... ['default']`, the error a
-  wrong CML login also gives. One stopped at the CML login check with HTTP 403.
+  wrong CML login also gives. All three had passed the CML login check. Unicon's transcripts
+  of the five connects that failed show the console at its user prompt, then `enable`, then
+  three `Password:` prompts and no enable prompt. In the third start R1's console was already
+  in enable mode, so its connect asked for no password and passed, and only R2 failed. One
+  start stopped at the CML login check with HTTP 403.
 
 ## The probe, 18:52 PT
 
@@ -123,8 +128,8 @@ this note says which of them the capture shows. The synthetic fixtures in `fixtu
 
    R3's snapshot shows its OSPF neighbor gone and its BGP peer `Idle`. ncv read R1 about a
    minute after the shutdown and R3 about two minutes after it. The IOSv R3 of 2026-11-21 read
-   `Active` in its post capture. That is what two captures read, not a difference between the
-   images. This run has no packet capture, so nothing shows how either side ended.
+   `Active` in its post capture. That is what two captures read. It does not show a difference
+   between the images. This run has no packet capture, so nothing shows how either side ended.
 7. Why nine and not ten: R3's GigabitEthernet1 stayed up, and R3 kept 10.1.3.0/24 as a
    connected route. The prediction counted on that.
 8. What gave no finding, and why.
@@ -145,7 +150,11 @@ this note says which of them the capture shows. The synthetic fixtures in `fixtu
     node. The session had no reset step, so R1 and R2 kept the run's OSPF and BGP
     configuration when it ended. Every run script resets R1 and R2 before it starts.
 
-`tests/test_lab_evidence.py` replays these comparisons on every commit.
+`tests/test_lab_evidence.py` replays these comparisons on every commit. The change report the
+run itself wrote on the collector, from the captures before sanitizing, is not published. It
+was compared with `docs/artifacts/lab-2026-12-19-second-platform-cat8000v-post.json`, which
+`scripts/render_artifacts.py` builds from these copies: the two hold the same data, and their
+Markdown forms are the same text. So sanitizing changed nothing in that report.
 
 ## What ncv's connects showed
 

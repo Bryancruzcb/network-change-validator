@@ -477,8 +477,9 @@ def test_cat8000v_post_capture_holds_r3_and_the_shut_link(root):
     'version 17.15' as R1's does, with the serial removed from its license line. In post R1's
     Ethernet0/3 is shut and down, but R3's GigabitEthernet1 stayed up and R3 kept its connected
     10.1.3.0/24: nine findings, not ten. Every capture stores OSPF by interface. Both BGP ends read
-    Idle in post; that is what this capture read, not a trait of the image. R2 kept its own OSPF
-    and BGP neighbors but lost three routes, with no finding, because the intent does not list R2."""
+    Idle in post; that is what this capture read, and it shows no trait of the image. R2 kept its
+    own OSPF and BGP neighbors but lost three routes, with no finding, because the intent does not
+    list R2."""
     run, lab = RUN_1219, LAB_1219
     for capture in ("pre", "post", "restored"):
         assert _capture(root, run, capture, "SOURCE", lab)["devices"] == ["R1", "R2", "R3"]
@@ -569,6 +570,20 @@ def test_each_2026_11_21_restored_capture_equals_pre_outside_the_config_text(roo
     lines. This is not a claim that the lab came back identical: ncv compares no OSPF DR/BDR role
     or TCP port, and the link captures show both changed (see the pcap tests below)."""
     _assert_restored_equals_pre_outside_the_config_text(root, LAB_1121, run)
+
+
+def test_the_2026_12_19_note_counts_the_lines_the_sanitizer_replaced(root):
+    """SOURCE.md says how many lines of each router's config hold a replaced secret, and that
+    every config lost one certificate body. Both are counted here in the published configs, in
+    all three captures, so the note cannot drift from them."""
+    note = (root / "fixtures" / LAB_1219 / "SOURCE.md").read_text(encoding="utf-8")
+    words = {number: word.lower() for word, number in NUMBERS.items()}
+    for capture in ("pre", "post", "restored"):
+        for device in ("R1", "R2", "R3"):
+            lines = _running(root, "second-platform-cat8000v", capture, device, LAB_1219)
+            replaced = sum("<removed>" in line for line in lines)
+            assert f"- {device}, {words[replaced]} lines:" in note, (capture, device)
+            assert sum("<certificate body removed>" in line for line in lines) == 1, (capture, device)
 
 
 def test_the_2026_12_19_restored_capture_equals_pre_outside_one_line_of_r1s_config(root):
@@ -742,7 +757,17 @@ def test_bgp_vrf_pcap_shows_r2s_notification_on_vlan_100_while_the_untagged_sess
         _assert_resends_earlier_bytes(r2_data, resend)
 
 
-NUMBERS = {"Two": 2, "Three": 3, "Four": 4, "Five": 5, "Six": 6, "Seven": 7, "Eight": 8, "Nine": 9}
+NUMBERS = {
+    "Two": 2,
+    "Three": 3,
+    "Four": 4,
+    "Five": 5,
+    "Six": 6,
+    "Seven": 7,
+    "Eight": 8,
+    "Nine": 9,
+    "Ten": 10,
+}
 
 
 def test_the_readme_counts_the_live_runs_its_table_lists(root):

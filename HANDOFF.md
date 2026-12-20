@@ -12,11 +12,11 @@ never loaded NX-OS.
 Read this section first. The rest of the file is the full record.
 
 **Goal.** Close the items under "Open". The work that needed no lab and the one lab session are
-done and published. What is left is a small script fix, then one decision that is Bryan's.
+done and published. What is left is four small script fixes, then one decision that is Bryan's.
 
 **Where things stand.** `main` holds PRs #25, #26, and #27 (2026-12-19): OSPF neighbors keyed by
 interface, retransmission marks in the pcap summaries, and the Catalyst 8000V evidence. There
-are 1303 tests and no open PRs. The lab session ran on 2026-12-19 from 18:52 to 19:04 PT. Its
+are 1305 tests and no open PRs. The lab session ran on 2026-12-19 from 18:52 to 19:04 PT. Its
 three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited 0, and the run gave
 exactly the nine findings predicted. It was also the first run on real devices of
 `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and of the
@@ -73,7 +73,8 @@ refusals are still checked offline only, because no router was at a prompt it re
 - The by-hand console check needs a terminal: `ssh -tt developer@10.10.20.161 "open
   /default-lab/R1/0"`. Without `-tt` the console server answers `Can't use tty` and disconnects.
 - Unicon writes its console transcripts to `/tmp` in WSL, where a restart can clear them.
-  Password-free extracts of the 2026-12-19 session's 23 transcripts are in the WSL clone under
+  Password-free extracts of the 2026-12-19 session's 23 transcripts, and of the 6 from the
+  three starts that failed at the probe, are in the WSL clone under
   `output/lab/session-20261219-1852-unicon`, which is not published.
 - Tests hold `scripts/lab/README.md` and `docs/artifacts` to the code, so a script or report
   change fails them until the doc or artifact follows. On Windows check `docs/artifacts` with
@@ -81,7 +82,7 @@ refusals are still checked offline only, because no router was at a prompt it re
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1303. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1305. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** The decision in step 7, and whether to find another lab for NX-OS and the SSH
@@ -536,8 +537,9 @@ failure after the node exists names `cml_lab.py remove-r3`. `labctl.py` configur
 only. The testbed is `testbeds/cml-console-r3.yaml.example`, copied to `testbeds/lab-r3.yaml`.
 The run leaves R3 in the lab. One intent and one expected-findings file per platform differ
 only in R3's interface and its connected-route string (`direct` on NX-OS). The iosv pair now sits
-beside its evidence in `fixtures/lab-2026-11-21/`; the nxosv9000 and cat8000v pairs stay in
-`scripts/lab/`, and the script picks the directory per platform with one `case`.
+beside its evidence in `fixtures/lab-2026-11-21/` and, since PR #27, the cat8000v pair in
+`fixtures/lab-2026-12-19/`; the nxosv9000 pair stays in `scripts/lab/`, and the script picks the
+intent's directory per platform with one `case`.
 
 In ncv: NX-OS interface records that carry no status are kept with unknown status, as long as
 one record in the learn reports a status (checked against Genie 26.8's NX-OS test data). A
@@ -708,7 +710,8 @@ The three R1-R2 runs captured their link through `cml_capture.py`. What the pcap
 Not recorded: the SSH path run, never started because the probe showed the management addresses
 do not answer (see "PR #16, a read-only probe and the SSH path run"); the NX-OS attempt that
 evening, which stopped before any capture because R3 never loaded NX-OS (see "PR #16, the
-second-platform run"); and Catalyst 8000V, not tried.
+second-platform run"); and Catalyst 8000V, not tried that day (it ran on 2026-12-19: see "PR #27,
+the 2026-12-19 evidence").
 
 The sanitized captures are in `fixtures/lab-2026-11-21`, one directory per run (`ospf-deadtimer`,
 `ibgp`, `bgp-vrf`, `second-platform-iosv`), with a `SOURCE.md` that tells each run step by step,
@@ -722,9 +725,10 @@ What moved: each recorded run's intent and expect file went from `scripts/lab/` 
 `fixtures/lab-2026-11-21/`, with their rules and findings unchanged and only their headers
 reworded, as `intent-bgp-holdtimer.yaml` moved in PR #14. The run scripts and the tests read them
 from there. `run-second-platform.sh` picks the directory per platform with one `case`: `iosv` from
-`fixtures/lab-2026-11-21`, `nxosv9000` and `cat8000v` from `scripts/lab`, which have no recorded
-run. Since PR #25 that `case` picks the intent only, and three runs read their prediction from
-`scripts/lab` again (see "PR #25, OSPF neighbors keyed by interface").
+`fixtures/lab-2026-11-21`, `nxosv9000` and `cat8000v` from `scripts/lab`, which had no recorded
+run then (PR #27 points `cat8000v` at `fixtures/lab-2026-12-19`). Since PR #25 that `case` picks
+the intent only, and three runs read their prediction from `scripts/lab` again (see "PR #25, OSPF
+neighbors keyed by interface").
 
 ### PR #18, the connect guard at loader, boot-mode, and other unanswered prompts
 
@@ -1455,16 +1459,15 @@ of the same sandbox (CML 2.7.2, R1 and R2 on IOS XE 17.15 IOL), driven by `run-s
 `f3bbc7f` in one session: the probe, the run with R3 on a Catalyst 8000V, and `remove-r3`, from
 18:52 to 19:04 PT. Every step exited 0. The change comparison gave exactly the nine findings of
 its expect file, and the no-change check and the restored comparison gave 0 findings. The intent
-was merged in PR #16 and never changed. PR #25 rewrote the expect file's two OSPF lines to the
-by-interface paths 90 minutes before the session. That changed where the two findings are
-reported, not which findings were predicted.
+was merged in PR #16 and its rules never changed. PR #25 rewrote the expect file's two OSPF
+lines to the by-interface paths, and was merged 90 minutes before the session. That changed
+where the two findings are reported, not which findings were predicted.
 
 - **The findings**: nine, on R1 and R3. `V_ADJ` for each side's OSPF neighbor (gone) and BGP
   peer, and `V_ROUTE` for three routes on R1 and two on R3. They are the IOSv run's nine, with
   the OSPF paths by interface. Both BGP ends read `Idle` in the post capture, where the IOSv R3
-  read `Active`. That is what two captures read at different times after the shutdown, not a
-  difference between the images. This run has no packet capture, so nothing shows how either
-  side ended.
+  read `Active`. That is what two captures read. It does not show a difference between the
+  images, and this run has no packet capture, so nothing shows how either side ended.
 - **Why nine and not ten**: R3's GigabitEthernet1 stayed up and R3 kept its connected
   10.1.3.0/24, as the prediction said.
 - **What gave no finding**: R2 lost three routes it had learned through R1, R3 lost
@@ -1503,8 +1506,10 @@ cannot start. ncv has no run over telnet.
 
 Four earlier starts that evening stopped before any run and changed nothing in the lab. Three
 stopped at the probe's router connects, because the enable password typed was not the routers'.
-One stopped at the CML login check with HTTP 403. The first kind is why step 6 of "Start here"
-exists.
+Unicon's transcripts of the five connects that failed show `enable`, then three `Password:`
+prompts and no enable prompt. In the third start R1's console was already in enable mode, so R1
+passed and only R2 failed. One start stopped at the CML login check with HTTP 403. The first
+kind is why step 6 of "Start here" exists.
 
 The sanitized captures are in `fixtures/lab-2026-12-19/second-platform-cat8000v`, with a
 `SOURCE.md` that tells the run step by step, what ncv's connects showed, what was sanitized, and
@@ -1520,11 +1525,15 @@ What moved: `intent-second-platform-cat8000v.yaml` went from `scripts/lab/` to
 `scripts/lab` stays as the next run's prediction, and a test holds the two to the same findings.
 `run-second-platform.sh` and the tests read the cat8000v intent from its new place.
 
-Three tests are new in kind, from the plan review. It showed that with the evidence in place and
-every document left stale, no test failed. Now a fixture day that `render_artifacts.py` does not
-list fails a test, the README's table must have a row for every listed run, and every fixture
-day must be classed as flat or by-interface OSPF. "Publishing a run" in `scripts/lab/README.md`
-gained the steps this PR had to find by hand, with the search that finds stale claims.
+Three tests are new in kind, two from the plan review and one from the code review. The plan
+review showed that with the evidence in place and every document left stale, no test failed.
+Now a published run that `render_artifacts.py` does not list fails a test, and the README's
+table must have a row for every listed run, linked to that run's report. Every fixture day must
+be named where the documents list the days, with each run's command and finding count in
+`docs/artifacts/SOURCE.md`. And every fixture day must be classed as flat or by-interface OSPF.
+The sentences around those lists are still held by the sweep alone. "Publishing a run" in
+`scripts/lab/README.md` gained the steps this PR had to find by hand, with the search that finds
+stale claims.
 
 Not verified: anything about ncv on NX-OS; the SSH path; any guard refusal on a real device;
 `add-r3`'s 100-character limit, its 404 case, and its branches for a console with no boot line
@@ -1533,7 +1542,7 @@ or sham link on a device; how either side's sessions ended; and any other Genie 
 
 ## Test count
 
-**1303 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1305 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1703,19 +1712,22 @@ compare their bytes; their number did not change. One older test in `tests/test_
 used a made-up sequence number that overlapped the segment before it, 69 after a segment that
 ended at 79. It is now 79, with the same assertions. That made 1291.
 
-PR #27 adds 12. In `tests/test_lab_evidence.py`, 6, the replay of the 2026-12-19 run: its
+PR #27 adds 14. In `tests/test_lab_evidence.py`, 7, the replay of the 2026-12-19 run: its
 change comparison gives exactly the nine recorded findings, pre against pre and pre against
 restored give none (2), the findings are the ones its expect file predicted, the post capture
-holds R3 and the shut link in the by-interface OSPF shape, and restored equals pre outside one
-line of R1's config. In `tests/test_artifacts.py`, 2: no line of the lab chart runs past its
-right edge, by an estimate of each line's width, and every run under `fixtures/lab-*` is a case
-in `render_artifacts.py` with a row in the README's table. In `tests/test_policy.py`, 2: the
-2026-12-19 OSPF files are all by interface, and every fixture directory is classed as flat or
-by interface. In `tests/test_lab_scripts.py`, 1: the next Catalyst 8000V prediction holds the
-recorded run's findings. In `tests/test_check_findings.py`, 1, the recorded expect file. The
-capture helpers in `tests/test_lab_evidence.py` gained a `lab` argument, and two counts in
-`tests/test_lab_scripts.py` follow the three new config files: 24 became 27 and 52 became 61. That
-made 1303.
+holds R3 and the shut link in the by-interface OSPF shape, restored equals pre outside one
+line of R1's config, and the note's counts of sanitized lines are the configs' own. In `tests/test_artifacts.py`, 3: no line of the lab chart runs past its
+right edge, by an estimate of each line's width; every run under `fixtures/lab-*` is a case in
+`render_artifacts.py` with a row in the README's table that links its report; and every fixture
+day is named where the README, `docs/EXPLAIN.md`, `docs/LIVE.md`, `docs/artifacts/SOURCE.md`,
+and `scripts/lab/README.md` list the days, with each run's command, finding count, and file row
+in `docs/artifacts/SOURCE.md`. In `tests/test_policy.py`, 2: the 2026-12-19 OSPF files are all
+by interface, and every fixture directory is classed as flat or by interface. In
+`tests/test_lab_scripts.py`, 1: the next Catalyst 8000V prediction holds the recorded run's
+findings. In `tests/test_check_findings.py`, 1, the recorded expect file. The capture helpers in
+`tests/test_lab_evidence.py` gained a `lab` argument, and two counts in
+`tests/test_lab_scripts.py` follow the three new config files: 24 became 27 and 52 became 61.
+That made 1305.
 
 ## Verify
 
@@ -1723,8 +1735,8 @@ made 1303.
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1206 passed, 97 skipped (on Windows: 1126 passed, 177 skipped;
-                                       # with the lab extra installed: 1303 passed)
+python3 -m pytest                      # 1208 passed, 97 skipped (on Windows: 1128 passed, 177 skipped;
+                                       # with the lab extra installed: 1305 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2001,4 +2013,14 @@ names no interface. From PR #26's reviews: a byte comparison inside the decoder,
 segment is known to repeat what was sent; a mark per BGP message in place of one per segment;
 a seeded test that holds the decoder to a brute-force model; one script that regenerates every
 published summary and fails when one differs; and a refusal of a pcap whose frames were cut
-short by the capture's length limit.
+short by the capture's length limit. From PR #27's reviews: `cml_lab.py inspect` printing each
+node definition's boot timeout and boot lines, so a figure like the 250 s is in the probe's log
+(about 8 lines); a session step that keeps password-masked extracts of Unicon's transcripts
+under `output/lab`, since three claims in the 2026-12-19 note rest on files in `/tmp` (about 60
+lines); the chart's sentence on which runs add R3, and its list of images, built from `LAB_RUNS`
+in place of two hand-written lines (about 15 lines); and a `scripts/lab/sweep.sh` that runs the
+stale-claim search with the old count word as its argument (about 12 lines). Two more are
+Bryan's call, because one changes the snapshot format and the other publishes more: each
+device's capture start and end in `SOURCE.json`, so that "read about a minute after the
+shutdown" becomes published evidence, and the transcript extracts themselves under
+`fixtures/lab-2026-12-19`.
