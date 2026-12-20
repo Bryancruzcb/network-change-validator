@@ -43,7 +43,9 @@ interfaces:
     name: GigabitEthernet0/1
     max_in_errors: 10
     max_crc: 5
-    # Optional: the status this interface must have in post, up or down.
+    # Optional: the status this interface must have in post, up or down. A rule that names
+    # oper_status and neither limit checks the status alone. Write a subinterface that way if
+    # its counters read null in the pre capture: a missing counter is a V_ERR finding.
     oper_status: up
 
 config:

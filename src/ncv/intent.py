@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from ipaddress import ip_network
 from pathlib import Path
@@ -36,16 +37,27 @@ OperStatus = Literal["up", "down"]
 
 @dataclass(frozen=True)
 class InterfaceRule:
-    """An interface rule checks what it names. A rule that names only oper_status checks the
-    status and no counters (check_counters False). Any other rule checks both counters against
-    its limits, 0 for a limit it leaves out. oper_status None means the status is not checked."""
+    """One interface rule: what the intent named, with None for a field it left out.
+
+    A rule checks what it names. One that names only oper_status checks the status and no
+    counters. Any other rule checks both counters, and a limit it left out is 0, so a rule that
+    names none of the three checks both against 0. counter_limits works that out from the three
+    fields. No flag beside them says what to check, so no rule can check nothing, and a rule
+    built in code checks what the same rule checks when it is loaded from a file."""
 
     device: str
     name: str
-    max_in_errors: int = 0
-    max_crc: int = 0
+    max_in_errors: int | None = None
+    max_crc: int | None = None
     oper_status: OperStatus | None = None
-    check_counters: bool = True
+
+    @property
+    def counter_limits(self) -> tuple[int, int] | None:
+        """(max in_errors, max crc) to hold the post counters to, or None for a status-only rule."""
+        named = (self.max_in_errors, self.max_crc)
+        if self.oper_status is not None and named == (None, None):
+            return None
+        return (self.max_in_errors or 0, self.max_crc or 0)
 
 
 @dataclass(frozen=True)
@@ -102,7 +114,14 @@ def _oper_status(raw: Any, where: str) -> OperStatus:
     wanted = raw.strip().lower() if isinstance(raw, str) else None
     if wanted in ("up", "down"):
         return wanted
-    raise ValueError(f"{where}.oper_status: expected up or down")
+    raise ValueError(f"{where}: expected up or down")
+
+
+def _named(item: dict[str, Any], key: str, parse: Callable[[Any, str], Any], loc: str) -> Any:
+    """The parsed value of a field the rule names, or None for one it leaves out. A field is named
+    when its key is present, whatever its value, so `max_crc: null` and `oper_status: null` are
+    refused, not read as left out."""
+    return parse(item[key], f"{loc}.{key}") if key in item else None
 
 
 def _device(raw: Any, where: str, devices: tuple[str, ...]) -> str:
@@ -199,15 +218,13 @@ def load_intent(path: str | Path) -> Intent:
     for i, item in enumerate(_list(data.get("interfaces", []), f"{where}.interfaces")):
         loc = f"{where}.interfaces[{i}]"
         item = _mapping(item, loc, {"device", "name", "max_in_errors", "max_crc", "oper_status"})
-        names_a_limit = "max_in_errors" in item or "max_crc" in item
         interfaces.append(
             InterfaceRule(
                 _device(item.get("device"), f"{loc}.device", devices),
                 _text(item.get("name"), f"{loc}.name"),
-                _integer(item.get("max_in_errors", 0), f"{loc}.max_in_errors"),
-                _integer(item.get("max_crc", 0), f"{loc}.max_crc"),
-                oper_status=_oper_status(item["oper_status"], loc) if "oper_status" in item else None,
-                check_counters="oper_status" not in item or names_a_limit,
+                max_in_errors=_named(item, "max_in_errors", _integer, loc),
+                max_crc=_named(item, "max_crc", _integer, loc),
+                oper_status=_named(item, "oper_status", _oper_status, loc),
             )
         )
     cfg = _mapping(data.get("config", {}), f"{where}.config", {"must_include", "must_absent"})

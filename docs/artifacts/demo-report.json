@@ -95,7 +95,7 @@
       "before": "up",
       "after": "down",
       "why": "GigabitEthernet0/1 must be up, is down",
-      "action": "inspect the interface and its link in the lab"
+      "action": "inspect the interface and its configuration in the lab"
     },
     {
       "policy_id": "V_DRIFT",

@@ -275,13 +275,15 @@ def _iface(snap: dict[str, Any], device: str, name: str) -> dict[str, Any]:
 def _errors(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Finding]:
     out: list[Finding] = []
     for lim in intent.interfaces:
-        if not lim.check_counters:
+        limits = lim.counter_limits
+        if limits is None:
             continue
+        max_in_errors, max_crc = limits
         rec = _iface(post, lim.device, lim.name)
         before = {key: _iface(pre, lim.device, lim.name).get(key) for key in ("in_errors", "crc")}
         after = {key: rec.get(key) for key in ("in_errors", "crc")}
         missing = any(value is None for value in after.values())
-        if missing or after["in_errors"] > lim.max_in_errors or after["crc"] > lim.max_crc:
+        if missing or after["in_errors"] > max_in_errors or after["crc"] > max_crc:
             out.append(
                 Finding(
                     policy_id="V_ERR",
@@ -292,8 +294,8 @@ def _errors(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
                     why=(
                         f"{lim.name}: required counter evidence missing"
                         if missing
-                        else f"{lim.name} errors in_errors={after['in_errors']} (max {lim.max_in_errors}), "
-                        f"crc={after['crc']} (max {lim.max_crc})"
+                        else f"{lim.name} errors in_errors={after['in_errors']} (max {max_in_errors}), "
+                        f"crc={after['crc']} (max {max_crc})"
                     ),
                     action="inspect interface counters and cabling in the lab",
                 )
@@ -326,7 +328,7 @@ def _oper_status(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
                     if captured
                     else f"{rule.name}: required oper_status evidence missing"
                 ),
-                action="inspect the interface and its link in the lab",
+                action="inspect the interface and its configuration in the lab",
             )
         )
     return out

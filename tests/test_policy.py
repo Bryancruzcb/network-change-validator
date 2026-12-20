@@ -163,7 +163,7 @@ def test_missing_config_is_reported_once_across_rule_groups(demo_intent, pre_sna
 # Interface rules that name an oper_status, against interface snapshots built here.
 IFACE = "Ethernet0/1"
 STATUS_PATH = f"interface.{IFACE}.oper_status"
-STATUS_ACTION = "inspect the interface and its link in the lab"
+STATUS_ACTION = "inspect the interface and its configuration in the lab"
 STATUS_MISSING = f"{IFACE}: required oper_status evidence missing"
 
 
@@ -176,13 +176,11 @@ def _status(status, in_errors=0, crc=0):
     return _iface_snap({"oper_status": status, "in_errors": in_errors, "crc": crc})
 
 
-def _status_intent(wanted, check_counters=True, **limits):
-    rule = InterfaceRule("r1", IFACE, oper_status=wanted, check_counters=check_counters, **limits)
+def _status_intent(wanted, **limits):
+    """One rule for the interface, holding what a file that named these fields would give it. So
+    a wanted status with no limit is a status-only rule, and None with no limit names nothing."""
+    rule = InterfaceRule("r1", IFACE, oper_status=wanted, **limits)
     return Intent("status", 1, ("r1",), interfaces=(rule,))
-
-
-def _oper(findings):
-    return [f for f in findings if f.policy_id == "V_OPER"]
 
 
 @pytest.mark.parametrize(
@@ -211,11 +209,27 @@ def test_an_interface_in_the_other_state_is_a_finding(wanted, captured):
 @pytest.mark.parametrize("wanted", ["up", "down"])
 def test_an_interface_gone_from_post_is_missing_evidence_for_either_wanted_state(wanted):
     """A down rule does not pass when the interface is gone: no record is no evidence. The rule
-    names no limit, so it checks the counters too, and those are missing as well."""
-    findings = evaluate(_status_intent(wanted), _status("up"), _iface_snap(None))
-    assert [f.policy_id for f in findings] == ["V_ERR", "V_OPER"]
-    (oper,) = _oper(findings)
-    assert (oper.path, oper.before, oper.after, oper.why) == (STATUS_PATH, "up", None, STATUS_MISSING)
+    names no limit, so the status is all it checks and this is its one finding."""
+    (oper,) = evaluate(_status_intent(wanted), _status("up"), _iface_snap(None))
+    assert (oper.policy_id, oper.path, oper.before, oper.after, oper.why) == (
+        "V_OPER",
+        STATUS_PATH,
+        "up",
+        None,
+        STATUS_MISSING,
+    )
+
+
+@pytest.mark.parametrize("wanted", ["up", "down"])
+def test_a_status_word_other_than_up_or_down_is_a_finding_for_either_wanted_state(wanted):
+    """No published capture holds a third word. One would match neither wanted state, and the
+    finding quotes it as captured."""
+    (finding,) = evaluate(_status_intent(wanted), _status("up"), _status("Testing"))
+    assert (finding.policy_id, finding.after, finding.why) == (
+        "V_OPER",
+        "Testing",
+        f"{IFACE} must be {wanted}, is Testing",
+    )
 
 
 @pytest.mark.parametrize("captured", [None, "", "  "])
@@ -231,18 +245,62 @@ def test_a_rule_that_names_no_status_gives_no_v_oper_for_a_down_interface():
 def test_a_status_only_rule_checks_no_counters():
     """IOS XE reports no error counters for a subinterface, so a status-only rule must pass on
     null counters, and fail on the status alone."""
-    intent = _status_intent("up", check_counters=False)
+    intent = _status_intent("up")
     assert evaluate(intent, _status("up", None, None), _status("up", None, None)) == []
+    assert evaluate(intent, _status("up"), _status("up", 7, 7)) == []
     (finding,) = evaluate(intent, _status("up", None, None), _status("down", 7, 7))
     assert finding.policy_id == "V_OPER"
 
 
-def test_a_rule_with_a_limit_and_a_status_can_give_both_findings_at_two_paths():
-    intent = _status_intent("up", max_in_errors=1)
-    findings = evaluate(intent, _status("up"), _status("down", in_errors=2))
-    assert [(f.policy_id, f.path) for f in findings] == [
-        ("V_ERR", f"interface.{IFACE}.counters"),
-        ("V_OPER", STATUS_PATH),
+@pytest.mark.parametrize(
+    "wanted,limits,counters,exceeded",
+    [
+        pytest.param(None, {}, (0, 0), None, id="names-nothing-clean"),
+        pytest.param(None, {}, (1, 0), "in_errors=1 (max 0), crc=0 (max 0)", id="names-nothing-in-errors"),
+        pytest.param(None, {}, (0, 1), "in_errors=0 (max 0), crc=1 (max 0)", id="names-nothing-crc"),
+        pytest.param(None, {"max_in_errors": 5}, (5, 0), None, id="one-limit-met"),
+        pytest.param(
+            None, {"max_in_errors": 5}, (5, 1), "in_errors=5 (max 5), crc=1 (max 0)", id="one-limit-other-0"
+        ),
+        pytest.param(
+            "up", {"max_crc": 5}, (1, 5), "in_errors=1 (max 0), crc=5 (max 5)", id="status-and-one-limit"
+        ),
+        pytest.param(
+            "up", {"max_crc": 0}, (0, 1), "in_errors=0 (max 0), crc=1 (max 0)", id="status-and-a-limit-of-0"
+        ),
+    ],
+)
+def test_a_rule_that_checks_counters_holds_the_limit_it_leaves_out_to_0(wanted, limits, counters, exceeded):
+    """A rule that names a limit, or none of the three fields, checks both counters, and a limit
+    it does not name is 0. Naming a status beside a limit changes none of that, and a limit of 0
+    is a named limit. The interface stays up, so the status never adds a finding here."""
+    findings = evaluate(_status_intent(wanted, **limits), _status("up"), _status("up", *counters))
+    assert [(f.policy_id, f.why) for f in findings] == (
+        [("V_ERR", f"{IFACE} errors {exceeded}")] if exceeded else []
+    )
+
+
+@pytest.mark.parametrize(
+    "post,whys",
+    [
+        pytest.param(
+            _status("down", in_errors=2),
+            (f"{IFACE} errors in_errors=2 (max 1), crc=0 (max 0)", f"{IFACE} must be up, is down"),
+            id="over-the-limit-and-down",
+        ),
+        pytest.param(
+            _iface_snap(None),
+            (f"{IFACE}: required counter evidence missing", STATUS_MISSING),
+            id="gone-from-post",
+        ),
+    ],
+)
+def test_a_rule_with_a_limit_and_a_status_can_give_both_findings_at_two_paths(post, whys):
+    """V_ERR first, then V_OPER. An interface gone from post is missing evidence for both."""
+    findings = evaluate(_status_intent("up", max_in_errors=1), _status("up"), post)
+    assert [(f.policy_id, f.path, f.why) for f in findings] == [
+        ("V_ERR", f"interface.{IFACE}.counters", whys[0]),
+        ("V_OPER", STATUS_PATH, whys[1]),
     ]
 
 

@@ -560,7 +560,7 @@ def _wanting(intent, device, name, wanted="up"):
             for rule in rules
         )
     else:
-        rules = (*rules, InterfaceRule(device, name, oper_status=wanted, check_counters=False))
+        rules = (*rules, InterfaceRule(device, name, oper_status=wanted))
     return replace(intent, interfaces=rules)
 
 
@@ -630,15 +630,64 @@ def test_r3s_end_of_the_shut_link_gives_no_v_oper_in_any_capture(root, lab, run,
     assert [f for f in _replay(root, lab, run, wanting_up, capture) if f.policy_id == "V_OPER"] == []
 
 
-def test_no_recorded_intent_names_an_oper_status(root):
+def test_a_status_rule_on_every_interface_fires_only_for_the_five_shutdowns(root):
+    """Every interface of every device an intent lists, in all nine runs, gets a status-only rule
+    that wants the status its pre capture holds. Replayed, those rules give no V_OPER in pre or
+    in restored, and in post exactly one for each interface an operator shut. No capture of any
+    device, R2 in the second-platform runs included, holds a status other than up and down."""
+    runs = sorted(path.parent for path in (root / "fixtures").glob("lab-*/*/pre"))
+    assert len(runs) == 9
+    fired, statuses = [], set()
+    for run in runs:
+        intent = load_intent(run.parent / f"intent-{run.name}.yaml")
+        captures = {name: load_snapshot(run / name) for name in ("pre", "post", "restored")}
+        for snapshot in captures.values():
+            statuses.update(
+                record["oper_status"]
+                for node in snapshot["interface"].values()
+                for record in node["interfaces"].values()
+            )
+        rules = tuple(
+            InterfaceRule(device, name, oper_status=record["oper_status"])
+            for device in intent.devices
+            for name, record in captures["pre"]["interface"][device]["interfaces"].items()
+        )
+        assert {rule.device for rule in rules} == set(intent.devices), run
+        watching = replace(intent, interfaces=rules)
+        fired += [
+            (run.parent.name, run.name, capture, f.device, f.path, f.before, f.after)
+            for capture, snapshot in captures.items()
+            for f in evaluate(watching, captures["pre"], snapshot)
+            if f.policy_id == "V_OPER"
+        ]
+    assert statuses == {"up", "down"}
+    assert fired == sorted(
+        (lab, run, "post", "R1", f"interface.{name}.oper_status", "up", "down")
+        for lab, run, _, name, _ in (case.values for case in SHUT_INTERFACES)
+    )
+
+
+def test_no_recorded_or_prepared_intent_names_an_oper_status_and_no_expect_file_predicts_one(root):
     """Every rule of every recorded intent names no status and checks its counters, as every
-    interface rule did before the status rule, so the published findings cannot have changed."""
-    paths = sorted((root / "fixtures").glob("lab-*/intent-*.yaml"))
-    assert len(paths) == 9
-    for path in paths:
+    interface rule did before the status rule, so the published findings cannot have changed.
+    The same holds for the intent prepared for a next run, and no expect file predicts a V_OPER
+    finding. The README, docs/EXPLAIN.md, and HANDOFF.md say so: when a run first predicts one,
+    this test and those sentences change together."""
+    recorded = sorted((root / "fixtures").glob("lab-*/intent-*.yaml"))
+    prepared = sorted((root / "scripts" / "lab").glob("intent-*.yaml"))
+    assert (len(recorded), len(prepared)) == (9, 1)
+    for path in (*recorded, *prepared):
         rules = load_intent(path).interfaces
         assert rules, path
-        assert all(rule.oper_status is None and rule.check_counters for rule in rules), path
+        assert all(rule.oper_status is None and rule.counter_limits == (0, 0) for rule in rules), path
+    expects = [
+        *(root / "fixtures").glob("lab-*/expect-*.txt"),
+        *(root / "scripts" / "lab").glob("expect-*.txt"),
+    ]
+    assert len(expects) == 10
+    for path in expects:
+        predicted = path.read_text(encoding="utf-8")
+        assert "V_OPER" not in predicted and "oper_status" not in predicted, path
 
 
 def _config_body(running):

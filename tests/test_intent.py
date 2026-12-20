@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import yaml
 
-from ncv.intent import load_intent
+from ncv.intent import InterfaceRule, load_intent
 
 
 @pytest.mark.parametrize(
@@ -101,19 +101,30 @@ def test_a_yaml_boolean_is_not_a_status(tmp_path, word):
 
 
 @pytest.mark.parametrize(
-    "fields,checked",
+    "fields,limits",
     [
-        pytest.param({}, (True, 0, 0), id="no-field"),
-        pytest.param({"max_crc": 5}, (True, 0, 5), id="one-limit"),
-        pytest.param({"oper_status": "up"}, (False, 0, 0), id="status-only"),
-        pytest.param({"oper_status": "up", "max_in_errors": 3}, (True, 3, 0), id="status-and-a-limit"),
+        pytest.param({}, (0, 0), id="no-field"),
+        pytest.param({"max_crc": 5}, (0, 5), id="one-limit"),
+        pytest.param({"oper_status": "up"}, None, id="status-only"),
+        pytest.param({"oper_status": "up", "max_in_errors": 3}, (3, 0), id="status-and-a-limit"),
+        pytest.param({"oper_status": "down", "max_crc": 0}, (0, 0), id="status-and-a-limit-of-0"),
     ],
 )
-def test_an_interface_rule_checks_the_counters_unless_it_names_only_a_status(tmp_path, fields, checked):
+def test_an_interface_rule_checks_the_counters_unless_it_names_only_a_status(tmp_path, fields, limits):
     """A rule that names a limit checks both counters, the unnamed one against 0, as does a rule
-    that names nothing. A rule that names only oper_status checks the status alone."""
+    that names nothing. A rule that names only oper_status checks the status alone: it has no
+    counter limits. A limit of 0 is still a named limit. The loaded rule holds what the file
+    named and nothing else, so it equals the rule built in code from the same fields."""
     rule = _interface_rule(tmp_path, **fields)
-    assert (rule.check_counters, rule.max_in_errors, rule.max_crc) == checked
+    assert rule.counter_limits == limits
+    assert rule == InterfaceRule("r1", "Gi1", **fields)
+
+
+@pytest.mark.parametrize("field", ["max_in_errors", "max_crc", "oper_status"])
+def test_a_null_field_is_named_and_refused_not_read_as_left_out(tmp_path, field):
+    """`max_crc: null` beside a status would otherwise turn a counter rule into a status-only one."""
+    with pytest.raises(ValueError, match=rf"\.interfaces\[0\]\.{field}: expected "):
+        _interface_rule(tmp_path, **{"oper_status": "up", field: None})
 
 
 def test_bundled_intents_load(root):

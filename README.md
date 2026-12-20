@@ -298,16 +298,21 @@ Policy details:
   interface, fails a rule that wants either state, so a `down` rule does not pass when the
   interface is gone from the post snapshot.
 - An interface rule checks what it names. A rule that names `oper_status` and no limit checks
-  the status only. A rule that names a limit checks both counters, the one it leaves out
-  against 0. A rule that names none of the three checks both counters against 0. A rule that
-  names a limit and a status can give both `V_ERR` and `V_OPER`, at two paths.
+  the status only. A rule that names a limit, even a limit of 0, checks both counters, the
+  one it leaves out against 0. A rule that names none of the three checks both counters
+  against 0. A rule that names a limit and a status can give both `V_ERR` and `V_OPER`, at
+  two paths.
 - The published captures hold only `up` and `down` (IOS XE 17.15 on IOL and Catalyst 8000V,
-  IOS 15.9 on IOSv); other platforms can report other values, and any other value is a
-  finding for either wanted state. The status rule is checked by replaying published
-  captures, whose `oper_status` values were captured live. On replay it gives one finding for
-  each of the five interfaces an operator shut down, all on R1, and none in any pre or
-  restored capture. No recorded run's intent named `oper_status`, and no prediction with a
-  `V_OPER` finding was made before a run.
+  IOS 15.9 on IOSv). What other platforms report is not known here. Any other word is a
+  finding for either wanted state, which is checked on snapshots built in the tests, since no
+  capture holds one.
+- The status rule has never run in a lab session. It is checked by replaying the published
+  captures, whose `oper_status` values were captured live. The replay puts a status-only rule
+  on every interface of every device an intent lists, wanting the status its pre capture
+  holds. Those rules give no `V_OPER` in any pre or restored capture. In post they give five,
+  one for each time an operator shut an interface down: three interfaces, all on R1, in five
+  runs. No recorded run's intent named `oper_status`, and no prediction with a `V_OPER`
+  finding was made before a run.
 - Config rules compare complete lines after trimming leading/trailing whitespace.
   They do not use substring, regex, or configuration-hierarchy matching.
 - Only explicitly implemented policy fields are inspected; unrelated timers and

@@ -18,7 +18,7 @@ and two notes in the report, which are the next step.
 
 **Where things stand.** `main` holds PRs #25 to #29 (2026-12-19 and 2026-12-20): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence,
-the script fixes, and the interface status rule (`V_OPER`). There are 1399 tests and no
+the script fixes, and the interface status rule (`V_OPER`). There are 1414 tests and no
 open PRs. The lab session ran on 2026-12-19 from 18:52 to 19:04 PT. Its
 three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited 0, and the run gave
 exactly the nine findings predicted. It was also the first run on real devices of
@@ -91,11 +91,11 @@ PR #29 touched no lab either: `V_OPER` is checked by replaying the published cap
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1399. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1414. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
-**Left for Bryan.** The decision in step 7, and whether to find another lab for NX-OS and the SSH
-path. Any further lab session needs him to reserve the sandbox, connect its VPN, and type the
+**Left for Bryan.** Whether to find another lab for NX-OS and the SSH path. The decision in step
+7 is made. Any further lab session needs him to reserve the sandbox, connect its VPN, and type the
 logins.
 
 **Model plan.** Opus at high effort builds. Fable reviews each change before it merges, at most
@@ -1647,19 +1647,29 @@ compare".
 
 - **The intent.** An interface rule may carry `oper_status: up` or `oper_status: down`, in any
   case. Anything else is refused with `expected up or down`. `InterfaceLimit` is now
-  `InterfaceRule`, and the field is `Literal["up", "down"] | None`.
+  `InterfaceRule`, and the field is `Literal["up", "down"] | None`. The rule holds what the
+  file named, with `None` for a field it left out, the two limits included. A field is named
+  when its key is present, so `max_crc: null` is refused, not read as left out.
 - **The finding.** `_oper_status` in `policy.py` gives `V_OPER` at
   `interface.<name>.oper_status` when the post capture's value, trimmed and with case ignored,
   is not the wanted word. A null or blank status, or no record, is missing evidence and a
   finding for either wanted state: a `down` rule does not pass when the interface is gone.
   `before` is the pre capture's value, shown as context. It sits after `V_ERR` and before
-  `V_DRIFT`.
+  `V_DRIFT`. Its action is "inspect the interface and its configuration in the lab". The
+  build said "and its link"; the code review changed it for the reason the name changed, and
+  because all five captured cases were a `shutdown` line in the configuration.
 - **A rule checks what it names.** A rule that names `oper_status` and neither limit checks the
   status only. A rule that names a limit checks both counters, the unnamed one against 0, as
   before. A rule that names none of the three checks both counters against 0, as before. The
   plan review found why this matters: `Ethernet0/1.100` has null counters in all 12 of its
   published records, so a status rule on it that also checked counters gave `V_ERR` in pre
-  against pre, and its no-change check could never pass.
+  against pre, and its no-change check could never pass. What a rule checks is worked out
+  from its three fields by `InterfaceRule.counter_limits`, which is `None` for a status-only
+  rule. The build stored a `check_counters` flag beside the fields instead. The code review
+  removed it: a rule built in code could hold a status, no limit, and the flag set, which no
+  file can say, and one test had passed on exactly that rule; and a rule with no status and
+  the flag off checked nothing. Now no rule can check nothing, and a rule built in code
+  checks what the same rule checks when loaded from a file.
 - **The name.** The plan said `V_LINK`. The review changed it: "link" already means the OSPF
   link key and the R1-R2 link captures here, a loopback or subinterface is not a link, and in
   all five captured changes the far end stayed up. The evidence shows an interface an operator
@@ -1669,17 +1679,23 @@ compare".
   findings: `V_ADJ` 3, `V_ROUTE` 2, `V_ERR` 1, `V_OPER` 1, `V_DRIFT` 2. The demo's three files
   in `docs/artifacts` were rebuilt. `intents/lab.yaml.example` names the field too.
 - **No recorded evidence changed.** No intent or expect file under `fixtures/lab-*` or
-  `scripts/lab` names `oper_status`, and a test holds that. Six sentences in the 2026-11-21 and
-  2026-12-19 run notes said the interface rules "check counters only"; they now say so in the
-  past tense, for that run's intent.
+  `scripts/lab` names `oper_status` or `V_OPER`, and a test holds that (since the code
+  review it reads `scripts/lab` and the expect files too, not only the nine recorded intents).
+  Six sentences in the 2026-11-21 and 2026-12-19 run notes said the interface rules "check
+  counters only"; they now say so in the past tense, for that run's intent.
 
 Checked: on replay, with `oper_status` set on the recorded rule, the rule gives exactly one
-`V_OPER` in post, and none in pre or restored, for each of the five interfaces an operator shut
-down in a published run: R1 Ethernet0/1 on 2026-09-12 (two runs), R1 Ethernet0/1.100 on
-2026-11-21, and R1 Ethernet0/3 on 2026-11-21 and 2026-12-19. R3's interface, wanted `up`, gives
-none in any stage. The plan review also put a status rule on every interface of every intent
-device in all nine runs, wanting its pre status: 0 findings in pre, 5 in post, 0 in restored.
-The published captures hold only `up` (205 records) and `down` (77).
+`V_OPER` in post, and none in pre or restored, for each of the five times an operator shut an
+interface down in a published run: R1 Ethernet0/1 on 2026-09-12 (two runs), R1 Ethernet0/1.100
+on 2026-11-21, and R1 Ethernet0/3 on 2026-11-21 and 2026-12-19. That is three interfaces in
+five runs. No recorded intent names `Ethernet0/1.100`, so there the test adds a status-only
+rule. R3's interface, wanted `up`, gives none in any stage. The plan review also put a status
+rule on every interface of every intent device in all nine runs, wanting its pre status: 0
+findings in pre, 5 in post, 0 in restored. The code review made that a test, so the README's
+sentence on the replay is held by the suite and not by a scratch build. The published captures
+hold only `up` (205 records) and `down` (77); the same test holds the two words, on every
+device and capture, and not the counts. A third word is a finding for either wanted state,
+checked on a built snapshot only.
 
 Three tests now hold the demo's documents to its report, because the plan review showed that
 nothing failed when they were stale: the README's embedded report (the artifact with its
@@ -1692,7 +1708,7 @@ holds one. NX-OS, as everywhere.
 
 ## Test count
 
-**1399 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1414 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1898,17 +1914,20 @@ password from a user prompt and from an enable prompt, and the right one. In
 `tests/test_lab_scripts.py`, 2: the words for exit 4, and for a failed probe, wherever a script
 or the README explains them. That made 1352.
 
-PR #29 adds 47. In `tests/test_intent.py`, 18: the field loads as `up` or `down` in any case, a
-rule without it checks no status, six other values are refused with one message, three unquoted
-YAML booleans are refused, and four cases of which rules check counters. In
-`tests/test_policy.py`, 14: the wanted state passes in any case, the other state gives the exact
-finding, an interface gone from post is missing evidence for either wanted state, so is a null
-or blank status, a rule with no status gives no `V_OPER`, a status-only rule checks no counters,
-and a rule with a limit and a status can give both findings. In `tests/test_lab_evidence.py`,
-12: the replay on the five shut interfaces, R3's end in both second-platform runs and all three
-stages, and that no recorded intent names the field. In `tests/test_artifacts.py`, 3, the demo's
-documents. One existing test was renamed for five classes and one selects its `V_ERR` finding.
-That made 1399.
+PR #29 adds 62, 15 of them from the code review. In `tests/test_intent.py`, 22: the field loads
+as `up` or `down` in any case, a rule without it checks no status, six other values are refused
+with one message, three unquoted YAML booleans are refused, five cases of which rules check
+counters (each also equal to the same rule built in code), and a null in any of the three
+fields is refused. In `tests/test_policy.py`, 24: the wanted state passes in any case, the other
+state gives the exact finding, an interface gone from post is missing evidence for either wanted
+state, so is a null or blank status, a third word is a finding for either wanted state, a rule
+with no status gives no `V_OPER`, a status-only rule checks no counters, seven cases of a limit
+left out being 0, and a rule with a limit and a status gives both findings, also when the
+interface is gone. In `tests/test_lab_evidence.py`, 13: the replay on the five shutdowns, R3's
+end in both second-platform runs and all three stages, a status-only rule on every interface of
+every intent device in all nine runs, and that no recorded or prepared intent names the field
+and no expect file predicts `V_OPER`. In `tests/test_artifacts.py`, 3, the demo's documents. One
+existing test was renamed for five classes and one selects its `V_ERR` finding. That made 1414.
 
 ## Verify
 
@@ -1916,8 +1935,8 @@ That made 1399.
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1299 passed, 100 skipped (on Windows: 1209 passed, 190 skipped;
-                                       # with the lab extra installed: 1399 passed)
+python3 -m pytest                      # 1314 passed, 100 skipped (on Windows: 1224 passed, 190 skipped;
+                                       # with the lab extra installed: 1414 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2230,4 +2249,12 @@ chain's type names without the quoted output, which would lose Unicon's own summ
 lines); a line that names a console still at a password prompt from an earlier refusal, for
 which the only evidence is a mock (about 10 lines); and the intent and expect files checked
 by `run-session.sh` before its prompts, so a missing one stops a session before any login
-(about 8 lines).
+(about 8 lines). From PR #29's reviews: a third note in the report, the interfaces whose status
+differs between pre and post and that no status rule names, which on the published runs would
+read 5 in post and 0 in restored and would have shown R1 Ethernet0/3 with no rule written (about
+15 lines and tests; not built, because Bryan chose two notes); a `POLICY_IDS` tuple in
+`policy.py` with `Finding.policy_id` typed from it, since the README's table and the chart's
+colors are held to the demo report, which works only while the demo fires every policy (about
+10 lines); and the admin state (Genie's `enabled`) stored beside `oper_status`, so a finding
+can tell an interface an operator shut from one that is down, which needs a new snapshot field
+that old captures lack and a lab run to capture it.
