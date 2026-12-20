@@ -116,7 +116,8 @@ proves that on every commit; only the `lab` extra is the problem.
 | `lab capture failed ... during learn <feature>: learn returned no info` | The device does not run that feature, or its show commands did not parse; Genie reports both the same way. If the lab does not run it, leave it out of `--features`. |
 | `unsupported <feature> data` | Genie learned a shape the adapter does not know. Keep the raw capture and extend the adapter with a test, the way PR #5 did for interfaces. |
 | `--features needs at least one of ...` | The value was empty. Name at least one feature, or drop the flag to learn all four. |
-| `ambiguous OSPF neighbor` / `ambiguous BGP neighbor` | The same OSPF neighbor appears on two interfaces or VRFs, or the same BGP peer address appears twice in one VRF (two instances). The same BGP address in two different VRFs is kept apart, not refused; an intent adjacency that names no `vrf` checks the one in the default VRF. The adapter refuses to guess; narrow the topology or extend the adapter with evidence. |
+| `ambiguous OSPF neighbor` / `ambiguous BGP neighbor` | The same OSPF router id appears twice under one link name, in two VRFs, instances, or areas, or the same BGP peer address appears twice in one VRF (two instances). One router id on two different links, or one BGP address in two different VRFs, is kept apart, not refused; an intent adjacency that names no `vrf` checks the one in the default VRF. The adapter refuses to guess; narrow the topology or extend the adapter with evidence. |
+| `OSPF neighbor ... is not under an interface, virtual link, or sham link` | Genie listed an OSPF neighbor outside any link. ncv keys OSPF neighbors by the link they are seen on and will not guess one. Keep the raw capture and extend the adapter with a test. |
 | `unsupported lab device name` | Testbed device names allow letters, digits, `_`, and `-` only. |
 | Connect timeouts | VPN down, wrong port, or a console that needs a terminal-server port. Prove `ssh` works by hand first. |
 | `snapshot output must be a new or empty directory` | Captures are never overwritten. Use `captures/pre-2`, and keep the first one. |
@@ -482,9 +483,16 @@ kept as interfaces whose status is unknown; that was prepared from Genie's NX-OS
 data and has not yet been seen in a capture. Raw collected data is saved alongside
 normalized JSON and `SOURCE.json` only after successful collection.
 
-The adapter handles a limited set of Genie shapes. It does not resolve the same
-OSPF neighbor occurring on multiple interfaces or in multiple VRFs; those captures
-are rejected rather than silently selecting one. BGP neighbors are keyed by VRF
+The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link
+they are seen on (`interfaces.<link>.neighbors.<router id>`), with Genie's interface,
+virtual link, or sham link name as the key; that shape was prepared from Genie 26.8's Ops
+model and its shipped test data for IOS XE, IOS, NX-OS, and IOS XR, and no capture holds it
+yet. So one router id on two links is two records. There is no VRF, instance, or area level,
+which leaves two rare cases: a virtual link repeated across VRFs or instances aborts the
+capture as ambiguous, and two sham links with the same name in two VRFs would share one key
+(the capture aborts if both list the same router id, and their records are filed under one
+name if not). A multi-area adjacency (one interface in two areas) is untested:
+Genie ships no such data. BGP neighbors are keyed by VRF
 (`vrfs.<vrf>.neighbors.<address>`); that shape was prepared from Genie 26.8's Ops
 model and its shipped test data. The 2026-11-21 iBGP capture was the first in that layout,
 the bgp-vrf capture the first with peers in two VRFs (vrf NCV beside the default, on IOS XE),

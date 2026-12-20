@@ -243,8 +243,10 @@ invalid counter limits are rejected with field context.
 Snapshots use up to five JSON files: `ospf.json`, `bgp.json`, `routing.json`,
 `interface.json`, and `config.json`. Each maps device names to normalized evidence.
 Malformed data is an input error. New captures store BGP neighbors under
-`vrfs.<vrf>.neighbors`, so one peer address can sit in two VRFs; older snapshots with
-the flat `neighbors` shape, the demo fixtures among them, still load.
+`vrfs.<vrf>.neighbors`, so one peer address can sit in two VRFs, and OSPF neighbors under
+`interfaces.<link>.neighbors`, so one router id can sit on two links. Older snapshots with
+the flat `neighbors` shape, the demo fixtures and every published lab capture among them,
+still load.
 
 Copy a validated snapshot without connecting to devices:
 
@@ -257,7 +259,12 @@ Copying validates the input and preserves `SOURCE.json` when supplied.
 Policy details:
 
 - OSPF checks require FULL (including `FULL/DR`-style states), not merely UP.
-  Interface names match exactly; omit `interface` to check state alone.
+  Interface names match exactly. For snapshots that store OSPF by interface, an adjacency
+  that names an `interface` checks only that link's record. One that names none passes when
+  at least one link lists the router id and every link that lists it is FULL. Name
+  `interface`: a rule that names none still passes when the neighbor's entry is gone from one
+  link while another link lists it FULL. Older flat snapshots keep the old rule, where
+  omitting `interface` checks state alone.
 - BGP checks require an Established session, matched case-insensitively. `vrf` and
   `remote_as` are optional discriminators, checked only when the intent declares them.
   For snapshots that store BGP by VRF, an adjacency that names no `vrf` is checked in the
@@ -277,8 +284,9 @@ Policy details:
 See [docs/LIVE.md](docs/LIVE.md). Live collection uses a deliberately small Genie
 adapter for OSPF, BGP, routing, and interface state plus `show running-config`.
 Pass `--features` to narrow that set to what a given lab actually runs.
-Unsupported shapes are rejected, as is the same neighbor seen twice: an OSPF peer
-across interfaces or VRFs, or a BGP peer address twice in one VRF (two instances).
+Unsupported shapes are rejected, as is the same neighbor seen twice under one key: an OSPF
+router id twice on one link name (in two VRFs, instances, or areas), or a BGP peer address
+twice in one VRF (two instances).
 It is not a general multi-vendor framework.
 
 A step-by-step runbook for a first capture against a Cisco DevNet sandbox, including
@@ -309,6 +317,8 @@ What the lab evidence covers, and what it does not:
   the same snapshot layout as IOS XE, with no adapter change.
 - OSPF, eBGP, iBGP between loopbacks, and BGP in one non-default VRF beside the default one,
   all IPv4 unicast.
+- Every published capture stores OSPF neighbors in the flat shape. The by-interface shape new
+  captures write was prepared from Genie 26.8's Ops model and test data; no capture holds it yet.
 - Still one simulated lab, reached only through the CML console server.
 - NX-OS and Catalyst 8000V have no capture. The one NX-OS node tried, on 2026-11-21, never
   loaded its system in this sandbox, so ncv has still never talked to NX-OS; Catalyst 8000V
