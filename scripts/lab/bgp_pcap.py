@@ -9,11 +9,16 @@ error code and subcode by name, and an OPEN its AS, hold time, and router ID.
 A segment whose payload sits at sequence positions seen before in this capture on its flow (the
 same VLAN, addresses, and ports, one direction) is marked `(retransmission)`, also when TCP
 resent the bytes in one larger segment. One that resends some of its bytes and adds new ones
-is marked `(retransmission of N of M bytes)`, without saying which message is the new one. The
-mark compares sequence positions, not content, and speaks for the payload only, not for a SYN
-or FIN flag on the same segment. A capture that starts mid-flow shows a full resend of bytes
-sent before it began as a partial mark, and a resend whose original never reached the capture
-point gets no mark. A SYN or FIN without payload is marked when the same one came before.
+is marked `(retransmission of N of M bytes)`, without saying which of its bytes are the new
+ones. The mark compares sequence positions, not content, and covers the payload only, not a
+SYN or FIN flag on the same segment. The capture cannot count bytes it never showed: a resend
+of bytes sent before the capture began, or whose original never reached the capture point,
+gets no mark, or a partial mark when the segment also carries bytes the capture did show. A
+SYN or FIN without payload is marked when the same one came before.
+
+Two more limits. A TCP keep-alive probe repeats one old byte, so it is marked like any other
+resend. A port pair reused with no SYN in the capture is read as the old connection, because
+only a SYN with a new sequence number starts a flow over.
 
 The decoding walks the layers the way Wireshark's packet pane does: Ethernet II (with an
 optional 802.1Q tag), IPv4, TCP, then BGP. It reads only what that walk needs. IPv4 options
@@ -281,10 +286,11 @@ def describe_segments(segments: list[Segment]) -> list[str]:
     compares sequence positions, not content. `(retransmission)` means every payload byte's
     position was seen before on this flow in this capture, in one segment or several;
     `(retransmission of N of M bytes)` means N of the M were. A partial mark does not say
-    which message in the segment is the new one, and the mark speaks for the payload only, not
-    for a SYN or FIN flag riding on the same segment. A capture that starts mid-flow shows a
-    full resend of bytes sent before it began as a partial mark, and a resend whose original
-    never reached the capture point gets no mark."""
+    which of the segment's bytes are the new ones, and the mark covers the payload only, not a
+    SYN or FIN flag on the same segment. The capture cannot count bytes it never showed: a
+    resend of bytes sent before the capture began, or whose original never reached the capture
+    point, gets no mark, or a partial mark when the segment also carries bytes the capture did
+    show."""
     flows: dict[tuple[int | None, str, int, str, int], Flow] = {}
     lines = []
     for seg in segments:

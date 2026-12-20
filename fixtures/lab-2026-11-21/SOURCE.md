@@ -367,7 +367,7 @@ NOTIFICATION (13.3 s) and retransmitted it (21.2 s). The summary marks both segm
 the same flow in the capture, by sequence position. `tests/test_lab_evidence.py` also checks
 that both segments carry exactly the bytes R2 sent earlier at those positions.
 
-`bgp-vrf-pcap/summary.txt` was regenerated on 2026-12-19, after the decoder learned to mark
+`bgp-vrf-pcap/summary.txt` was regenerated on 2026-12-19, after the decoder began marking
 resends that TCP repacketized. Two lines gained `(retransmission)`, at 13.164 and 21.189, and
 nothing else changed.
 

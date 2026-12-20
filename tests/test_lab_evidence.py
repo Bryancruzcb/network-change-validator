@@ -131,14 +131,44 @@ def _bgp_pcap(root, monkeypatch):
     return module
 
 
+def _flow_data(bgp_pcap, pcap, flow):
+    """The capture's first timestamp, and the segments with payload on one flow, given as
+    (vlan, src, sport, dst, dport), in capture order."""
+    frames = bgp_pcap.pcap_frames(pcap)
+    segments = (bgp_pcap.tcp_segment(time, frame) for time, frame in frames)
+    return frames[0][0], [
+        s for s in segments if s and s.payload and (s.vlan, s.src, s.sport, s.dst, s.dport) == flow
+    ]
+
+
+def _sent_at(start, segments, when):
+    """The one segment sent `when` seconds after `start`, to the summary's millisecond."""
+    (segment,) = [s for s in segments if abs(s.time - start - when) < 0.0005]
+    return segment
+
+
+def _assert_resends_earlier_bytes(segments, resend):
+    """The content check the decoder does not make: the resend carries the same bytes the flow
+    sent earlier at those sequence numbers, rebuilt here from every earlier segment of the flow."""
+    earlier: dict[int, int] = {}
+    for segment in segments:
+        if segment.time < resend.time:
+            for offset, byte in enumerate(segment.payload):
+                assert earlier.setdefault((segment.seq + offset) % 2**32, byte) == byte
+    rebuilt = bytes(earlier[(resend.seq + offset) % 2**32] for offset in range(len(resend.payload)))
+    assert resend.payload == rebuilt
+
+
 def test_holdtimer_pcap_shows_r1s_hold_timer_expiring(root, monkeypatch):
     """The second 2026-11-20 run captured the R1-R2 link: R1, which stopped hearing R2, sent
     NOTIFICATION 4/0 at 13.314 s and retransmitted it at 21.190 s, since R2's ACKs were dropped
     too; R2 sent none; the reconnect after the ACL came off opened with a 9 s hold time on both
     sides. Each side's retransmissions are marked, the repacketized ones at 13.166, 13.668, and
-    21.190 s included, and every one resends only bytes seen before."""
+    21.190 s included, and each of those three carries the same bytes its flow sent before."""
     pcap_dir = root / "fixtures" / "lab-2026-11-20" / "bgp-holdtimer-pcap"
-    lines = _bgp_pcap(root, monkeypatch).summarize((pcap_dir / "link.pcap").read_bytes())
+    bgp_pcap = _bgp_pcap(root, monkeypatch)
+    pcap = (pcap_dir / "link.pcap").read_bytes()
+    lines = bgp_pcap.summarize(pcap)
     assert lines == (pcap_dir / "summary.txt").read_text(encoding="utf-8").splitlines()
     notifications = [line for line in lines if "NOTIFICATION" in line]
     assert [_at(line) for line in notifications] == [13.314, 21.190]
@@ -157,6 +187,11 @@ def test_holdtimer_pcap_shows_r1s_hold_timer_expiring(root, monkeypatch):
     assert not any("Cease" in line for line in lines)
     opens = sorted(line.split("  OPEN ")[-1] for line in lines if "  OPEN " in line)
     assert opens == ["AS 65001 hold 9 id 1.1.1.1", "AS 65002 hold 9 id 2.2.2.2"]
+    r1 = (None, "1.1.1.1", 179, "1.1.1.2", 63953)
+    r2 = (None, "1.1.1.2", 63953, "1.1.1.1", 179)
+    for flow, when in ((r1, 13.166), (r2, 13.668), (r1, 21.190)):
+        start, segments = _flow_data(bgp_pcap, pcap, flow)
+        _assert_resends_earlier_bytes(segments, _sent_at(start, segments, when))
 
 
 LAB_1121 = "lab-2026-11-21"
@@ -566,37 +601,14 @@ def test_bgp_vrf_pcap_shows_r2s_notification_on_vlan_100_while_the_untagged_sess
     assert all("1.1.1.1:62426" in line for line in opens)
 
     bgp_pcap = _link_pcap(root, monkeypatch).bgp_pcap
-    frames = bgp_pcap.pcap_frames((_pcap_dir(root, "bgp-vrf") / "link.pcap").read_bytes())
-    start = frames[0][0]
-    r2_data = [
-        segment
-        for segment in (bgp_pcap.tcp_segment(time, frame) for time, frame in frames)
-        if segment
-        and segment.vlan == 100
-        and segment.src == "1.1.1.2"
-        and segment.dport == 41395
-        and segment.payload
-    ]
-
-    def sent_at(when):
-        (segment,) = [s for s in r2_data if abs(s.time - start - when) < 0.0005]
-        return segment
-
-    keepalive, notification, again = sent_at(6.144), sent_at(13.312), sent_at(21.189)
+    pcap = (_pcap_dir(root, "bgp-vrf") / "link.pcap").read_bytes()
+    start, r2_data = _flow_data(bgp_pcap, pcap, (100, "1.1.1.2", 179, "1.1.1.1", 41395))
+    keepalive, notification, again = (_sent_at(start, r2_data, when) for when in (6.144, 13.312, 21.189))
     assert again.seq == keepalive.seq
     assert again.payload.endswith(notification.payload)
     assert notification.seq == again.seq + len(again.payload) - len(notification.payload)
-
-    # The content check: each resend carries the very bytes the flow sent earlier at those
-    # sequence numbers, rebuilt here from every earlier segment of the flow.
-    for resend in (sent_at(13.164), again):
-        earlier: dict[int, int] = {}
-        for segment in r2_data:
-            if segment.time < resend.time:
-                for offset, byte in enumerate(segment.payload):
-                    assert earlier.setdefault((segment.seq + offset) % 2**32, byte) == byte
-        rebuilt = bytes(earlier[(resend.seq + offset) % 2**32] for offset in range(len(resend.payload)))
-        assert resend.payload == rebuilt
+    for resend in (_sent_at(start, r2_data, 13.164), again):
+        _assert_resends_earlier_bytes(r2_data, resend)
 
 
 NUMBERS = {"Two": 2, "Three": 3, "Four": 4, "Five": 5, "Six": 6, "Seven": 7, "Eight": 8, "Nine": 9}

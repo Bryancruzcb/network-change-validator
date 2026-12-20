@@ -1,7 +1,8 @@
 """scripts/lab/bgp_pcap.py, the packet summary for a lab run, on captures built here byte by byte.
 
-No real capture exists yet. These frames follow the layouts in RFC 791 (IPv4), RFC 9293 (TCP),
-and RFC 4271 (BGP), with checksums left at zero because the summary does not read them.
+The frames here follow the layouts in RFC 791 (IPv4), RFC 9293 (TCP), and RFC 4271 (BGP), with
+checksums left at zero because the summary does not read them. The real captures, from
+2026-11-20 and 2026-11-21, are replayed in tests/test_lab_evidence.py and tests/test_link_pcap.py.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import sys
 import pytest
 
 R1, R2 = "1.1.1.1", "1.1.1.2"
-ACK, PSH_ACK, SYN = 0x10, 0x18, 0x02
+ACK, PSH_ACK, SYN, FIN_ACK = 0x10, 0x18, 0x02, 0x11
 
 
 @pytest.fixture
@@ -276,6 +277,61 @@ def test_a_new_syn_on_the_same_port_pair_starts_the_flow_over(bgp_pcap):
         f"   3.000  {flow}  [SYN]  (retransmission)",
         f"   4.000  {flow}  [PSH,ACK]  KEEPALIVE, KEEPALIVE",
         f"   5.000  {flow}  [PSH,ACK]  KEEPALIVE, KEEPALIVE  (retransmission)",
+    ]
+
+
+def test_a_fin_sent_again_is_marked_and_a_bare_ack_never_is(bgp_pcap):
+    """A FIN uses one sequence number, so the same FIN again is a retransmission. A bare ACK uses
+    none, so the same ACK twice is normal and neither is marked."""
+    capture = _pcap(
+        [
+            (1.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)),
+            (2.0, _frame(R1, 11000, R2, 179, 1019, FIN_ACK)),
+            (3.0, _frame(R1, 11000, R2, 179, 1019, FIN_ACK)),
+            (4.0, _frame(R2, 179, R1, 11000, 500, ACK)),
+            (5.0, _frame(R2, 179, R1, 11000, 500, ACK)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        "   0.000  1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE",
+        "   1.000  1.1.1.1:11000 -> 1.1.1.2:179  [FIN,ACK]",
+        "   2.000  1.1.1.1:11000 -> 1.1.1.2:179  [FIN,ACK]  (retransmission)",
+        "   3.000  1.1.1.2:179 -> 1.1.1.1:11000  [ACK]",
+        "   4.000  1.1.1.2:179 -> 1.1.1.1:11000  [ACK]",
+    ]
+
+
+def test_flows_that_differ_only_by_address_are_apart(bgp_pcap):
+    capture = _pcap(
+        [
+            (1.0, _frame(R2, 179, R1, 11000, 1000, PSH_ACK, KEEPALIVE)),
+            (2.0, _frame("1.1.1.3", 179, R1, 11000, 1000, PSH_ACK, KEEPALIVE)),
+            (3.0, _frame(R2, 179, "1.1.1.4", 11000, 1000, PSH_ACK, KEEPALIVE)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {R2_TO_R1}  KEEPALIVE",
+        "   1.000  1.1.1.3:179 -> 1.1.1.1:11000  [PSH,ACK]  KEEPALIVE",
+        "   2.000  1.1.1.2:179 -> 1.1.1.4:11000  [PSH,ACK]  KEEPALIVE",
+    ]
+
+
+def test_a_syn_after_data_from_a_flow_seen_mid_way_starts_the_flow_over(bgp_pcap):
+    """The capture begins mid-connection, so the flow has no SYN. A SYN on the same ports then
+    opens a new connection whose first data sits at the old one's sequence numbers. Those bytes
+    are new."""
+    flow = "1.1.1.1:11000 -> 1.1.1.2:179"
+    capture = _pcap(
+        [
+            (1.0, _frame(R1, 11000, R2, 179, 5001, PSH_ACK, KEEPALIVE)),
+            (2.0, _frame(R1, 11000, R2, 179, 5000, SYN)),
+            (3.0, _frame(R1, 11000, R2, 179, 5001, PSH_ACK, KEEPALIVE)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {flow}  [PSH,ACK]  KEEPALIVE",
+        f"   1.000  {flow}  [SYN]",
+        f"   2.000  {flow}  [PSH,ACK]  KEEPALIVE",
     ]
 
 

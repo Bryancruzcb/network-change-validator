@@ -14,10 +14,10 @@ A BGP line's retransmission mark is bgp_pcap.py's. It compares sequence position
 content, on one flow: the same VLAN, addresses, and ports, in one direction. `(retransmission)`
 means every payload byte was seen before on that flow in this capture, also when TCP resent
 the bytes in a larger segment; `(retransmission of N of M bytes)` means N of the M were, and
-does not say which message is the new one. The mark speaks for the payload only, not for a SYN
-or FIN flag on the same segment. A capture that starts mid-flow shows a full resend of bytes
-sent before it began as a partial mark, and a resend whose original never reached the capture
-point gets no mark.
+does not say which of the bytes are the new ones. The mark covers the payload only, not a SYN
+or FIN flag on the same segment. The capture cannot count bytes it never showed: a resend of
+bytes sent before the capture began, or whose original never reached the capture point, gets
+no mark, or a partial mark when the segment also carries bytes the capture did show.
 
 Every OSPF body ends at the packet length in the OSPF header, not at the end of the IPv4
 payload. IOS XE runs link-local signaling (RFC 5613) and appends an LLS block after the OSPF

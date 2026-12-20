@@ -90,14 +90,15 @@ the same flow in the capture, by sequence position, so the resends at 13.166, 13
 21.190 s are marked even though TCP put the bytes in larger segments. The summary has two
 NOTIFICATION lines, but R1 sent one NOTIFICATION (13.314 s) and retransmitted it (21.190 s).
 
-`summary.txt` was regenerated on 2026-12-19, after the decoder learned to mark resends that
+`summary.txt` was regenerated on 2026-12-19, after the decoder began marking resends that
 TCP repacketized. Three lines gained `(retransmission)`, at 13.166, 13.668, and 21.190, and
 nothing else changed.
 
-`tests/test_lab_evidence.py` replays the pcap: the summary matches `summary.txt`. It has one
-unmarked NOTIFICATION 4/0 from R1 at 13.314 s and one marked as a retransmission at 21.190 s,
-none is a Cease, and both OPENs carry a 9 s hold time. It also pins which segments are marked
-on each side.
+`tests/test_lab_evidence.py` replays the pcap: the decoder's reading matches `summary.txt`.
+That reading has one unmarked NOTIFICATION 4/0 from R1 at 13.314 s and one marked as a
+retransmission at 21.190 s, no Cease, and two OPENs that both carry a 9 s hold time. The test
+also pins which segments are marked on each side, and checks that the resends at 13.166,
+13.668, and 21.190 s carry the same bytes their flow sent before.
 
 ## What was sanitized
 
