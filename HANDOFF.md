@@ -14,13 +14,14 @@ Read this section first. The rest of the file is the full record.
 **Goal.** Close the items under "Open". The work that needed no lab and the one lab session are
 done and published, and so are the script fixes that session asked for. Bryan then chose two
 things from the list of what ncv does not compare, and both are built: an interface status rule
-(PR #29) and two notes in the report (PR #30). Nothing is in progress. What is left is under
-"Open", and most of it waits for a lab.
+(PR #29) and two notes in the report (PR #30). He then asked for a third note, the interfaces
+whose status changed with no status rule naming them, and it is built too (PR #31). Nothing is
+in progress. What is left is under "Open", and most of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #30 (2026-12-19 and 2026-12-20): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #31 (2026-12-19 and 2026-12-20): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
-intent" section. There are 1568 tests and no open PRs. The lab session ran on 2026-12-19 from
+intent" section with its three notes. There are 1800 tests and no open PRs. The lab session ran on 2026-12-19 from
 18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
 0, and the run gave exactly the nine findings predicted. It was also the first run on real
 devices of `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and
@@ -28,7 +29,8 @@ of the sanitizer's `license udi` rule. The connect guard refused none of the run
 connects. Its refusals are still checked offline only, because no router was at a prompt it
 refuses. PR #28 touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock
 devices only. PR #29 touched no lab either: `V_OPER` is checked by replaying the published
-captures. Nor did PR #30: its counts are checked on the published captures' configs.
+captures. Nor did PR #30: its counts are checked on the published captures' configs. Nor did
+PR #31: its list is checked by replaying the same captures.
 
 **Next steps, in order.**
 
@@ -46,6 +48,10 @@ captures. Nor did PR #30: its counts are checked on the published captures' conf
    rule names). OSPF DR and BDR roles and TCP connections and ports stay out, as recommended.
    - *The interface status rule.* Done in PR #29. See "PR #29, an interface status rule".
    - *The report notes.* Done in PR #30. See "PR #30, what the intent did not cover".
+   - *A third report note.* A reviewer of PR #29 had suggested it, and it was left out because
+     Bryan chose two notes. After PR #30 merged he was asked whether to add it, and answered
+     "Build it". Done in PR #31. See "PR #31, interfaces whose status changed with no status
+     rule".
 8. *Parked until another lab exists:* NX-OS evidence (the sandbox's NX-OS 9000v never booted,
    probably because of its AMD host) and the SSH path (the sandbox routers have SSH off). Also
    `add-r3`'s link-packet check from CML statistics: build it only if CML 2.7's API field names
@@ -59,7 +65,7 @@ captures. Nor did PR #30: its counts are checked on the published captures' conf
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #30 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #31 went in this way, so their hashes match on `main`.
 
 **Gotchas.**
 
@@ -93,7 +99,7 @@ captures. Nor did PR #30: its counts are checked on the published captures' conf
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1568. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1800. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** Whether to find another lab for NX-OS and the SSH path. The decision in step
@@ -199,6 +205,13 @@ model mix after each run.
   exit code and the findings do not change. It gives counts and never lines. The ten reports in
   `docs/artifacts` were rebuilt; the charts did not change. The report format stays 1. It went
   in as a fast-forward. See "PR #30, what the intent did not cover".
+- PR #31 adds a third note to that section. For each intent device it lists the interfaces
+  whose status differs between the two snapshots and that no status rule names, with the
+  status each snapshot reports. It is not a finding: the exit code and the findings do not
+  change. Replayed on the published captures, five post comparisons list the one R1 interface
+  the operator shut, and every other comparison lists none. The ten reports in `docs/artifacts`
+  were rebuilt; the charts did not change. The report format stays 1. It went in as a
+  fast-forward. See "PR #31, interfaces whose status changed with no status rule".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -1775,9 +1788,73 @@ GitHub itself renders a hostile name: the two renderers above are not GitHub's. 
 sub-bullet a name can still render as more than text: one that looks like a URL as a link, and
 with pandoc `:smile:` as an emoji and `$x$` as math.
 
+### PR #31, interfaces whose status changed with no status rule
+
+In five published runs R1's interface went down with no finding, because no recorded intent
+names `oper_status`. A reviewer of PR #29 suggested a note for it. Bryan first chose two other
+notes (PR #30) and then asked for this one. It is the third note in the report's "Not checked
+by this intent" section, and it is not a finding.
+
+- **The calculation.** `not_checked` in `src/ncv/unchecked.py` gains a third field,
+  `NotChecked.interfaces`, with one entry for every intent device in intent order. An entry is
+  `InterfaceChanges`, which holds a `StatusChange` for each listed interface sorted by name, or
+  `InterfacesNotCompared` when the device's interface records are not in both snapshots. The
+  field has no default, so no caller can leave the comparison out.
+- **What is listed.** An interface in either snapshot whose status differs between them and
+  that no status rule names. Statuses are compared trimmed and lowercased, as `_oper_status` in
+  `policy.py` compares them. A status rule is an interface rule that names `oper_status`. A
+  rule that names only counters does not count. Four of the five listed interfaces have one,
+  which is why the heading says "no status rule names". A named interface is left out whatever
+  the rule's outcome, because the rule gives `V_OPER` unless the post status matches. A test
+  holds the note and the rule together over 121 pairs of statuses.
+- **Two kinds of unreported.** `Unreported.NO_STATUS` is a record with no status: null, blank,
+  or not text. `Unreported.NO_RECORD` is a snapshot that does not hold the interface. The
+  plan's first form had one `None` for both, and a loopback the operator created would have
+  read "was not reported", which says it was there. Unreported on both sides is not a
+  difference, whatever the mix.
+- **Not compared is not "none".** A device with no interface records in one snapshot reads
+  "not compared" in the Markdown and `null` in the JSON. A capture taken with `--features` and
+  no `interface` writes `interface.json` as `{}`, so every intent device reads that way.
+- **The report.** `report.json` gains `not_checked.interface_status`. For each intent device it
+  holds a map from interface name to `before`, `after`, `in_pre`, and `in_post`, or `{}` when
+  nothing is listed, or `null` when the device was not compared. `report.md` gains one
+  top-level bullet. Under it each listed device has a sub-bullet with its count, and each
+  interface a sub-bullet of its own, such as `Ethernet0/3: was up, is down`. A side with no
+  status reads `not reported`. A side with no record reads `not in the pre snapshot` or `not in
+  the post snapshot`. A status with nothing visible reads `(blank)`. At most 20 interfaces per
+  device are listed, then a count. Names go through `_name` and statuses through `_escape`.
+  `REPORT_VERSION` stays 1.
+- **What did not change.** The exit code, what `ncv diff` prints, the findings, both charts,
+  `cli.py`, and every recorded intent, expect file, and capture.
+
+On the published runs, by replay: five post comparisons list one R1 interface each, up then
+down. They are Ethernet0/1 in 2026-09-12 routes and ospf, Ethernet0/1.100 in 2026-11-21
+bgp-vrf, and Ethernet0/3 in both second-platform runs. The other four post comparisons, all
+nine restored comparisons, and the demo list none. The demo's r2 GigabitEthernet0/1 goes down
+and its intent names that status, so it is a `V_OPER` finding and not a note. Every intent
+device is compared in every published comparison. A test holds each of these.
+
+The reviews. The plan review found that the plan named none of the 60 existing test cases the
+new line breaks, that one `None` for both kinds of unreported made a new interface read as if
+it had been there, and that "every restored report" spoke of reports that are not published.
+The code review found no bug in `src/`. With mutants run on a copy it found three gaps in the
+tests: none compared a status word other than up or down, none pinned the plain string order,
+and none held the README's "four of five". All three are held now. Of 57 mutants 56 are caught.
+The survivor swaps `lower()` for `casefold()`, which is the same for every ASCII status. The
+code review also ran 2100 random `ncv diff` runs against a second reading that imports nothing
+from ncv, with no disagreement, no exit 2, and no empty `report.md`. That check is not in the
+repo.
+
+Not verified: the note in a lab session, and any platform but IOS XE and IOS, whose captures
+hold `up` and `down` only. How GitHub renders a hostile name or status: pandoc's `gfm` and
+`commonmark` readers kept the three-level list for 125 hostile texts in five positions, and
+pandoc is not GitHub. Inside its own list item a name or status can still render as more than
+text: a URL, `www.` text, or an email address as a link, `~~x~~` struck through, `:smile:` as
+an emoji, and `$x$` as math.
+
 ## Test count
 
-**1568 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1800 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -2019,14 +2096,35 @@ restored; that each R1 count is the change the operator made; that every line th
 the 60 published configs is one of the three kinds; and the second copy of a named line in
 2026-11-21 bgp-vrf. That made 1568.
 
+PR #31 adds 232. In `tests/test_unchecked.py`, 174: a status that changed with no rule; a status
+rule that leaves the interface out whether it passes or fails; a counters-only rule, two rules
+on one interface, a rule on another device, and a rule that spells the name another way, none of
+which name the status unless one is a status rule on that interface; a difference in case or
+spaces only; the two kinds of unreported, on one side and on both; a status that is not text;
+trimmed text with its case kept; an unlisted device; every form of not compared, a `--features`
+capture with no interface data among them; an empty interface map on both sides and on one;
+intent order and plain string order; that the result holds no config line; and the law that ties
+the note to `V_OPER`, over 121 pairs of statuses. The two laws over the demo and the nine runs
+now cover the interface note too. In `tests/test_report.py`, 44: the JSON's four keys and its
+device order, the three notes in order, the six wordings of a side, the cut at 20 with the full
+count, hostile interface names and statuses that must stay one list item, a status with nothing
+visible, a device named `none` or with no name, a status of `not reported` against a missing
+one, and a lone surrogate. In `tests/test_cli.py`, 2: an unnamed status change is listed with
+the exit code and output unchanged, and two snapshots with no `interface.json` read not
+compared. In `tests/test_lab_evidence.py`, 12: the pinned table of the five post changes for
+every published run, that they are the five interfaces an operator shut, that a counters rule
+names four of them and no rule the fifth, and that a status rule on each listed interface
+empties the note and adds one `V_OPER` each, in all nine runs. One existing test was renamed
+for three notes, two for any list, and one for what the result holds. That made 1800.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1468 passed, 100 skipped (on Windows: 1378 passed, 190 skipped;
-                                       # with the lab extra installed: 1568 passed)
+python3 -m pytest                      # 1700 passed, 100 skipped (on Windows: 1610 passed, 190 skipped;
+                                       # with the lab extra installed: 1800 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2107,7 +2205,8 @@ python -m venv .venv
   shows a pre capture met every rule, not that two captures agreed; a restored comparison with 0
   findings is not an identical lab; no recorded run's intent named `oper_status`, so in every
   published run the interface rules checked error counters only, and `V_OPER` is checked by
-  replay, never by a prediction made before a run; and a mechanism such as a timer expiry or a
+  replay, never by a prediction made before a run; the report's interface note is checked by
+  replay too and has run in no lab session; and a mechanism such as a timer expiry or a
   NOTIFICATION is claimed only where a pcap shows it. Nothing in the repo may claim more than that evidence shows, and synthetic fixtures
   are never relabeled as captures.
 
@@ -2197,6 +2296,8 @@ What is open:
 - **What ncv does not compare**: OSPF DR and BDR roles, TCP connections and ports, config lines
   no rule names, and devices the intent does not list. An interface's up or down state is
   compared only where an interface rule names `oper_status` (PR #29); no recorded intent does.
+  Where no rule names it, the report lists a status that differs between the snapshots, as a
+  note and not a finding (PR #31).
   On 2026-11-21 each of these changed with no finding: the roles swapped after recovery, R1
   Ethernet0/3 went down, sessions came back on new ports, the ACL lines appeared, and R2 lost
   three routes in the second-platform run. On 2026-12-19 two of them happened again with no
@@ -2215,6 +2316,15 @@ What is open:
   starting with `!`, and `Current configuration : <n> bytes`) come from IOS and IOS XE captures
   only. A config from another platform may hold other lines that change by themselves, and
   those would be counted until a capture shows them.
+- **What the report's interface note cannot see** (`src/ncv/unchecked.py`): it has run by
+  replay only, in no lab session. An interface with no status in either snapshot is not listed,
+  also when only one snapshot holds it, because ncv cannot tell whether it changed. The note is
+  about status, not about which interfaces exist: a new or removed interface is listed only
+  when one side reports a status. Names match exactly, so an interface spelled two ways in the
+  two snapshots is listed twice. A shut interface and a failed link both read `down`. A device
+  the intent does not list is not compared. The published captures hold `up` and `down` only,
+  from IOS XE and IOS. And an expect file cannot predict the note, because
+  `scripts/lab/check_findings.py` reads findings only.
 - **`V_OPER` has made no prediction before a run**: it is checked by replay only. A first live
   check is one line in a next-run intent under `scripts/lab` (`oper_status: up` on R1
   Ethernet0/3) with one more line in its expect file, merged before the session. Not done,
@@ -2337,10 +2447,8 @@ chain's type names without the quoted output, which would lose Unicon's own summ
 lines); a line that names a console still at a password prompt from an earlier refusal, for
 which the only evidence is a mock (about 10 lines); and the intent and expect files checked
 by `run-session.sh` before its prompts, so a missing one stops a session before any login
-(about 8 lines). From PR #29's reviews: a third note in the report, the interfaces whose status
-differs between pre and post and that no status rule names, which on the published runs would
-read 5 in post and 0 in restored and would have shown R1 Ethernet0/3 with no rule written (about
-15 lines and tests; not built, because Bryan chose two notes); a `POLICY_IDS` tuple in
+(about 8 lines). From PR #29's reviews (its third report note is built, in PR #31): a
+`POLICY_IDS` tuple in
 `policy.py` with `Finding.policy_id` typed from it, since the README's table and the chart's
 colors are held to the demo report, which works only while the demo fires every policy (about
 10 lines); and the admin state (Genie's `enabled`) stored beside `oper_status`, so a finding
@@ -2356,4 +2464,14 @@ that imports nothing from ncv, with a test that holds the pinned count table to 
 lines); one shared reader of running-config lines for `policy.py` and `unchecked.py`, so their
 split and trim rules cannot drift (about 10 lines); and the unlisted devices printed in a lab
 session's log after its findings check, so the operator sees R2 during the run (about 5
-lines).
+lines). From PR #31's reviews: a mark on a listed interface that a counters rule already names,
+so the reader sees the rule to extend (about 10 lines, and every such report line changes); a
+count in the JSON, per device, of interfaces with no status in either snapshot; one shared
+reader of interface records for `policy.py` and `unchecked.py`, so their lookup cannot drift
+(about 10 lines; a law test holds them together until then); the interface note printed in a
+lab session's log, and whether a run's prediction should cover it, which is Bryan's call;
+statuses written as code spans, with PR #30's idea for names; `~` escaped in `_escape`, so
+`~~x~~` in a name or status is not struck through (no artifact holds a `~`); a "not compared"
+line that says which snapshot lacks the records; one line for the whole note when a snapshot
+has no interface data, in place of one per device; and the random `ncv diff` check with its
+second reading kept in the repo as a test.

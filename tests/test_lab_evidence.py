@@ -760,6 +760,25 @@ def test_the_listed_interfaces_are_the_five_an_operator_shut(root):
     assert listed == shut
 
 
+def test_a_counters_rule_names_four_of_the_five_listed_interfaces_and_no_rule_names_the_fifth(root):
+    """The README says so. It is why the note's heading says "no status rule names": "no rule
+    names" would be false in four of the five reports."""
+    with_a_rule = []
+    for lab, run in UNNAMED_STATUS_CHANGES:
+        rules = load_intent(root / "fixtures" / lab / f"intent-{run}.yaml").interfaces
+        for device, name, _ in _listed_interfaces(lab, run):
+            on_it = [rule for rule in rules if (rule.device, rule.name) == (device, name)]
+            assert all(rule.oper_status is None for rule in on_it), (run, name)
+            with_a_rule.append((run, name, bool(on_it)))
+    assert sorted(with_a_rule) == [
+        ("bgp-vrf", "Ethernet0/1.100", False),
+        ("ospf", "Ethernet0/1", True),
+        ("routes", "Ethernet0/1", True),
+        ("second-platform-cat8000v", "Ethernet0/3", True),
+        ("second-platform-iosv", "Ethernet0/3", True),
+    ]
+
+
 @pytest.mark.parametrize("lab,run", UNNAMED_STATUS_CHANGES, ids=[run for _, run in UNNAMED_STATUS_CHANGES])
 def test_a_status_rule_on_each_listed_interface_empties_the_note_and_adds_one_v_oper_each(root, lab, run):
     """Each listed interface gets a rule that wants its pre status, in memory: a counters rule

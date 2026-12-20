@@ -509,6 +509,20 @@ def test_every_intent_device_has_one_entry_in_intent_order_and_changes_are_sorte
     )
 
 
+def test_changes_are_in_plain_string_order_of_the_interface_name():
+    """Capitals come before small letters, and Ethernet0/10 before Ethernet0/2. The order does not
+    follow the snapshot's, and it is not a numeric or caseless one."""
+    names = ["ethernet0/1", "Loopback0", "Ethernet0/2", "Ethernet0/10", "Ethernet0/1.100"]
+    changes = _changes(_statuses(dict.fromkeys(names, "up")), _statuses(dict.fromkeys(names, "down")))
+    assert [change.interface for change in changes] == [
+        "Ethernet0/1.100",
+        "Ethernet0/10",
+        "Ethernet0/2",
+        "Loopback0",
+        "ethernet0/1",
+    ]
+
+
 def test_the_interface_note_holds_interface_names_and_status_text_and_no_config_line():
     """The config changes on R1 and its secret line stay counts. The interface note carries only
     the snapshot's interface names and its oper_status text."""
@@ -596,6 +610,11 @@ def _one(status):
     return _statuses({ETH: status})
 
 
+def _word(status):
+    """What a status counts as when two are compared: its word, or None when there is none."""
+    return status.strip().lower() if isinstance(status, str) and status.strip() else None
+
+
 @pytest.mark.parametrize(
     "before,after",
     [
@@ -607,12 +626,15 @@ def test_the_note_lists_an_interface_exactly_when_a_rule_wanting_its_pre_status_
     """Where the pre status reads up or down, a status-only rule can want it. The interface is
     listed exactly when that rule gives V_OPER, and with the rule in the intent the note lists
     nothing. Swapping the snapshots swaps before and after, which carries the law to a pre status
-    no rule can want."""
+    no rule can want when the post status reads up or down. No rule reaches a pair with neither
+    word, so every pair is also held to the plain reading: listed exactly when the two words
+    differ."""
     listed = _changes(_one(before), _one(after))
     swapped = _changes(_one(after), _one(before))
     assert swapped == tuple(StatusChange(c.interface, c.after, c.before) for c in listed)
+    assert bool(listed) == (_word(before) != _word(after))
     for status, other in ((before, after), (after, before)):
-        wanted = status.strip().lower() if isinstance(status, str) else None
+        wanted = _word(status)
         if wanted not in ("up", "down"):
             continue
         rule = InterfaceRule("R1", ETH, oper_status=wanted)

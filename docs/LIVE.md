@@ -546,8 +546,8 @@ status (ports only `show vrf all interface` lists, and switchport-only records) 
 kept as interfaces whose status is unknown, and a rule that names `oper_status` gives
 `V_OPER` for one, as missing evidence; that was prepared from Genie's NX-OS test data and has
 not yet been seen in a capture. The report's note on interface status reads such a status as
-`not reported`, and lists nothing for an interface that has none in either snapshot; that too
-is prepared, not captured. Raw collected data is saved alongside
+`not reported`, and lists nothing for an interface that has none in either snapshot; that is
+checked on snapshots built in the tests, not on a capture. Raw collected data is saved alongside
 normalized JSON and `SOURCE.json` only after successful collection.
 
 The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link
