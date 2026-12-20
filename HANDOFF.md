@@ -13,20 +13,15 @@ Read this section first. The rest of the file is the full record.
 **Goal.** Close the items under "Open": first the work that needs no lab, then one lab session,
 published the way PR #17 published the 2026-11-21 runs.
 
-**Where things stand.** `main` is at `bb93446` (PR #24, merged 2026-12-01). CI is green, there
-are no open PRs or issues, and there are 1184 tests. Nothing has touched a lab since 2026-11-21.
-The connect guard (PRs #18, #20, #21, #22) and the sanitizer rules (PRs #23, #24) are checked
-offline only.
+**Where things stand.** `main` holds PR #25 (2026-12-19), which keys OSPF neighbors by interface.
+There are 1276 tests. Nothing has touched a lab since 2026-11-21. The connect guard (PRs #18,
+#20, #21, #22), the sanitizer rules (PRs #23, #24), and the by-interface OSPF shape (PR #25) are
+checked offline only.
 
 **Next steps, in order.**
 
-1. *OSPF neighbors keyed by interface or VRF* (no lab). `_ospf_neighbors` in
-   `src/ncv/normalize.py` keys a neighbor by router id alone and refuses the same router id on
-   a second interface or VRF (`ambiguous OSPF neighbor`). Key them the way PR #16 keyed BGP by
-   VRF. Which key (interface, VRF, or both) is still open: design it from Genie 26.8's OSPF Ops
-   shape and test data before writing code. Done when one router id on two links normalizes to
-   two records, every published fixture reports the same findings at the same paths,
-   `docs/artifacts` does not change, and "Verify" passes.
+1. *OSPF neighbors keyed by interface* (no lab). Done in PR #25. See "PR #25, OSPF neighbors
+   keyed by interface".
 2. *Mark repacketized retransmissions in `scripts/lab/link_pcap.py`* (no lab). Done when R2's
    NOTIFICATION in the BGP VRF pcap prints once, with its 21.2 s copy marked as a retransmission;
    `fixtures/lab-2026-11-21/bgp-vrf-pcap/summary.txt` is rewritten by the tool, never by hand,
@@ -45,8 +40,12 @@ offline only.
    `cd ~/network-change-validator && bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3`.
    Type the logins at its prompts; the CML login is `developer` from Access Details. The same
    session is also the first real-device check of the connect guard, of `operating_mode=True`
-   on IOS XE (R1 and the Catalyst 8000V R3), and of `add-r3`'s console check. Done when the
-   closing table gives each run's exit.
+   on IOS XE (R1 and the Catalyst 8000V R3), of `add-r3`'s console check, and of OSPF keyed by
+   interface (PR #25). R3's interface in the draft intent, `GigabitEthernet1`, has not been seen
+   on a device. If the no-change check stops the run on it, correct it in
+   `scripts/lab/intent-second-platform-cat8000v.yaml` and in R3's OSPF line of
+   `scripts/lab/expect-second-platform-cat8000v.txt`, then rerun. Done when the closing table
+   gives each run's exit.
 5. *Publish the result*, whether or not it matched the prediction, by the steps at the end of
    "Open". No capture has come from a Catalyst 8000V and the sanitizer's rules have met no real
    capture, so read every config line by line before publishing. Done when that PR is on `main`.
@@ -66,7 +65,7 @@ offline only.
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #24 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #25 went in this way, so their hashes match on `main`.
 
 **Gotchas.**
 
@@ -74,19 +73,18 @@ offline only.
   `~/network-change-validator` inside WSL is the lab clone: it has `.venv` with Unicon 26.8, the
   gitignored testbeds, and past runs' `captures/` and `output/lab/`. Pull it before a session.
   `%USERPROFILE%\network-change-validator` is a stale clone at PR #12; do not use it.
-- Windows has no `python3`: use `.venv/Scripts/python.exe`. On Windows 169 tests skip, among them
-  `tests/test_live_unicon.py` and `tests/test_lab_lib.py`; run those in WSL.
+- Windows has no `python3`: use `.venv/Scripts/python.exe`. On Windows 177 tests skip, among them
+  `tests/test_live_unicon.py`, `tests/test_lab_lib.py`, and the replays of Genie's own OSPF data;
+  run those in WSL.
 - On 2026-11-20 a password pasted into a hidden prompt in an embedded terminal did not arrive.
   Type logins in a real terminal.
 - Tests hold `scripts/lab/README.md` and `docs/artifacts` to the code, so a script or report
   change fails them until the doc or artifact follows. On Windows check `docs/artifacts` with
-  `git diff`, not `git status` (CRLF).
-- The worktree `%USERPROFILE%\git\ncv-worktrees\refuse-modes-at-connect` is left over from
-  merged PR #20; its branch is gone on GitHub and its commits are on `main`. Remove it with
-  `git worktree remove`, then `git branch -d fix/refuse-modes-at-connect`.
+  `git diff`, not `git status` (CRLF), and restore the checkout with
+  `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1184. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1276. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** Reserving the sandbox and connecting its VPN, typing the logins, the decision
@@ -156,6 +154,12 @@ code.
   `client <address> key` under dynamic-author, which were on no list, and says what is still not
   caught. Checked on made-up lines only. It went in as a fast-forward. See "PR #24, what a closer
   look at PR #23 found".
+- PR #25 keys OSPF neighbors by the link Genie lists them under, so one router id on two links is
+  two records and no longer aborts the capture. Published snapshots keep the flat shape and
+  report the same findings at the same paths. Each prediction with an OSPF finding has a next-run
+  copy in `scripts/lab` with the new paths. Checked on Genie 26.8's own data only; no capture
+  holds the new shape. It went in as a fast-forward. See "PR #25, OSPF neighbors keyed by
+  interface".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -407,7 +411,8 @@ existed then; the 2026-11-21 BGP VRF run is the first (PR #17).
   exit left running, `expect_exit`, `expect_findings`, `lab_finish`). A prepared run exits 0
   when every comparison gave its predicted exit and the change comparison found exactly the
   findings in its `expect-<run>.txt` (in `scripts/lab/` until the run is recorded, then beside
-  its evidence), 3 when it ran to the end but did not, 1 when it stopped early, and 2 when it
+  its evidence; PR #25 changed that for three runs), 3 when it ran to the end but did not, 1
+  when it stopped early, and 2 when it
   could not start. `scripts/lab/check_findings.py` does the findings check, and the tests read
   the same expected files. The four run scripts written before `_lib.sh` are unchanged.
 
@@ -708,7 +713,8 @@ What moved: each recorded run's intent and expect file went from `scripts/lab/` 
 reworded, as `intent-bgp-holdtimer.yaml` moved in PR #14. The run scripts and the tests read them
 from there. `run-second-platform.sh` picks the directory per platform with one `case`: `iosv` from
 `fixtures/lab-2026-11-21`, `nxosv9000` and `cat8000v` from `scripts/lab`, which have no recorded
-run.
+run. Since PR #25 that `case` picks the intent only, and three runs read their prediction from
+`scripts/lab` again (see "PR #25, OSPF neighbors keyed by interface").
 
 ### PR #18, the connect guard at loader, boot-mode, and other unanswered prompts
 
@@ -1265,9 +1271,110 @@ syntax and Cisco's typed examples. Of an Easy VPN client's two lines, the `usern
 a running config in Cisco's guide and the `group` one from typed examples. Whether NX-OS prints
 `use-vrf` or `use_vrf` is not known, so both stay.
 
+### PR #25, OSPF neighbors keyed by interface
+
+`normalize_learn` kept one OSPF record per router id and refused the same router id on a second
+link, which aborted the whole capture. It now keeps one record per link and router id, the way
+PR #16 keyed BGP by VRF.
+
+The shape. A capture writes `{device: {"interfaces": {link: {"neighbors": {router id:
+{state}}}}}}`. The link is the key Genie's Ops model lists the neighbor under: an interface
+name, a virtual link's `<transit area> <router id>`, or a sham link's `<local> <remote>`. That
+key is the only source of the name, and a record's own `interface` field is not read. Genie 26.8
+puts every neighbor at `vrf.<vrf>.address_family.ipv4.instance.<instance>.areas.<area>.
+{interfaces|virtual_links|sham_links}.<link>.neighbors.<router id>` on IOS XE, IOS, NX-OS, and
+IOS XR, and none of its neighbor records carries an `interface`. A device with no neighbors
+writes `{"interfaces": {}}`, and a link whose neighbor map is empty is left out, as an empty VRF
+is for BGP.
+
+Why the interface and not the VRF. Step 1 left the key open. An interface sits in one VRF and
+one OSPF instance, so its name already tells two neighbors apart, and an intent adjacency
+already names an `interface`. A VRF, instance, or area level would add a key that no rule reads.
+The cost is three rare cases, which `docs/LIVE.md` lists: a virtual link repeated across VRFs or
+instances is refused as ambiguous, two sham links of one name in two VRFs share a key, and a
+multi-area adjacency (one interface in two areas) is untested because Genie ships no such data.
+
+Two refusals: `OSPF neighbor <id> is not under an interface, virtual link, or sham link`, since
+guessing a link would hide a change in Genie's shape, and `ambiguous OSPF neighbor <id> on
+<link>: in more than one vrf, instance, or area` for the same router id twice under one link
+name. The schema refuses a node that holds both `neighbors` and `interfaces`, and an `interface`
+field inside a by-interface record ("the interface is the key, not a field").
+
+Old snapshots. A device node that holds `neighbors` is the flat shape every published fixture
+uses. It is still read and never written, at the same `ospf.neighbors.<router id>` paths and with
+the same wording. Anything else is read by interface, including an empty node, a device missing
+from the section, and a missing section, so a rule for a device with no data gets the path a
+current capture gives it. Policy reads each snapshot in its own shape, so a flat pre can meet a
+by-interface post, and the path and the outcome come from the post snapshot.
+
+The rule on a by-interface snapshot. An adjacency that names an `interface` reads that link's
+record only, at `ospf.interfaces.<interface>.neighbors.<router id>`, and passes when it is FULL.
+A record for the same router id on another link never changes it. An adjacency that names none
+reads every link that lists the router id, at `ospf.interfaces.*.neighbors.<router id>`, and
+passes when at least one link lists it and every one that does is FULL. That second form has a
+blind spot: with two links to one neighbor, it still passes when the entry is gone from one link
+while the other is FULL. The README says to name the interface. `interface` stays optional in
+the intent, because requiring it would break intents that leave it out.
+
+Predictions. A new capture reports an OSPF finding at a new path, so every prediction with an
+OSPF finding changed for its next run, and the recorded ones had to stay as made:
+
+- `fixtures/lab-2026-11-21/expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, and
+  `expect-second-platform-iosv.txt` keep every finding line. Only their header comments changed.
+- `scripts/lab/` has new files of the same three names, the next run's predictions: the recorded
+  findings with each OSPF path at the interface the intent names, such as `V_ADJ R1
+  ospf.interfaces.Ethernet0/1.neighbors.2.2.2.2`. `run-ospf-deadtimer.sh`, `run-ibgp.sh`, and
+  `run-second-platform.sh` check their reports against these. `run-bgp-vrf.sh` still reads its
+  recorded file, which has no OSPF finding.
+- `scripts/lab/expect-second-platform-cat8000v.txt` and `expect-second-platform-nxosv9000.txt`
+  have the new paths too. The three platforms' files used to be the same. They now differ in one
+  line, R3's OSPF finding, which names R3's interface on that platform: `GigabitEthernet0/0` on
+  IOSv, `GigabitEthernet1` on Catalyst 8000V, `Ethernet1/1` on NX-OS.
+- So a wrong interface string in a draft intent must now be corrected in the expect file as
+  well, or the rerun exits 3. `run-second-platform.sh` says so when the no-change check stops
+  it, and a test holds each OSPF line to the interface its intent names.
+- Publishing a run now copies its expect file beside the evidence and leaves the one in
+  `scripts/lab` as the next run's. The 2026-11-21 files were moved, which is why three of them
+  had to be written again here.
+
+Checked, all offline:
+
+- The demo and the eight lab runs, every ordered pair of pre, post, and restored, 76 comparisons,
+  evaluated with the code before and after: every field of every finding is the same. Rebuilding
+  `docs/artifacts` gives the same bytes for all 20 files.
+- Genie 26.8's seven OSPF Ops datasets (IOS XE, IOS, NX-OS, and IOS XR) normalize to one record
+  for each link and router id in the raw data, 26 in all, and none is refused. A test replays
+  them where Genie is installed.
+- No Ops dataset holds one router id on two links. Genie's NX-OS parser data for `show ip ospf
+  neighbors detail` does: 10.64.4.4 on two interfaces and a virtual link, and 10.4.1.1 on two
+  interfaces. `main` before this PR refused it with `ambiguous OSPF neighbor 10.4.1.1: multiple
+  interfaces/VRFs`; it now gives nine records, and a second test replays it. That data is what
+  the Ops model is built from, not Ops output.
+- A made-up Catalyst 8000V run, built through `normalize_learn` and run through `ncv diff` and
+  `check_findings.py` with the real intent and expect file: the nine findings equal the
+  prediction line for line. With R3 on another interface the no-change check exits 1, so the
+  run would stop before any change.
+- Single edits to the three source files and the expect files, each run against the full suite
+  on a copy. Every edit that breaks the design fails a test. Four survive and change nothing
+  for Genie's shapes: a link map nested inside a link record, a link not carried below a key
+  that is not a link map, a link key that is not a string, and the `adj_state` spelling of the
+  state, which no test covered before this PR either.
+
+Not verified: any device or capture in the new shape; `GigabitEthernet1` as the Catalyst 8000V
+R3's interface, which comes from Genie's data and `cml_lab.py`; and a multi-area adjacency.
+
+Kept as they are:
+
+- A virtual or sham link's name holds a space, and an expect line is three fields split on
+  spaces, so a finding on such a link cannot be predicted in an expect file.
+- The schema accepts a link with no `neighbors` level, which then reads as no neighbor. BGP's
+  by-VRF branch is as loose.
+- The OSPF and BGP helpers in `policy.py` and `schema.py` are near twins. Merging them would
+  touch reviewed BGP code to save about ten lines.
+
 ## Test count
 
-**1184 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1276 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1414,14 +1521,27 @@ there for a part of a rule that no case needed before. One of the 17 harmless ca
 the NX-OS `snmp-server host` lines. The test that leaves out each rule now counts 27 rules, 4
 section rules, and 4 catch-all patterns. That made 1184.
 
+PR #25 adds 92. In `tests/test_policy.py`, 47: what each kind of rule reads from each shape and
+at which path, the wording, the FULL states and the others, a record on another link, two rules
+on two links, a flat pre against a by-interface post and the reverse, the rule that names no
+interface with its blind spot, and a check that the six published sets of OSPF evidence are all
+flat. In `tests/test_normalize.py`, 22: the new shape, the two refusals, the ignored `interface`
+field, virtual and sham links, and 8 replays of Genie's own data, 7 of its Ops datasets and 1 of
+its NX-OS parser data. Those 8 are skipped without Genie. In `tests/test_schema.py`, 13. In
+`tests/test_lab_scripts.py`, 6: each next-run prediction against its recorded twin, and the stop
+message that names the expect file. In `tests/test_check_findings.py`, 3, the new expect files.
+In `tests/test_snapshot.py`, 1, a round trip of the new shape. Two older tests in
+`tests/test_normalize.py` were rewritten for the new shape, and the fake lab in
+`tests/conftest.py` gained a Genie-shaped OSPF neighbor. That made 1276.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1095 passed, 89 skipped (on Windows: 1015 passed, 169 skipped;
-                                       # with the lab extra installed: 1184 passed)
+python3 -m pytest                      # 1179 passed, 97 skipped (on Windows: 1099 passed, 177 skipped;
+                                       # with the lab extra installed: 1276 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -1483,8 +1603,9 @@ python -m venv .venv
 - **`docs/artifacts` is what the code writes.** Rebuild it with
   `scripts/render_artifacts.py` whenever a report changes; `tests/test_artifacts.py`
   enforces it.
-- **Old snapshots stay readable.** The flat BGP shape in the published fixtures keeps loading
-  and reporting the same findings and paths.
+- **Old snapshots stay readable.** The flat BGP and OSPF shapes in the published fixtures keep
+  loading and reporting the same findings and paths. A recorded run's expect file stays as the
+  prediction that was made; a changed path goes into a next-run file in `scripts/lab`.
 - **Claims match the evidence.** Eight live runs with published snapshots have happened in a
   DevNet CML sandbox, all with
   R1 and R2 on IOS XE 17.15 IOL in its `default-lab`, reached through the CML console server, and
@@ -1494,7 +1615,8 @@ python -m venv .venv
   hold-timer expiry; and four on 2026-11-21 (`fixtures/lab-2026-11-21`): an OSPF adjacency lost
   to an inbound ACL, iBGP over OSPF, BGP in vrf NCV, and a third router, R3, on IOSv (classic IOS
   15.9). The evidence covers no NX-OS or Catalyst 8000V capture (the NX-OS attempt stopped before
-  any), no SSH path, nothing beyond IPv4 unicast, and no other Genie release. The no-change check
+  any), no SSH path, nothing beyond IPv4 unicast, no other Genie release, and no capture that
+  stores OSPF neighbors by interface. The no-change check
   shows a pre capture met every rule, not that two captures agreed; a restored comparison with 0
   findings is not an identical lab; ncv's interface rules check error counters only, never
   up/down; and a mechanism such as a timer expiry or a NOTIFICATION is claimed only where a pcap
@@ -1553,7 +1675,15 @@ What is open:
 - **Catalyst 8000V**: still untried. The probe lists `cat8000v` (`cat8000v-17-15-01a`, 4096 MiB). Its
   intent and expect file are in `scripts/lab/`, and `testbeds/lab-r3.yaml` must give R3 `os:
   iosxe`. With no R3 in the lab, `bash scripts/lab/run-session.sh second-platform:cat8000v
-  remove-r3` runs it and takes R3 out afterwards.
+  remove-r3` runs it and takes R3 out afterwards. R3's interface, `GigabitEthernet1`, stands in
+  the intent and in R3's OSPF line of the expect file, and both must change together.
+- **OSPF keyed by interface has met no capture** (`src/ncv/normalize.py`, `src/ncv/policy.py`):
+  the shape rests on Genie 26.8's Ops model and its own test data (see "PR #25, OSPF neighbors
+  keyed by interface"). The next capture of any run is the first check, and the next-run
+  predictions in `scripts/lab` assume a physical interface keeps the name the intent gives it.
+  Not verified: a multi-area adjacency, a virtual or sham link on a device, and the same link
+  name in two VRFs. A rule that names no `interface` passes when a neighbor's entry is gone from
+  one of two links while the other is FULL.
 - **The SSH path**: it cannot run in this sandbox. It needs another lab whose management addresses
   answer, or SSH enabled with host keys on the routers. That is a configuration change no lab
   script makes, and ncv must not make it.
@@ -1607,10 +1737,11 @@ from each prediction:
 
 A run that came out as predicted is published as PR #17 published the 2026-11-21 runs: sanitize
 its captures into `fixtures/lab-<date>/<run>` with `scripts/lab/sanitize_capture.py`, move its
-intent and `expect-<run>.txt` beside them with a `SOURCE.md`, point its run script and the tests
-at the new place, add tests that replay the captures to `tests/test_lab_evidence.py`, rebuild
-`docs/artifacts` if a report is added there, and update the README, `docs/LIVE.md`, this file,
-and "Claims match the evidence". If the run saved a packet capture, copy
+intent beside them with a `SOURCE.md` and copy its `expect-<run>.txt` there (the one in
+`scripts/lab` stays as the next run's prediction, since PR #25), point its run script and the
+tests at the intent's new place, add tests that replay the captures to
+`tests/test_lab_evidence.py`, rebuild `docs/artifacts` if a report is added there, and update
+the README, `docs/LIVE.md`, this file, and "Claims match the evidence". If the run saved a packet capture, copy
 `captures/<run>-<stamp>/link.pcap` and `output/lab/<run>-<stamp>-pcap.txt` (under
 `run-session.sh` the stamp ends in the run's number, `-<n>`) to
 `fixtures/lab-<date>/<run>-pcap/link.pcap` and `summary.txt`, after checking that it holds only
@@ -1622,8 +1753,6 @@ stays as the prediction that was made.
 Still open from the design review and the examination of the branch, which no change in PR #16
 or PR #17, nor the console check, settled:
 
-- OSPF neighbors are still keyed by router id only, so the same router id on two links is still
-  refused. Keying them by interface or VRF, as BGP now is by VRF, has not started.
 - Whether CML allows two captures on one link at once; the 2026-11-21 runs did not try. The
   capture exit trap stops a capture a run leaves behind after an ordinary early exit, but not
   after a killed shell or a VPN drop.
@@ -1638,5 +1767,11 @@ or PR #17, nor the console check, settled:
 - `lab_finish` warns when a password value appears in a run log; a very short password can
   give a false warning. No 2026-11-21 log has the warning.
 
-Ideas not started: the always-on DevNet sandboxes as a capture-only source of more images, and
-OSPF neighbors keyed by interface or VRF (above).
+Ideas not started: the always-on DevNet sandboxes as a capture-only source of more images. From
+PR #25's review: a check in `run-second-platform.sh`, before any login, that the expect file's
+OSPF lines name the intent's interfaces, so a half-corrected draft stops at once and not after a
+whole session with exit 3 (about 25 lines in `check_findings.py`, a test, and a README row); an
+expect line that can hold a path with a space, for a finding on a virtual link, which would
+loosen the three-field check that catches typos; and a summary of the `{"interfaces": ...}`
+evidence in `render_artifacts.py`, needed only if a published report ever holds a rule that
+names no interface.
