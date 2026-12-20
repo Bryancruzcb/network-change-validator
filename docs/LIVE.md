@@ -358,7 +358,9 @@ learn: Genie returns nothing for it, exactly as it does when every show command 
 feature fails to parse, and `ncv` does not guess which happened or record the
 feature as empty. Leave such a feature out of `--features`.
 A capture without `interface` writes `interface.json` as `{}`, so the report's note on
-interface status reads every intent device as not compared.
+interface status reads every intent device as not compared. When the intent lists two or
+more devices, the note says so on one line, which names the snapshot that holds no interface
+records, or says that neither does. With one intent device, the device's own line says it.
 Unicon's initialization command lists are set to empty, including overrides in
 connection arguments, to avoid default configuration initialization.
 
@@ -546,8 +548,10 @@ status (ports only `show vrf all interface` lists, and switchport-only records) 
 kept as interfaces whose status is unknown, and a rule that names `oper_status` gives
 `V_OPER` for one, as missing evidence; that was prepared from Genie's NX-OS test data and has
 not yet been seen in a capture. The report's note on interface status reads such a status as
-`not reported`, and lists nothing for an interface that has none in either snapshot; that is
-checked on snapshots built in the tests, not on a capture. Raw collected data is saved alongside
+`not reported`. An interface that has none in either snapshot is not listed. The device's
+line counts those that no status rule names, and `report.json` gives the same count under
+`interface_status_unreported`. That is checked on snapshots built in the tests, not on a
+capture. Raw collected data is saved alongside
 normalized JSON and `SOURCE.json` only after successful collection.
 
 The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link

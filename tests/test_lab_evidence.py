@@ -857,14 +857,21 @@ def test_the_listed_interfaces_are_the_five_an_operator_shut(root):
 
 def test_a_counters_rule_names_four_of_the_five_listed_interfaces_and_no_rule_names_the_fifth(root):
     """The README says so. It is why the note's heading says "no status rule names": "no rule
-    names" would be false in four of the five reports."""
+    names" would be false in four of the five reports. The note marks those four, and only them."""
     with_a_rule = []
     for lab, run in UNNAMED_STATUS_CHANGES:
-        rules = load_intent(root / "fixtures" / lab / f"intent-{run}.yaml").interfaces
+        intent = load_intent(root / "fixtures" / lab / f"intent-{run}.yaml")
+        pre, post = (load_snapshot(root / "fixtures" / lab / run / capture) for capture in ("pre", "post"))
+        marked = {
+            (entry.device, change.interface): change.counters_rule
+            for entry in not_checked(intent, pre, post).interfaces
+            for change in entry.changes
+        }
         for device, name, _ in _listed_interfaces(lab, run):
-            on_it = [rule for rule in rules if (rule.device, rule.name) == (device, name)]
-            assert all(rule.oper_status is None for rule in on_it), (run, name)
-            with_a_rule.append((run, name, bool(on_it)))
+            on_it = [rule for rule in intent.interfaces if (rule.device, rule.name) == (device, name)]
+            assert all(rule.oper_status is None and rule.counter_limits for rule in on_it), (run, name)
+            assert marked[(device, name)] == bool(on_it), (run, name)
+            with_a_rule.append((run, name, marked[(device, name)]))
     assert sorted(with_a_rule) == [
         ("bgp-vrf", "Ethernet0/1.100", False),
         ("ospf", "Ethernet0/1", True),
@@ -923,7 +930,13 @@ def test_each_runs_report_counts_its_unnamed_config_changes_and_names_r2_where_u
     }
     statuses = {
         device: {
-            name: {"before": before, "after": now, "in_pre": True, "in_post": True}
+            name: {
+                "before": before,
+                "after": now,
+                "in_pre": True,
+                "in_post": True,
+                "counters_rule": run != "bgp-vrf",
+            }
             for name, (before, now) in changes.items()
             if after == "post"
         }
@@ -933,6 +946,8 @@ def test_each_runs_report_counts_its_unnamed_config_changes_and_names_r2_where_u
         "devices": ["R2"] if (lab, run) in SECOND_PLATFORM else [],
         "config_lines": expected,
         "interface_status": statuses,
+        "interface_status_unreported": dict.fromkeys(statuses, 0),
+        "not_compared": {"config_lines": {}, "interface_status": {}},
     }
 
 

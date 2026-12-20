@@ -25,10 +25,19 @@
           "before": "up",
           "after": "down",
           "in_pre": true,
-          "in_post": true
+          "in_post": true,
+          "counters_rule": true
         }
       },
       "R2": {}
+    },
+    "interface_status_unreported": {
+      "R1": 0,
+      "R2": 0
+    },
+    "not_compared": {
+      "config_lines": {},
+      "interface_status": {}
     }
   },
   "findings": [

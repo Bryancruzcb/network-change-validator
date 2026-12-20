@@ -115,17 +115,11 @@ HOSTILE = [
     "\u200b",
     "Eth\ud800",
     "x  ",
+    "~~x~~",
+    "O'Brien",
+    "'a' \"b\"",
 ]
-TEXTS = [
-    *HOSTILE,
-    pytest.param(
-        "O'Brien",
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="`_escape` escapes the `#` of the `&#x27;` that html.escape makes, so it shows as text",
-        ),
-    ),
-]
+TEXTS = HOSTILE
 
 
 def _spaced(text: str) -> str:
@@ -203,6 +197,46 @@ def _unlisted(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
     return markdown, findings, [(1, ""), (2, _name(text)), (1, ""), (1, "")]
 
 
+COUNTERS_MARK = " (a rule checks its counters, not its status)"
+
+
+def _counters(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
+    """`text` as an interface a counters rule names and whose status went from up to down, so the
+    note marks it, beside two interfaces that report no status in either snapshot. The rule finds
+    no counters in the post record, so it gives one V_ERR, whose why holds `text` too."""
+    records = [
+        {text: {"oper_status": status}, "Ethernet0/8": {}, "Ethernet0/9": {"oper_status": None}}
+        for status in ("up", "down")
+    ]
+    pre, post = (_snapshots({"R1": side}, {"R1": "hostname R1\n"}, ("R1",)) for side in records)
+    intent = Intent("counters", 1, ("R1",), interfaces=(InterfaceRule("R1", text, max_crc=0),))
+    markdown, findings = _write(tmp_path, intent, pre, post)
+    items = [
+        (1, ""),
+        (1, ""),
+        (1, ""),
+        (2, "R1: 1 (2 with no status in either snapshot could not be compared)"),
+        (3, f"{_name(text)}: was up, is down{COUNTERS_MARK}"),
+    ]
+    return markdown, findings, items
+
+
+def _not_compared(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
+    """`text` as the one intent device, with its running-config and interface records in the pre
+    snapshot only: each note says which snapshot lacks them, on the device's own line."""
+    pre = _snapshots({text: {"Ethernet0/1": {"oper_status": "up"}}}, {text: "hostname R1\n"}, (text,))
+    post = _snapshots({}, {}, (text,))
+    markdown, findings = _write(tmp_path, Intent("gone", 1, (text,)), pre, post)
+    items = [
+        (1, ""),
+        (1, ""),
+        (2, f"{_name(text)}: not compared (its running-config is not in the post snapshot)"),
+        (1, ""),
+        (2, f"{_name(text)}: not compared (its interface records are not in the post snapshot)"),
+    ]
+    return markdown, findings, items
+
+
 def _inline_text(token: Any) -> str:
     return "".join(child.content for child in token.children)
 
@@ -275,6 +309,55 @@ def test_an_unlisted_device_name_keeps_the_reports_shape(tmp_path, text):
     markdown, findings, items = _unlisted(tmp_path, text)
     assert findings == []
     _assert_shape(markdown, findings, items, "unlisted")
+
+
+@pytest.mark.parametrize("text", TEXTS)
+def test_an_interface_a_counters_rule_names_keeps_its_mark_inside_its_own_item(tmp_path, text):
+    markdown, findings, items = _counters(tmp_path, text)
+    assert [f.policy_id for f in findings] == ["V_ERR"]
+    _assert_shape(markdown, findings, items, "counters")
+
+
+@pytest.mark.parametrize("text", TEXTS)
+def test_a_device_not_compared_keeps_its_own_item_with_the_snapshot_that_lacks_its_data(tmp_path, text):
+    markdown, findings, items = _not_compared(tmp_path, text)
+    assert findings == []
+    _assert_shape(markdown, findings, items, "gone")
+
+
+EVERY_DEVICE_GONE = {
+    "pre": (
+        "the pre snapshot holds no running-config for any intent device",
+        "the pre snapshot holds no interface records for any intent device",
+    ),
+    "post": (
+        "the post snapshot holds no running-config for any intent device",
+        "the post snapshot holds no interface records for any intent device",
+    ),
+    "neither": (
+        "neither snapshot holds a running-config for any intent device",
+        "neither snapshot holds interface records for any intent device",
+    ),
+}
+
+
+@pytest.mark.parametrize("side", list(EVERY_DEVICE_GONE))
+def test_two_devices_not_compared_for_one_reason_read_as_one_item_per_note(tmp_path, side):
+    """Each note is one top-level item with the reason in its own text, and nothing nested."""
+    devices = ("R1", "R3")
+    records = {device: {"Ethernet0/1": {"oper_status": "up"}} for device in devices}
+    full = _snapshots(records, dict.fromkeys(devices, "hostname R\n"), devices)
+    empty = _snapshots({}, {}, devices)
+    pre, post = {"pre": (empty, full), "post": (full, empty), "neither": (empty, empty)}[side]
+    markdown, findings = _write(tmp_path, Intent("gone", 1, devices), pre, post)
+    seen = _read(markdown)
+    assert seen["blocks"] <= BLOCKS
+    config, status = EVERY_DEVICE_GONE[side]
+    assert [(depth, text.rsplit(": ", 1)[-1]) for depth, text in seen["items"]] == [
+        (1, "none"),
+        (1, f"not compared ({config})"),
+        (1, f"not compared ({status})"),
+    ]
 
 
 def test_the_parser_turns_markup_into_tokens_these_tests_refuse():

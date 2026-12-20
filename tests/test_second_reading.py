@@ -292,21 +292,36 @@ def _v_oper(findings: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
     return [(f["device"], f["path"], f["why"]) for f in findings if f["policy_id"] == "V_OPER"]
 
 
-SHAPES = (
-    "unlisted device",
-    "config not compared",
-    "config lines counted",
-    "interfaces not compared",
-    "interface listed",
-    "no record on one side",
-    "V_OPER",
-)
+# What the random cases must exercise, with how many of the 2000 in-memory cases at least.
+SHAPES = {
+    "unlisted device": 100,
+    "config not compared": 100,
+    "config lines counted": 100,
+    "interfaces not compared": 100,
+    "interface listed": 100,
+    "no record on one side": 100,
+    "V_OPER": 100,
+    "counters rule on a listed interface": 100,
+    "no status on either side": 100,
+    "not compared on one side only": 100,
+    "not compared in either snapshot": 100,
+    "every device not compared for one reason": 20,
+}
 
 
 def _shapes(note: dict[str, Any], v_oper: list) -> set[str]:
     """What one case exercised, so that a test can show its cases are not all alike."""
     config, status = list(note["config_lines"].values()), list(note["interface_status"].values())
     listed = [change for changes in status if changes for change in changes.values()]
+    gone = [
+        sides
+        for kind in ("config_lines", "interface_status")
+        for sides in note["not_compared"][kind].values()
+    ]
+    whole = [
+        second._all_gone(list(note[kind]), note["not_compared"][kind])
+        for kind in ("config_lines", "interface_status")
+    ]
     found = {
         "unlisted device": bool(note["devices"]),
         "config not compared": None in config,
@@ -315,8 +330,42 @@ def _shapes(note: dict[str, Any], v_oper: list) -> set[str]:
         "interface listed": bool(listed),
         "no record on one side": any(not (change["in_pre"] and change["in_post"]) for change in listed),
         "V_OPER": bool(v_oper),
+        "counters rule on a listed interface": any(change["counters_rule"] for change in listed),
+        "no status on either side": any(note["interface_status_unreported"].values()),
+        "not compared on one side only": any(sides["in_pre"] != sides["in_post"] for sides in gone),
+        "not compared in either snapshot": any(not (sides["in_pre"] or sides["in_post"]) for sides in gone),
+        "every device not compared for one reason": any(whole),
     }
     return {kind for kind, seen in found.items() if seen}
+
+
+def _word(record: Any) -> str | None:
+    """A record's status as two are compared: trimmed and lowercased, or None when there is none."""
+    status = record.get("oper_status") if isinstance(record, dict) else None
+    if not isinstance(status, str):
+        return None
+    return status.strip().lower() or None
+
+
+def _assert_every_name_is_accounted_for(intent: dict[str, Any], pre: dict, post: dict, note: dict) -> None:
+    """For each compared device: the interfaces listed, plus those counted as reporting no status
+    on either side, plus those with the same status on both sides, are the names in either
+    snapshot's interface map that no status rule names. A device not compared has null in both."""
+    watched = {
+        (rule["device"].strip(), rule["name"].strip())
+        for rule in intent["interfaces"]
+        if "oper_status" in rule
+    }
+    for device, listed in note["interface_status"].items():
+        silent = note["interface_status_unreported"][device]
+        if listed is None:
+            assert silent is None, device
+            continue
+        before, after = (snap["interface"][device]["interfaces"] for snap in (pre, post))
+        names = {name for name in before.keys() | after.keys() if (device, name) not in watched}
+        words = [(_word(before.get(name)), _word(after.get(name))) for name in names]
+        same = sum(1 for was, now in words if was is not None and was == now)
+        assert len(listed) + silent + same == len(names), device
 
 
 def test_the_second_reading_imports_nothing_from_ncv_and_reads_ncvs_sections():
@@ -347,8 +396,9 @@ def test_ncvs_report_texts_are_the_second_readings_on_random_snapshots_in_memory
         assert _v_oper(payload["findings"]) == want["v_oper"], f"case {case}"
         assert _section(report_md) == second.markdown(want["not_checked"]), f"case {case}"
         assert _v_oper_rows(report_md) == second.v_oper_rows(want["v_oper"]), f"case {case}"
+        _assert_every_name_is_accounted_for(intent, pre, post, payload["not_checked"])
         shapes.update(_shapes(want["not_checked"], want["v_oper"]))
-    assert {kind: shapes[kind] for kind in SHAPES if shapes[kind] < 100} == {}, shapes
+    assert {kind: shapes[kind] for kind, least in SHAPES.items() if shapes[kind] < least} == {}, shapes
 
 
 def _write_case(folder: Path, rng: random.Random, intent: dict, pre: dict, post: dict) -> Path:
@@ -382,6 +432,7 @@ def test_ncv_diffs_report_is_the_second_readings_on_random_snapshot_files(tmp_pa
     want = second.read(intent_path, tmp_path / "pre", tmp_path / "post")
     assert _ordered(payload["not_checked"]) == _ordered(want["not_checked"])
     assert _v_oper(payload["findings"]) == want["v_oper"]
+    _assert_every_name_is_accounted_for(intent, pre, post, payload["not_checked"])
     markdown = (report / "report.md").read_text(encoding="utf-8")
     assert _section(markdown) == second.markdown(want["not_checked"])
     assert _v_oper_rows(markdown) == second.v_oper_rows(want["v_oper"])
@@ -423,6 +474,10 @@ def test_the_second_reading_of_each_published_run_is_its_checked_in_report_and_t
         for changes in note["interface_status"].values()
         for change in changes.values()
     )
+    # Every interface record in the published captures reports a status, and every intent device
+    # has both its running-config and its interface records in both snapshots.
+    assert note["interface_status_unreported"] == dict.fromkeys(UNNAMED_STATUS_CHANGES[(lab, run)], 0)
+    assert note["not_compared"] == {"config_lines": {}, "interface_status": {}}
 
 
 @pytest.mark.parametrize("lab,run", PUBLISHED, ids=[run for _, run in PUBLISHED])
@@ -434,6 +489,8 @@ def test_the_second_reading_of_each_published_run_against_restored_counts_and_li
         device: {"added": 0, "removed": 0} for device in UNNAMED_CONFIG_CHANGES[(lab, run)]
     }
     assert note["interface_status"] == {device: {} for device in UNNAMED_STATUS_CHANGES[(lab, run)]}
+    assert note["interface_status_unreported"] == dict.fromkeys(UNNAMED_STATUS_CHANGES[(lab, run)], 0)
+    assert note["not_compared"] == {"config_lines": {}, "interface_status": {}}
     assert want["v_oper"] == []
 
 

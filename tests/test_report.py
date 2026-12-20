@@ -19,12 +19,14 @@ from ncv.unchecked import (
     ConfigNotCompared,
     InterfaceChanges,
     InterfacesNotCompared,
+    Missing,
     NotChecked,
     StatusChange,
     Unreported,
 )
 
 NO_STATUS, NO_RECORD = Unreported.NO_STATUS, Unreported.NO_RECORD
+PRE, POST, BOTH = Missing.PRE, Missing.POST, Missing.BOTH
 NOTHING = NotChecked(devices=(), config=(), interfaces=())
 HEADING = "Not checked by this intent (not findings, and not a complete list):"
 UNLISTED = "- Devices in the snapshots that the intent does not list:"
@@ -33,7 +35,19 @@ STATUS = (
     "- Interfaces on the intent's devices whose status differs between the snapshots"
     " and that no status rule names:"
 )
-NOT_COMPARED = "not compared (its interfaces are not in both snapshots)"
+# What a device not compared reads, by the snapshot that lacks its data.
+CONFIG_GONE = {
+    PRE: "not compared (its running-config is not in the pre snapshot)",
+    POST: "not compared (its running-config is not in the post snapshot)",
+    BOTH: "not compared (its running-config is in neither snapshot)",
+}
+STATUS_GONE = {
+    PRE: "not compared (its interface records are not in the pre snapshot)",
+    POST: "not compared (its interface records are not in the post snapshot)",
+    BOTH: "not compared (its interface records are in neither snapshot)",
+}
+NOT_COMPARED = STATUS_GONE[BOTH]
+COUNTERS_MARK = " (a rule checks its counters, not its status)"
 ETH = "Ethernet0/3"
 
 
@@ -74,7 +88,7 @@ def test_the_report_format_stays_1_and_the_json_keys_are_pinned(tmp_path):
 # The intent's order here is not the sorted one, so a test that passes has kept it.
 SOME = NotChecked(
     devices=("R2",),
-    config=(ConfigChange("R4", 1, 0), ConfigNotCompared("R3"), ConfigChange("R1", 0, 0)),
+    config=(ConfigChange("R4", 1, 0), ConfigNotCompared("R3", POST), ConfigChange("R1", 0, 0)),
     interfaces=(),
 )
 
@@ -92,6 +106,8 @@ def test_the_json_names_unlisted_devices_and_counts_every_intent_device_in_inten
         "devices": ["R2"],
         "config_lines": {"R4": {"added": 1, "removed": 0}, "R3": None, "R1": {"added": 0, "removed": 0}},
         "interface_status": {},
+        "interface_status_unreported": {},
+        "not_compared": {"config_lines": {"R3": {"in_pre": True, "in_post": False}}, "interface_status": {}},
     }
     assert list(payload["not_checked"]["config_lines"]) == ["R4", "R3", "R1"]
 
@@ -104,7 +120,7 @@ def test_the_markdown_lists_unlisted_devices_changed_counts_and_devices_not_comp
         "  - R2",
         UNNAMED,
         "  - R4: 1 added, 0 removed",
-        "  - R3: not compared (its running-config is not in both snapshots)",
+        f"  - R3: {CONFIG_GONE[POST]}",
         f"{STATUS} none",
     ]
 
@@ -161,7 +177,7 @@ BLOCK_OPENING_NAMES = [
     pytest.param("-", "\\-", id="bare dash"),
     pytest.param("---", "\\---", id="rule"),
     pytest.param("+ R9", "\\+ R9", id="plus list item"),
-    pytest.param("~~~", "\\~~~", id="code fence"),
+    pytest.param("~~~", "\\~\\~\\~", id="code fence"),
     pytest.param("1. R9", "1\\. R9", id="ordered list item"),
     pytest.param("1) R9", "1\\) R9", id="ordered list item with a bracket"),
     pytest.param("7.", "7\\.", id="bare ordered marker"),
@@ -178,15 +194,18 @@ def test_a_device_name_cannot_inject_markdown_in_any_list(tmp_path, name, shown)
     under its line."""
     hostile = NotChecked(
         devices=(name,),
-        config=(ConfigChange(name, 1, 2), ConfigNotCompared(name)),
-        interfaces=(InterfaceChanges(name, (StatusChange(ETH, "up", "down"),)), InterfacesNotCompared(name)),
+        config=(ConfigChange(name, 1, 2), ConfigNotCompared(name, BOTH)),
+        interfaces=(
+            InterfaceChanges(name, (StatusChange(ETH, "up", "down"),)),
+            InterfacesNotCompared(name, BOTH),
+        ),
     )
     assert _section(tmp_path, hostile)[2:] == [
         f"{UNLISTED} 1",
         f"  - {shown}",
         UNNAMED,
         f"  - {shown}: 1 added, 2 removed",
-        f"  - {shown}: not compared (its running-config is not in both snapshots)",
+        f"  - {shown}: {CONFIG_GONE[BOTH]}",
         STATUS,
         f"  - {shown}: 1",
         f"    - {ETH}: was up, is down",
@@ -254,12 +273,18 @@ def test_a_lone_surrogate_in_a_device_name_becomes_a_space_and_the_report_is_wri
     and an empty report.md beside a new report.json."""
     name = "r\ud8001"
     section = _section(
-        tmp_path, NotChecked(devices=(name,), config=(ConfigNotCompared(name),), interfaces=())
+        tmp_path, NotChecked(devices=(name,), config=(ConfigNotCompared(name, PRE),), interfaces=())
     )
     assert section[3] == "  - r 1"
-    assert section[5] == "  - r 1: not compared (its running-config is not in both snapshots)"
+    assert section[5] == f"  - r 1: {CONFIG_GONE[PRE]}"
     payload = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
-    assert payload["not_checked"] == {"devices": [name], "config_lines": {name: None}, "interface_status": {}}
+    assert payload["not_checked"] == {
+        "devices": [name],
+        "config_lines": {name: None},
+        "interface_status": {},
+        "interface_status_unreported": {},
+        "not_compared": {"config_lines": {name: {"in_pre": False, "in_post": True}}, "interface_status": {}},
+    }
 
 
 @pytest.mark.parametrize(
@@ -279,23 +304,25 @@ def test_an_odd_device_name_still_reads_as_one_device(tmp_path, name, shown):
     `(blank name)`: a sub-bullet left empty is a bare `-` under a line of text, which Markdown
     reads as that line's heading underline, and the bullet would be gone."""
     section = _section(
-        tmp_path, NotChecked(devices=(name,), config=(ConfigNotCompared(name),), interfaces=())
+        tmp_path, NotChecked(devices=(name,), config=(ConfigNotCompared(name, BOTH),), interfaces=())
     )
     assert section[2:] == [
         f"{UNLISTED} 1",
         f"  - {shown}",
         UNNAMED,
-        f"  - {shown}: not compared (its running-config is not in both snapshots)",
+        f"  - {shown}: {CONFIG_GONE[BOTH]}",
         f"{STATUS} none",
     ]
 
 
 def test_an_intent_device_named_none_is_listed_under_the_config_line(tmp_path):
-    section = _section(tmp_path, NotChecked(devices=(), config=(ConfigNotCompared("none"),), interfaces=()))
+    section = _section(
+        tmp_path, NotChecked(devices=(), config=(ConfigNotCompared("none", POST),), interfaces=())
+    )
     assert section[2:] == [
         f"{UNLISTED} none",
         UNNAMED,
-        "  - none: not compared (its running-config is not in both snapshots)",
+        f"  - none: {CONFIG_GONE[POST]}",
         f"{STATUS} none",
     ]
 
@@ -320,18 +347,19 @@ def test_exactly_twenty_unlisted_devices_are_all_listed(tmp_path):
 # not the sorted one.
 ALL = NotChecked(
     devices=("R2",),
-    config=(ConfigChange("R4", 1, 0), ConfigNotCompared("R3"), ConfigChange("R1", 0, 0)),
+    config=(ConfigChange("R4", 1, 0), ConfigNotCompared("R3", POST), ConfigChange("R1", 0, 0)),
     interfaces=(
         InterfaceChanges(
             "R4",
             (
-                StatusChange(ETH, "up", "down"),
+                StatusChange(ETH, "up", "down", counters_rule=True),
                 StatusChange("Ethernet0/9", NO_STATUS, "down"),
                 StatusChange("Loopback5", NO_RECORD, "up"),
                 StatusChange("Tunnel0", "up", NO_RECORD),
             ),
+            unreported=2,
         ),
-        InterfacesNotCompared("R3"),
+        InterfacesNotCompared("R3", PRE),
         InterfaceChanges("R1", ()),
     ),
 )
@@ -339,23 +367,64 @@ ALL = NotChecked(
 
 def test_the_json_gives_each_intent_devices_status_changes_in_the_order_of_the_config_counts(tmp_path):
     """`{}` is a device compared with nothing to list, and null a device not compared. Each
-    interface has the same four keys: the status text, or null when there is none, and whether
-    each snapshot holds a record of it."""
+    interface has the same five keys: the status text, or null when there is none, whether each
+    snapshot holds a record of it, and whether an interface rule checks its counters. Beside
+    them, each intent device's count of interfaces with no status in either snapshot, and, for
+    each device not compared, which snapshot holds its data."""
     not_checked = json.loads(write_report(tmp_path, "demo", [], ALL).read_text())["not_checked"]
-    assert list(not_checked) == ["devices", "config_lines", "interface_status"]
+    assert list(not_checked) == [
+        "devices",
+        "config_lines",
+        "interface_status",
+        "interface_status_unreported",
+        "not_compared",
+    ]
     assert not_checked["interface_status"] == {
         "R4": {
-            ETH: {"before": "up", "after": "down", "in_pre": True, "in_post": True},
-            "Ethernet0/9": {"before": None, "after": "down", "in_pre": True, "in_post": True},
-            "Loopback5": {"before": None, "after": "up", "in_pre": False, "in_post": True},
-            "Tunnel0": {"before": "up", "after": None, "in_pre": True, "in_post": False},
+            ETH: {"before": "up", "after": "down", "in_pre": True, "in_post": True, "counters_rule": True},
+            "Ethernet0/9": {
+                "before": None,
+                "after": "down",
+                "in_pre": True,
+                "in_post": True,
+                "counters_rule": False,
+            },
+            "Loopback5": {
+                "before": None,
+                "after": "up",
+                "in_pre": False,
+                "in_post": True,
+                "counters_rule": False,
+            },
+            "Tunnel0": {
+                "before": "up",
+                "after": None,
+                "in_pre": True,
+                "in_post": False,
+                "counters_rule": False,
+            },
         },
         "R3": None,
         "R1": {},
     }
-    assert list(not_checked["interface_status"]) == list(not_checked["config_lines"]) == ["R4", "R3", "R1"]
+    assert not_checked["interface_status_unreported"] == {"R4": 2, "R3": None, "R1": 0}
+    assert not_checked["not_compared"] == {
+        "config_lines": {"R3": {"in_pre": True, "in_post": False}},
+        "interface_status": {"R3": {"in_pre": False, "in_post": True}},
+    }
+    assert (
+        list(not_checked["interface_status"])
+        == list(not_checked["interface_status_unreported"])
+        == list(not_checked["config_lines"])
+        == ["R4", "R3", "R1"]
+    )
     for record in not_checked["interface_status"]["R4"].values():
-        assert list(record) == ["before", "after", "in_pre", "in_post"]
+        assert list(record) == ["before", "after", "in_pre", "in_post", "counters_rule"]
+    for sides in (
+        *not_checked["not_compared"]["config_lines"].values(),
+        *not_checked["not_compared"]["interface_status"].values(),
+    ):
+        assert list(sides) == ["in_pre", "in_post"]
 
 
 def test_the_markdown_lists_the_three_notes_in_order_and_each_device_in_intent_order(tmp_path):
@@ -367,14 +436,14 @@ def test_the_markdown_lists_the_three_notes_in_order_and_each_device_in_intent_o
         "  - R2",
         UNNAMED,
         "  - R4: 1 added, 0 removed",
-        "  - R3: not compared (its running-config is not in both snapshots)",
+        f"  - R3: {CONFIG_GONE[POST]}",
         STATUS,
-        "  - R4: 4",
-        f"    - {ETH}: was up, is down",
+        "  - R4: 4 (2 with no status in either snapshot could not be compared)",
+        f"    - {ETH}: was up, is down{COUNTERS_MARK}",
         "    - Ethernet0/9: was not reported, is down",
         "    - Loopback5: was not in the pre snapshot, is up",
         "    - Tunnel0: was up, is not in the post snapshot",
-        f"  - R3: {NOT_COMPARED}",
+        f"  - R3: {STATUS_GONE[PRE]}",
     ]
 
 
@@ -475,7 +544,9 @@ def test_an_intent_device_named_none_or_with_no_name_is_listed_under_the_interfa
 ):
     """The heading's `none` comes from the list being empty, so a device whose name reads as
     none, or as nothing, still has its line."""
-    section = _section(tmp_path, NotChecked(devices=(), config=(), interfaces=(InterfacesNotCompared(name),)))
+    section = _section(
+        tmp_path, NotChecked(devices=(), config=(), interfaces=(InterfacesNotCompared(name, BOTH),))
+    )
     assert section[-2:] == [STATUS, f"  - {shown}: {NOT_COMPARED}"]
 
 
@@ -489,6 +560,7 @@ def test_a_status_that_reads_not_reported_is_text_in_the_json_and_a_missing_one_
         "after": None,
         "in_pre": True,
         "in_post": True,
+        "counters_rule": False,
     }
 
 
@@ -502,7 +574,9 @@ def test_a_lone_surrogate_in_an_interface_name_or_a_status_becomes_a_space_and_t
     ]
     payload = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert payload["not_checked"]["interface_status"] == {
-        "R1": {name: {"before": status, "after": "down", "in_pre": True, "in_post": True}}
+        "R1": {
+            name: {"before": status, "after": "down", "in_pre": True, "in_post": True, "counters_rule": False}
+        }
     }
 
 
@@ -512,10 +586,12 @@ SECTION_LINE = re.compile(
     r"- Devices in the snapshots that the intent does not list: (none|\d+)"
     r"|"
     r"- Config lines on the intent's devices that differ between the snapshots"
-    r" and that no rule names:( none)?"
+    r" and that no rule names:( none| not compared \((the (pre|post) snapshot holds no|neither snapshot"
+    r" holds a) running-config for any intent device\))?"
     r"|"
     r"- Interfaces on the intent's devices whose status differs between the snapshots"
-    r" and that no status rule names:( none)?"
+    r" and that no status rule names:( none| not compared \((the (pre|post) snapshot holds no|neither"
+    r" snapshot holds) interface records for any intent device\))?"
     r"|"
     r"  - [^\n]*"
     r"|"
@@ -529,9 +605,198 @@ def test_every_line_of_the_section_has_one_of_the_fixed_shapes(tmp_path):
         config=(),
         interfaces=(InterfaceChanges("R1", tuple(StatusChange(f"E{n}", "up", "down") for n in range(21))),),
     )
-    for not_checked in (NOTHING, SOME, ALL, many):
+    gone = NotChecked(
+        devices=(),
+        config=(ConfigNotCompared("R1", BOTH), ConfigNotCompared("R3", BOTH)),
+        interfaces=(InterfacesNotCompared("R1", PRE), InterfacesNotCompared("R3", PRE)),
+    )
+    for not_checked in (NOTHING, SOME, ALL, many, gone):
         for line in _section(tmp_path, not_checked):
             assert line == "" or SECTION_LINE.fullmatch(line), line
+
+
+def test_an_interface_a_counters_rule_names_is_marked_and_the_json_says_so(tmp_path):
+    lines = _status_lines(
+        tmp_path, StatusChange(ETH, "up", "down", counters_rule=True), StatusChange("Tunnel0", "up", "down")
+    )
+    assert lines == [
+        "  - R1: 2",
+        f"    - {ETH}: was up, is down{COUNTERS_MARK}",
+        "    - Tunnel0: was up, is down",
+    ]
+    payload = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    listed = payload["not_checked"]["interface_status"]["R1"]
+    assert {name: record["counters_rule"] for name, record in listed.items()} == {ETH: True, "Tunnel0": False}
+
+
+@pytest.mark.parametrize("missing", [PRE, POST, BOTH], ids=["pre", "post", "both"])
+def test_a_device_not_compared_says_which_snapshot_lacks_its_data_in_both_reports(tmp_path, missing):
+    """One intent device: its own line in each note, and the JSON says which snapshot holds what."""
+    section = _section(
+        tmp_path,
+        NotChecked(
+            devices=(),
+            config=(ConfigNotCompared("R3", missing),),
+            interfaces=(InterfacesNotCompared("R3", missing),),
+        ),
+    )
+    assert section[3:] == [
+        UNNAMED,
+        f"  - R3: {CONFIG_GONE[missing]}",
+        STATUS,
+        f"  - R3: {STATUS_GONE[missing]}",
+    ]
+    not_checked = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))["not_checked"]
+    sides = {"in_pre": missing is POST, "in_post": missing is PRE}
+    assert not_checked["config_lines"] == not_checked["interface_status"] == {"R3": None}
+    assert not_checked["interface_status_unreported"] == {"R3": None}
+    assert not_checked["not_compared"] == {"config_lines": {"R3": sides}, "interface_status": {"R3": sides}}
+
+
+EVERY_DEVICE_GONE = {
+    PRE: (
+        "not compared (the pre snapshot holds no running-config for any intent device)",
+        "not compared (the pre snapshot holds no interface records for any intent device)",
+    ),
+    POST: (
+        "not compared (the post snapshot holds no running-config for any intent device)",
+        "not compared (the post snapshot holds no interface records for any intent device)",
+    ),
+    BOTH: (
+        "not compared (neither snapshot holds a running-config for any intent device)",
+        "not compared (neither snapshot holds interface records for any intent device)",
+    ),
+}
+
+
+@pytest.mark.parametrize("devices", [("R1", "R3"), ("R1", "R2", "R3")], ids=["two", "three"])
+@pytest.mark.parametrize("missing", [PRE, POST, BOTH], ids=["pre", "post", "both"])
+def test_every_intent_device_not_compared_for_one_reason_reads_as_one_line(tmp_path, missing, devices):
+    """A capture taken without `interface` leaves every intent device not compared, for the same
+    reason. One line says so in place of one per device. The JSON still names each device."""
+    section = _section(
+        tmp_path,
+        NotChecked(
+            devices=(),
+            config=tuple(ConfigNotCompared(device, missing) for device in devices),
+            interfaces=tuple(InterfacesNotCompared(device, missing) for device in devices),
+        ),
+    )
+    config, status = EVERY_DEVICE_GONE[missing]
+    assert section[3:] == [f"{UNNAMED} {config}", f"{STATUS} {status}"]
+    not_checked = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))["not_checked"]
+    assert list(not_checked["not_compared"]["config_lines"]) == list(devices)
+    assert list(not_checked["not_compared"]["interface_status"]) == list(devices)
+
+
+def test_one_line_needs_every_device_not_compared_and_each_for_the_same_reason(tmp_path):
+    """Two devices that lack their data from different snapshots, or one compared and one not:
+    one line per device not compared, as with one intent device."""
+    section = _section(
+        tmp_path,
+        NotChecked(
+            devices=(),
+            config=(ConfigNotCompared("R1", PRE), ConfigNotCompared("R3", POST)),
+            interfaces=(InterfaceChanges("R1", ()), InterfacesNotCompared("R3", BOTH)),
+        ),
+    )
+    assert section[3:] == [
+        UNNAMED,
+        f"  - R1: {CONFIG_GONE[PRE]}",
+        f"  - R3: {CONFIG_GONE[POST]}",
+        STATUS,
+        f"  - R3: {STATUS_GONE[BOTH]}",
+    ]
+
+
+def test_with_no_intent_device_each_note_reads_none(tmp_path):
+    """The loader refuses an intent with no devices. A NotChecked built in code with none still
+    reads `none` three times: every one of zero devices is not compared, which is not one line."""
+    assert _section(tmp_path, NOTHING)[2:] == [f"{UNLISTED} none", f"{UNNAMED} none", f"{STATUS} none"]
+
+
+@pytest.mark.parametrize(
+    "name,shown",
+    [pytest.param("none", "none", id="named none"), pytest.param(" ", "(blank name)", id="blank")],
+)
+def test_a_device_named_none_or_blank_that_is_not_compared_still_has_its_line(tmp_path, name, shown):
+    section = _section(
+        tmp_path,
+        NotChecked(
+            devices=(), config=(ConfigNotCompared(name, PRE),), interfaces=(InterfacesNotCompared(name, PRE),)
+        ),
+    )
+    assert section[3:] == [
+        UNNAMED,
+        f"  - {shown}: {CONFIG_GONE[PRE]}",
+        STATUS,
+        f"  - {shown}: {STATUS_GONE[PRE]}",
+    ]
+
+
+@pytest.mark.parametrize(
+    "changes,shown",
+    [
+        pytest.param((), [], id="no change"),
+        pytest.param((StatusChange(ETH, "up", "down"),), [f"    - {ETH}: was up, is down"], id="one change"),
+    ],
+)
+def test_a_device_with_interfaces_that_report_no_status_on_either_side_is_listed_with_their_count(
+    tmp_path, changes, shown
+):
+    """Such interfaces are not listed, so without the count `none` could hide a device whose
+    records carry no status at all."""
+    section = _section(
+        tmp_path,
+        NotChecked(devices=(), config=(), interfaces=(InterfaceChanges("R3", changes, unreported=2),)),
+    )
+    assert section[3:] == [
+        f"{UNNAMED} none",
+        STATUS,
+        f"  - R3: {len(changes)} (2 with no status in either snapshot could not be compared)",
+        *shown,
+    ]
+    not_checked = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))["not_checked"]
+    assert not_checked["interface_status_unreported"] == {"R3": 2}
+    assert list(not_checked["interface_status"]["R3"]) == [change.interface for change in changes]
+
+
+@pytest.mark.parametrize("text,shown", [("~~x~~", "\\~\\~x\\~\\~"), ("~x~", "\\~x\\~")])
+def test_a_tilde_is_escaped_in_a_name_a_status_and_a_findings_why(tmp_path, text, shown):
+    """Two tildes around text strike it through in GitHub's Markdown, and one in some renderers."""
+    finding = Finding(
+        "V_OPER", text, f"interface.{text}.oper_status", "up", text, f"{text} must be up", "look"
+    )
+    not_checked = NotChecked(
+        devices=(text,),
+        config=(),
+        interfaces=(InterfaceChanges("R1", (StatusChange(text, "up", text),)),),
+    )
+    section = _section(tmp_path, not_checked, [finding])
+    assert section[3] == f"  - {shown}"
+    assert section[6:] == ["  - R1: 1", f"    - {shown}: was up, is {shown}"]
+    md = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert f"| V\\_OPER | {shown} | interface.{shown}.oper\\_status | {shown} must be up |" in md.split("\n")
+
+
+@pytest.mark.parametrize("text", ["O'Brien", 'say "up"', "'\"'"], ids=["apostrophe", "double quotes", "both"])
+def test_quotes_are_written_as_they_are_typed_in_a_name_a_status_and_a_findings_why(tmp_path, text):
+    """A quote needs no escape in Markdown text or a table cell. An entity for it would be
+    escaped again, and `&#x27;` would show as text."""
+    finding = Finding(
+        "V_OPER", text, f"interface.{text}.oper_status", "up", text, f"{text} must be up", "look"
+    )
+    not_checked = NotChecked(
+        devices=(text,),
+        config=(),
+        interfaces=(InterfaceChanges(text, (StatusChange(text, "up", text),)),),
+    )
+    section = _section(tmp_path, not_checked, [finding])
+    assert section[3] == f"  - {text}"
+    assert section[6:] == [f"  - {text}: 1", f"    - {text}: was up, is {text}"]
+    md = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert f"| V\\_OPER | {text} | interface.{text}.oper\\_status | {text} must be up |" in md.split("\n")
+    assert "&#x27;" not in md and "&quot;" not in md
 
 
 # Writing the pair. write_report builds both texts first with report_texts, writes each to a

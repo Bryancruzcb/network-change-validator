@@ -143,26 +143,57 @@ notes:
 - For each device the intent lists, how many running-config lines differ between the
   snapshots with no config rule naming them, as lines added and lines removed. A device
   whose running-config is not in both snapshots is listed as not compared, never as
-  unchanged.
+  unchanged, with the snapshot that lacks it: `not compared (its running-config is not in
+  the post snapshot)`, `... not in the pre snapshot`, or `... is in neither snapshot`.
 - For each device the intent lists, the interfaces whose status differs between the
   snapshots and that no status rule names, with the status each snapshot reports. A status
   rule is an interface rule that names `oper_status`. A rule that names only counters does
-  not count. Case and surrounding spaces are ignored. A device whose interface records are not
-  in both snapshots is listed as not compared, never as unchanged. To check a listed
-  interface, add `oper_status` to a rule for it.
+  not count. Case and surrounding spaces are ignored. To check a listed interface, add
+  `oper_status` to a rule for it. When an interface rule already checks a listed interface's
+  counters, the interface's line ends `(a rule checks its counters, not its status)`, so that
+  rule is the one to extend. A device whose interface records are not in both snapshots is
+  listed as not compared, never as unchanged, with the snapshot that lacks them, in the same
+  three forms as the config note: `not compared (its interface records are not in the post
+  snapshot)`, and so on.
+- In the interface note, a device is also listed when some of its interfaces report no
+  status in either snapshot, as `R3: 0 (2 with no status in either snapshot could not be
+  compared)`. Those interfaces are not listed one by one, since ncv cannot tell whether
+  their status changed. The count keeps `none` from hiding a device whose records carry no
+  status. So a snapshot compared with itself lists no interface, but its interface note reads
+  `none` only when every intent device has interface records there and each record that no
+  status rule names reports a status.
 
-`report.json` holds the same notes under `not_checked`: every unlisted device; under
-`config_lines`, for each intent device its two counts, or `null` when it was not compared;
-and under `interface_status`, for each intent device its listed interfaces, `{}` when it was
-compared with nothing to list, or `null` when it was not compared. Each listed interface has
-four keys. `before` and `after` hold the status text, trimmed, or `null` when there is none.
-`in_pre` and `in_post` say whether that snapshot holds a record of the interface. `report.md`
-lists the first 20 unlisted devices and the first 20 interfaces of each device, and says how
-many more there are. The config note gives counts and never the lines, because a changed line
-can hold a secret. The interface note gives interface names and status words, which a
-`V_OPER` finding prints too.
+When the intent lists two or more devices and none of them is compared, each for the same
+reason, a note gives one line in place of the list, for example `- Interfaces on the intent's
+devices ...: not compared (the post snapshot holds no interface records for any intent
+device)`. Two captures taken with `--features` and without `interface` give the form that
+reads `neither snapshot holds interface records for any intent device`. With one intent
+device, the device keeps its own line.
 
-The count compares lines with their leading and trailing spaces trimmed, keeps duplicates,
+`report.json` holds the same notes under `not_checked`, with these keys in this order:
+
+- `devices`: every unlisted device.
+- `config_lines`: for each intent device its two counts, or `null` when it was not compared.
+- `interface_status`: for each intent device its listed interfaces, `{}` when it was compared
+  with nothing to list, or `null` when it was not compared. Each listed interface has five
+  keys. `before` and `after` hold the status text, trimmed, or `null` when there is none.
+  `in_pre` and `in_post` say whether that snapshot holds a record of the interface.
+  `counters_rule` is `true` when an interface rule for that device and that exact name
+  checks its counters.
+- `interface_status_unreported`: for each intent device, how many interfaces no status rule
+  names report no status in either snapshot, or `null` when it was not compared.
+- `not_compared`: under `config_lines` and under `interface_status`, each device whose
+  entry there is `null`, with `in_pre` and `in_post` saying whether each snapshot holds its
+  data. Both are `{}` when every intent device was compared.
+
+The last two keys and `counters_rule` were added without a change to the report format
+version, which stays 1: a reader that does not know a key can skip it. `report.md` lists the
+first 20 unlisted devices and the first 20 interfaces of each device, and says how many more
+there are. The config note gives counts and never the lines, because a changed line can hold
+a secret. The interface note gives interface names and status words, which a `V_OPER`
+finding prints too.
+
+The config count compares lines with their leading and trailing spaces trimmed, keeps duplicates,
 and ignores order. It skips three kinds of line: blank lines, lines that start with `!`, and
 the `Current configuration : <n> bytes` line. These come from the published IOS and IOS XE
 captures. In all 60 of their configs, every line the count skips is blank, a bare `!`, the
@@ -170,18 +201,20 @@ captures. In all 60 of their configs, every line the count skips is blank, a bar
 out when it appears or disappears, since that is what the rule checks. One copy more or fewer
 of a named line is counted, because the rule compares a set of lines and cannot see it.
 
-In the published lab runs, R1's count is the change the operator made: the `shutdown` line,
+In the published lab runs, R1's config count is the change the operator made: the `shutdown` line,
 or the ACL and the line that applies it. The 2026-09-18 change is the one line a rule names,
 so it counts 0. Against `restored`, every count is 0.
 
 Replayed on the published captures, five post comparisons list one R1 interface each, up then
 down: the interface the operator shut. In four of them a rule names the interface for its
-counters and none names its status. No rule names the fifth, Ethernet0/1.100 in the vrf NCV
-run. The other four post comparisons and all nine restored comparisons list none. The statuses
-in those captures were captured live. The lists are `ncv diff` run on the saved captures after
-the fact.
+counters and none names its status, so the line carries the counters mark. No rule names the
+fifth, Ethernet0/1.100 in the vrf NCV run. The other four post comparisons and all nine
+restored comparisons list none. Every interface record in those captures reports a status, so
+no device has a count of interfaces with no status, and every intent device was compared. The
+statuses in those captures were captured live. The lists are `ncv diff` run on the saved
+captures after the fact.
 
-What the count cannot see:
+What the config count cannot see:
 
 - A line moved to another interface or block counts as nothing. Trimming drops the
   indentation that places a line in its block, and order is ignored.
@@ -193,11 +226,16 @@ What the count cannot see:
 
 What the interface note cannot see:
 
-- The note has run only by replay on the published captures. No lab session has run with it.
+- The note has run only by replay on the published captures and on snapshots built in the
+  tests. No lab session has run with it. The counters mark, the count of interfaces with no
+  status, and the snapshot a "not compared" line names are checked the same way. The count of
+  interfaces with no status is 0 on every published capture.
 - An interface with no status in either snapshot is not listed, also when it is in one
-  snapshot only. ncv cannot tell whether its status changed.
+  snapshot only. ncv cannot tell whether its status changed. It is counted on its device's
+  line instead, and only the count is given, not its name.
 - The note is about status, not about which interfaces exist. A new or removed interface is
-  listed only when one side reports a status.
+  listed only when one side reports a status. Otherwise it is in the count of interfaces with
+  no status.
 - Names match exactly, as the status rule's lookup does. An interface spelled two ways in the
   two snapshots is listed twice when both report a status, once as not in each snapshot. A
   rule that spells the name another way does not name the interface: it is still listed, and

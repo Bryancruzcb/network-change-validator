@@ -55,6 +55,12 @@ def reading(intent: dict[str, Any], pre: dict[str, Any], post: dict[str, Any]) -
         for rule in intent.get("interfaces") or []
         if "oper_status" in rule
     ]
+    # Every interface rule checks counters except one that names oper_status and no limit.
+    counters_rules = {
+        (rule["device"].strip(), rule["name"].strip())
+        for rule in intent.get("interfaces") or []
+        if not ("oper_status" in rule and "max_in_errors" not in rule and "max_crc" not in rule)
+    }
     config = intent.get("config") or {}
     named_lines: dict[str, set[str]] = {}
     for kind in ("must_include", "must_absent"):
@@ -63,7 +69,7 @@ def reading(intent: dict[str, Any], pre: dict[str, Any], post: dict[str, Any]) -
                 line.strip() for line in rule["lines"]
             )
     return {
-        "not_checked": _note(devices, status_rules, named_lines, pre, post),
+        "not_checked": _note(devices, status_rules, counters_rules, named_lines, pre, post),
         "v_oper": _v_oper(status_rules, pre, post),
     }
 
@@ -71,26 +77,42 @@ def reading(intent: dict[str, Any], pre: dict[str, Any], post: dict[str, Any]) -
 def _note(
     devices: list[str],
     status_rules: list[tuple[str, str, str]],
+    counters_rules: set[tuple[str, str]],
     named_lines: dict[str, set[str]],
     pre: dict[str, Any],
     post: dict[str, Any],
 ) -> dict[str, Any]:
     in_snapshots = {name for snap in (pre, post) for section in snap.values() for name in section}
     watched = {(device, name) for device, name, _ in status_rules}
+    texts = {device: (_lines(pre, device), _lines(post, device)) for device in devices}
+    records = {device: (_records(pre, device), _records(post, device)) for device in devices}
+    statuses = {
+        device: _status_changes(
+            before,
+            after,
+            {name for owner, name in watched if owner == device},
+            {name for owner, name in counters_rules if owner == device},
+        )
+        for device, (before, after) in records.items()
+    }
     return {
         "devices": sorted(in_snapshots - set(devices)),
         "config_lines": {
-            device: _line_counts(_lines(pre, device), _lines(post, device), named_lines.get(device, set()))
-            for device in devices
+            device: _line_counts(before, after, named_lines.get(device, set()))
+            for device, (before, after) in texts.items()
         },
-        "interface_status": {
-            device: _status_changes(
-                _records(pre, device),
-                _records(post, device),
-                {name for owner, name in watched if owner == device},
-            )
-            for device in devices
-        },
+        "interface_status": {device: listed for device, (listed, _) in statuses.items()},
+        "interface_status_unreported": {device: count for device, (_, count) in statuses.items()},
+        "not_compared": {"config_lines": _absent(texts), "interface_status": _absent(records)},
+    }
+
+
+def _absent(pairs: dict[str, tuple[Any, Any]]) -> dict[str, dict[str, bool]]:
+    """For each device whose data is missing from a snapshot, whether each snapshot holds it."""
+    return {
+        device: {"in_pre": before is not None, "in_post": after is not None}
+        for device, (before, after) in pairs.items()
+        if before is None or after is None
     }
 
 
@@ -144,18 +166,28 @@ def _word(records: dict[str, Any], name: str) -> str | None:
 
 
 def _status_changes(
-    before: dict[str, Any] | None, after: dict[str, Any] | None, watched: set[str]
-) -> dict[str, Any] | None:
+    before: dict[str, Any] | None, after: dict[str, Any] | None, watched: set[str], counted: set[str]
+) -> tuple[dict[str, Any] | None, int | None]:
+    """The listed interfaces and the count of those with no status on either side, or (None,
+    None) for a device whose records are not in both snapshots."""
     if before is None or after is None:
-        return None
-    listed = {}
+        return None, None
+    listed, silent = {}, 0
     for name in sorted(set(before) | set(after)):
         if name in watched:
             continue
         was, now = _word(before, name), _word(after, name)
         if (was and was.lower()) != (now and now.lower()):
-            listed[name] = {"before": was, "after": now, "in_pre": name in before, "in_post": name in after}
-    return listed
+            listed[name] = {
+                "before": was,
+                "after": now,
+                "in_pre": name in before,
+                "in_post": name in after,
+                "counters_rule": name in counted,
+            }
+        elif was is None:
+            silent += 1
+    return listed, silent
 
 
 def _v_oper(
@@ -186,29 +218,84 @@ def markdown(note: dict[str, Any]) -> list[str]:
     lines += [f"  - {_item(device)}" for device in devices[:SHOWN]]
     if len(devices) > SHOWN:
         lines.append(f"  - and {len(devices) - SHOWN} more (all in report.json)")
+    gone = note["not_compared"]["config_lines"]
     counted = [(device, counts) for device, counts in note["config_lines"].items() if counts != _NO_CHANGE]
-    lines.append(CONFIG if counted else f"{CONFIG} none")
-    for device, counts in counted:
-        said = (
-            "not compared (its running-config is not in both snapshots)"
-            if counts is None
-            else f"{counts['added']} added, {counts['removed']} removed"
-        )
-        lines.append(f"  - {_item(device)}: {said}")
-    changed = [(device, changes) for device, changes in note["interface_status"].items() if changes != {}]
+    whole = _all_gone(list(note["config_lines"]), gone)
+    if whole:
+        lines.append(f"{CONFIG} not compared ({CONFIG_ALL[whole]})")
+    else:
+        lines.append(CONFIG if counted else f"{CONFIG} none")
+        for device, counts in counted:
+            said = (
+                f"not compared ({CONFIG_ONE[_gone_from(gone[device])]})"
+                if counts is None
+                else f"{counts['added']} added, {counts['removed']} removed"
+            )
+            lines.append(f"  - {_item(device)}: {said}")
+    gone = note["not_compared"]["interface_status"]
+    silent = note["interface_status_unreported"]
+    whole = _all_gone(list(note["interface_status"]), gone)
+    if whole:
+        lines.append(f"{STATUS} not compared ({STATUS_ALL[whole]})")
+        return lines
+    changed = [
+        (device, changes)
+        for device, changes in note["interface_status"].items()
+        if changes is None or changes or silent[device]
+    ]
     lines.append(STATUS if changed else f"{STATUS} none")
     for device, changes in changed:
         if changes is None:
-            lines.append(f"  - {_item(device)}: not compared (its interfaces are not in both snapshots)")
+            lines.append(f"  - {_item(device)}: not compared ({STATUS_ONE[_gone_from(gone[device])]})")
             continue
-        lines.append(f"  - {_item(device)}: {len(changes)}")
+        more = f" ({silent[device]} with no status in either snapshot could not be compared)"
+        lines.append(f"  - {_item(device)}: {len(changes)}{more if silent[device] else ''}")
         for name, change in list(changes.items())[:SHOWN]:
             was = _side("was", change["before"], change["in_pre"], "pre")
             now = _side("is", change["after"], change["in_post"], "post")
-            lines.append(f"    - {_item(name)}: {was}, {now}")
+            mark = " (a rule checks its counters, not its status)" if change["counters_rule"] else ""
+            lines.append(f"    - {_item(name)}: {was}, {now}{mark}")
         if len(changes) > SHOWN:
             lines.append(f"    - and {len(changes) - SHOWN} more (all in report.json)")
     return lines
+
+
+# Why a device was not compared, by the snapshot that lacks its data: one device, and every one.
+CONFIG_ONE = {
+    "pre": "its running-config is not in the pre snapshot",
+    "post": "its running-config is not in the post snapshot",
+    "neither": "its running-config is in neither snapshot",
+}
+STATUS_ONE = {
+    "pre": "its interface records are not in the pre snapshot",
+    "post": "its interface records are not in the post snapshot",
+    "neither": "its interface records are in neither snapshot",
+}
+CONFIG_ALL = {
+    "pre": "the pre snapshot holds no running-config for any intent device",
+    "post": "the post snapshot holds no running-config for any intent device",
+    "neither": "neither snapshot holds a running-config for any intent device",
+}
+STATUS_ALL = {
+    "pre": "the pre snapshot holds no interface records for any intent device",
+    "post": "the post snapshot holds no interface records for any intent device",
+    "neither": "neither snapshot holds interface records for any intent device",
+}
+
+
+def _gone_from(sides: dict[str, bool]) -> str:
+    if sides["in_pre"]:
+        return "post"
+    return "pre" if sides["in_post"] else "neither"
+
+
+def _all_gone(devices: list[str], gone: dict[str, dict[str, bool]]) -> str | None:
+    """The side every intent device lacks, when the intent lists two or more and none of them
+    was compared, each for the same reason. Otherwise None."""
+    if len(devices) < 2 or any(device not in gone for device in devices):
+        return None
+    sides = {_gone_from(gone[device]) for device in devices}
+    return sides.pop() if len(sides) == 1 else None
 
 
 _NO_CHANGE = {"added": 0, "removed": 0}
@@ -228,11 +315,10 @@ def v_oper_rows(v_oper: list[tuple]) -> list[str]:
 
 
 # What report.md writes for a character of captured text. Control and format characters, lone
-# surrogates, and the two Unicode line separators become a space. HTML's five special characters
-# become entities, and then Markdown's markup characters get a backslash. The `#` inside `&#x27;`
-# gets one too, so an apostrophe shows as `&#x27;` in a rendered report.
-_ENTITIES = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;"}
-_MARKUP = "\\`*_[]|#"
+# surrogates, and the two Unicode line separators become a space. HTML's `&`, `<`, and `>` become
+# entities, and Markdown's markup characters get a backslash. Quotes stay as they are.
+_ENTITIES = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+_MARKUP = "\\`*_[]|#~"
 
 
 def _character(char: str) -> str:
@@ -249,12 +335,12 @@ def _cell(text: str) -> str:
 
 def _item(name: str) -> str:
     """A name as it opens one list item: trimmed, `(blank name)` when nothing is left, and with a
-    backslash before a leading `-`, `+`, or `~`, or before the `.` or `)` of a leading number of up
-    to nine digits that a space or the end follows."""
+    backslash before a leading `-` or `+`, or before the `.` or `)` of a leading number of up to
+    nine digits that a space or the end follows. A `~` has its backslash already."""
     text = _cell(name).strip()
     if not text:
         return "(blank name)"
-    if text[0] in "-+~":
+    if text[0] in "-+":
         return "\\" + text
     digits = 0
     while digits < len(text) and text[digits].isdecimal():

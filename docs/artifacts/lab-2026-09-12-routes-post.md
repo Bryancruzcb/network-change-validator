@@ -14,6 +14,6 @@ Not checked by this intent (not findings, and not a complete list):
   - R1: 1 added, 0 removed
 - Interfaces on the intent's devices whose status differs between the snapshots and that no status rule names:
   - R1: 1
-    - Ethernet0/1: was up, is down
+    - Ethernet0/1: was up, is down (a rule checks its counters, not its status)
 
 _ncv 0.1.0, report format 1._

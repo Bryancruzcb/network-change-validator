@@ -15,6 +15,7 @@ from .unchecked import (
     ConfigNotCompared,
     InterfaceChanges,
     InterfacesNotCompared,
+    Missing,
     NotChecked,
     StatusChange,
     Unreported,
@@ -28,8 +29,37 @@ REPORT_VERSION = 1
 # report.json holds every one.
 MAX_LISTED = 20
 
+# One intent device's entry in each of the two per-device notes.
+_ConfigEntry = ConfigChange | ConfigNotCompared
+_InterfaceEntry = InterfaceChanges | InterfacesNotCompared
+
 # A number with `.` or `)` after it opens an ordered list when it starts a list item.
 _ORDERED_MARKER = re.compile(r"^(\d{1,9})([.)])(?=\s|$)")
+
+# What a device not compared reads, by the snapshot that lacks its data: on the device's own line,
+# and on the note's one line when every intent device, two or more, lacks it from the same one.
+_CONFIG_GONE = {
+    Missing.PRE: "its running-config is not in the pre snapshot",
+    Missing.POST: "its running-config is not in the post snapshot",
+    Missing.BOTH: "its running-config is in neither snapshot",
+}
+_STATUS_GONE = {
+    Missing.PRE: "its interface records are not in the pre snapshot",
+    Missing.POST: "its interface records are not in the post snapshot",
+    Missing.BOTH: "its interface records are in neither snapshot",
+}
+_CONFIG_ALL_GONE = {
+    Missing.PRE: "the pre snapshot holds no running-config for any intent device",
+    Missing.POST: "the post snapshot holds no running-config for any intent device",
+    Missing.BOTH: "neither snapshot holds a running-config for any intent device",
+}
+_STATUS_ALL_GONE = {
+    Missing.PRE: "the pre snapshot holds no interface records for any intent device",
+    Missing.POST: "the post snapshot holds no interface records for any intent device",
+    Missing.BOTH: "neither snapshot holds interface records for any intent device",
+}
+# After a listed interface whose counters an interface rule checks: that rule is the one to extend.
+_COUNTERS_MARK = " (a rule checks its counters, not its status)"
 
 
 def write_report(
@@ -115,6 +145,14 @@ def _not_checked_json(not_checked: NotChecked) -> dict[str, Any]:
             )
             for entry in not_checked.interfaces
         },
+        "interface_status_unreported": {
+            entry.device: entry.unreported if isinstance(entry, InterfaceChanges) else None
+            for entry in not_checked.interfaces
+        },
+        "not_compared": {
+            "config_lines": _sides(not_checked.config),
+            "interface_status": _sides(not_checked.interfaces),
+        },
     }
 
 
@@ -124,7 +162,32 @@ def _status_json(change: StatusChange) -> dict[str, Any]:
         "after": change.after if isinstance(change.after, str) else None,
         "in_pre": change.before is not Unreported.NO_RECORD,
         "in_post": change.after is not Unreported.NO_RECORD,
+        "counters_rule": change.counters_rule,
     }
+
+
+def _sides(
+    entries: tuple[_ConfigEntry, ...] | tuple[_InterfaceEntry, ...],
+) -> dict[str, dict[str, bool]]:
+    """For each device not compared, whether each snapshot holds its data."""
+    return {
+        entry.device: {"in_pre": entry.missing is Missing.POST, "in_post": entry.missing is Missing.PRE}
+        for entry in entries
+        if isinstance(entry, (ConfigNotCompared, InterfacesNotCompared))
+    }
+
+
+def _every_device_missing(
+    entries: tuple[_ConfigEntry, ...] | tuple[_InterfaceEntry, ...],
+) -> Missing | None:
+    """The snapshot every intent device lacks the data from, when the intent lists two or more
+    and none of them was compared, each for the same reason. Otherwise None. With one device, its
+    own line keeps its name; with none, `all` would be true of nothing."""
+    sides = {
+        entry.missing if isinstance(entry, (ConfigNotCompared, InterfacesNotCompared)) else None
+        for entry in entries
+    }
+    return sides.pop() if len(entries) >= 2 and len(sides) == 1 else None
 
 
 def _not_checked_markdown(not_checked: NotChecked) -> list[str]:
@@ -149,34 +212,50 @@ def _not_checked_markdown(not_checked: NotChecked) -> list[str]:
     heading = (
         "- Config lines on the intent's devices that differ between the snapshots and that no rule names:"
     )
-    lines.append(heading if listed else f"{heading} none")
-    lines += [f"  - {_name(entry.device)}: {_config_counts(entry)}" for entry in listed]
+    missing = _every_device_missing(not_checked.config)
+    if missing is not None:
+        lines.append(f"{heading} not compared ({_CONFIG_ALL_GONE[missing]})")
+    else:
+        lines.append(heading if listed else f"{heading} none")
+        lines += [f"  - {_name(entry.device)}: {_config_counts(entry)}" for entry in listed]
     return lines + _status_markdown(not_checked.interfaces)
 
 
 def _config_counts(entry: ConfigChange | ConfigNotCompared) -> str:
     if isinstance(entry, ConfigNotCompared):
-        return "not compared (its running-config is not in both snapshots)"
+        return f"not compared ({_CONFIG_GONE[entry.missing]})"
     return f"{entry.added} added, {entry.removed} removed"
 
 
 def _status_markdown(interfaces: tuple[InterfaceChanges | InterfacesNotCompared, ...]) -> list[str]:
-    listed = [entry for entry in interfaces if isinstance(entry, InterfacesNotCompared) or entry.changes]
+    """A device is listed when it was not compared, when its status changes are listed, or when
+    some of its interfaces report no status in either snapshot."""
     heading = (
         "- Interfaces on the intent's devices whose status differs between the snapshots"
         " and that no status rule names:"
     )
+    missing = _every_device_missing(interfaces)
+    if missing is not None:
+        return [f"{heading} not compared ({_STATUS_ALL_GONE[missing]})"]
+    listed = [
+        entry
+        for entry in interfaces
+        if isinstance(entry, InterfacesNotCompared) or entry.changes or entry.unreported
+    ]
     lines = [heading if listed else f"{heading} none"]
     for entry in listed:
         if isinstance(entry, InterfacesNotCompared):
-            lines.append(
-                f"  - {_name(entry.device)}: not compared (its interfaces are not in both snapshots)"
-            )
+            lines.append(f"  - {_name(entry.device)}: not compared ({_STATUS_GONE[entry.missing]})")
             continue
-        lines.append(f"  - {_name(entry.device)}: {len(entry.changes)}")
+        unreported = (
+            f" ({entry.unreported} with no status in either snapshot could not be compared)"
+            if entry.unreported
+            else ""
+        )
+        lines.append(f"  - {_name(entry.device)}: {len(entry.changes)}{unreported}")
         lines += [
             f"    - {_name(change.interface)}: {_side('was', change.before, 'pre')}, "
-            f"{_side('is', change.after, 'post')}"
+            f"{_side('is', change.after, 'post')}{_COUNTERS_MARK if change.counters_rule else ''}"
             for change in entry.changes[:MAX_LISTED]
         ]
         if len(entry.changes) > MAX_LISTED:
@@ -197,12 +276,13 @@ def _name(value: str) -> str:
     """A device or interface name as the text that opens one list item. `_escape` keeps it to one
     line; this keeps it from opening a block of its own there. Spaces around it are dropped, since
     four would start a code block. A name with nothing left reads `(blank name)`, since a bare `-` under a
-    line of text is a heading underline. A leading `-`, `+`, or `~`, or a number with `.` or `)`,
-    is escaped, since it would start a nested list, a rule, or a code fence."""
+    line of text is a heading underline. A leading `-` or `+`, or a number with `.` or `)`, is
+    escaped, since it would start a nested list or a rule. `_escape` has already put a backslash
+    before every `~`, so none can start a code fence."""
     text = _escape(value).strip()
     if not text:
         return "(blank name)"
-    if text[0] in "-+~":
+    if text[0] in "-+":
         return "\\" + text
     return _ORDERED_MARKER.sub(r"\1\\\2", text)
 
@@ -210,13 +290,15 @@ def _name(value: str) -> str:
 def _escape(value: str) -> str:
     """Text safe to place in one Markdown line or table cell: control characters, invisible
     format characters (a bidirectional override among them), the Unicode line separators, and
-    lone surrogates (which UTF-8 cannot write) become spaces, HTML is escaped, and Markdown's
-    markup characters are backslash-escaped."""
+    lone surrogates (which UTF-8 cannot write) become spaces, `&`, `<`, and `>` become HTML
+    entities, and Markdown's markup characters, `~` among them, are backslash-escaped. Quotes
+    stay as typed: neither needs an escape in Markdown text or a table cell, and an entity for
+    one would have its `#` escaped and show as text."""
     text = "".join(
         " " if unicodedata.category(char) in ("Cc", "Cf", "Cs") or char in "\u2028\u2029" else char
         for char in value
     )
-    text = html.escape(text)
-    for char in ("\\", "`", "*", "_", "[", "]", "|", "#"):
+    text = html.escape(text, quote=False)
+    for char in ("\\", "`", "*", "_", "[", "]", "|", "#", "~"):
         text = text.replace(char, "\\" + char)
     return text

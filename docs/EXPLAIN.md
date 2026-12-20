@@ -20,7 +20,7 @@ Point at those pictures rather than narrating them.
 - That the demo fixtures came off a router. They did not.
 - That it was tested on NX-OS or over SSH. It was not: the one NX-OS node tried never loaded its system in the sandbox, so there is no capture and ncv has never talked to an NX-OS device, which leaves ncv on NX-OS unknown either way; and the sandbox's routers report SSH disabled, and their management addresses gave no answer on port 22 on 2026-11-21 and refused it on 2026-12-19.
 - That the interface status rule detects failed links, or that it caught anything in a live run. It is checked by replaying published captures, whose `oper_status` values were captured live. Each interface that went down in them was one an operator shut, never a failed link. No recorded run's intent named `oper_status`.
-- That the report's note on interfaces whose status changed has run in a lab session, or that it says why an interface went down. It has run only by replay on the published captures, and a shut interface and a failed link both read `down`.
+- That the report's note on interfaces whose status changed has run in a lab session, or that it says why an interface went down. It has run only by replay on the published captures and on snapshots built in the tests, and a shut interface and a failed link both read `down`. Its count of interfaces that report no status is 0 on every published capture, so a count above 0 has been seen only in the tests.
 - That it was tested widely on Catalyst 8000V. It has one run: one image, one simulated lab, reached through the console server.
 
 ## Demo commands
@@ -35,6 +35,9 @@ The demo exits 1 with nine findings across five classes. Open `output/demo/repor
 or the checked-in copy at [docs/artifacts/demo-report.md](artifacts/demo-report.md).
 Each report ends with a note on what the intent did not check: the devices it does not list,
 a count of config lines that changed and that no rule names, and the interfaces whose status
-changed and that no status rule names. Those are notes, not findings.
+changed and that no status rule names. An interface a rule checks the counters of is marked,
+so the reader sees which rule to extend. A device with interfaces that report no status in
+either snapshot gets a count of them. A device not compared says which snapshot lacks its
+data. Those are notes, not findings.
 
 Be precise: this checks post-state against intent and shows pre-state evidence. It does not prove causation, end-to-end reachability, or compatibility with a router image you have not tested.

@@ -127,7 +127,7 @@ def test_every_fixture_day_and_rendered_run_is_named_where_the_docs_list_them(ro
 
 # What ncv.report._escape adds to a Markdown cell, undone. The README shows the demo report without
 # those backslashes, so it reads `V_ADJ` where docs/artifacts/demo-report.md has `V\_ADJ`.
-MARKDOWN_ESCAPE = re.compile(r"\\([\\`*_\[\]|#])")
+MARKDOWN_ESCAPE = re.compile(r"\\([\\`*_\[\]|#~])")
 
 
 def _demo_report(root):

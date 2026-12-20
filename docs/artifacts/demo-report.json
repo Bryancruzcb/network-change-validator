@@ -25,6 +25,14 @@
     "interface_status": {
       "r1": {},
       "r2": {}
+    },
+    "interface_status_unreported": {
+      "r1": 0,
+      "r2": 0
+    },
+    "not_compared": {
+      "config_lines": {},
+      "interface_status": {}
     }
   },
   "findings": [
