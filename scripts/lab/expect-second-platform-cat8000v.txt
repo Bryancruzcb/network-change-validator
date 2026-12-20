@@ -1,11 +1,19 @@
 # The predicted findings of the second-platform run's change comparison (pre vs post) with R3 on
 # cat8000v, written before any capture exists. One finding per line: <policy> <device> <path>.
-# Blank lines and everything after a # are ignored. The three platforms' files predict the same
-# findings: only R3's strings in the intents differ, and no finding names them.
+# Blank lines and everything after a # are ignored.
+#
+# These are the findings of the recorded iosv run's prediction
+# (fixtures/lab-2026-11-21/expect-second-platform-iosv.txt), with each OSPF path at the interface
+# the draft intent (scripts/lab/intent-second-platform-cat8000v.yaml) names, because captures now
+# key OSPF neighbors by interface. The three platforms' files predict the same findings except
+# R3's OSPF line, which names R3's interface on that platform. If the no-change check shows that
+# the draft intent's R3 interface is wrong, correct it here in R3's OSPF line too, or the rerun
+# exits 3.
 #
 # run-second-platform.sh cat8000v checks its change report against this file with
 # check_findings.py, and tests/test_lab_scripts.py reads it to pin the prediction on synthetic
-# snapshots. It moves next to the evidence, with the draft intent, once a run is recorded.
+# snapshots. Once a run is recorded, a copy goes beside its evidence as that run's prediction, and
+# this file stays as the next run's.
 #
 # Nine findings, on the assumption that R3's interface stays up when R1 shuts its own end (CML
 # does not pass carrier across a link). If it goes down too, R3 also loses its connected
@@ -14,8 +22,8 @@
 # only after a capture shows it.
 
 # OSPF: R1 drops R3 at once with its interface; R3 drops R1 on its 4 s dead interval.
-V_ADJ R1 ospf.neighbors.3.3.3.3
-V_ADJ R3 ospf.neighbors.1.1.1.1
+V_ADJ R1 ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3
+V_ADJ R3 ospf.interfaces.GigabitEthernet1.neighbors.1.1.1.1
 
 # eBGP: R1 resets the session with its interface; R3 gives up on its 9 s hold time.
 V_ADJ R1 bgp.vrfs.default.neighbors.10.1.3.3

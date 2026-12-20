@@ -30,3 +30,17 @@ def test_a_bgp_section_keyed_by_vrf_survives_a_write_and_load(tmp_path):
     }
     write_sections(tmp_path, {"bgp": section})
     assert load_snapshot(tmp_path)["bgp"] == section
+
+
+def test_an_ospf_section_keyed_by_interface_survives_a_write_and_load(tmp_path):
+    section = {
+        "r1": {
+            "interfaces": {
+                "Ethernet0/1": {"neighbors": {"2.2.2.2": {"state": "FULL"}}},
+                "0.0.0.1 2.2.2.2": {"neighbors": {"2.2.2.2": {"state": None}}},
+            }
+        },
+        "r2": {"interfaces": {}},
+    }
+    write_sections(tmp_path, {"ospf": section})
+    assert load_snapshot(tmp_path)["ospf"] == section

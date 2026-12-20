@@ -9,50 +9,187 @@ import pytest
 from ncv.normalize import learned_to_mapping, normalize_learn
 
 
-def test_ospf_preserves_parent_interface():
+def _ospf_area(vrf="default", instance="1", area="0.0.0.0", **links):
+    """Genie's OSPF Ops path to one area: `links` maps a link kind (interfaces, virtual_links,
+    sham_links) to {link name: {router id: neighbor record}}."""
+    area_node = {
+        kind: {name: {"neighbors": neighbors} for name, neighbors in named.items()}
+        for kind, named in links.items()
+    }
+    return {vrf: {"address_family": {"ipv4": {"instance": {instance: {"areas": {area: area_node}}}}}}}
+
+
+def test_ospf_files_a_neighbor_under_its_parent_interface():
     data = {
         "info": {
-            "vrf": {
-                "default": {
-                    "address_family": {
-                        "ipv4": {
-                            "instance": {
-                                "1": {
-                                    "areas": {
-                                        "0.0.0.0": {
-                                            "interfaces": {
-                                                "Gi1": {
-                                                    "neighbors": {
-                                                        "10.0.0.2": {"state": "FULL", "address": "10.0.0.2"}
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            "vrf": _ospf_area(interfaces={"Gi1": {"10.0.0.2": {"state": "FULL", "address": "10.0.0.2"}}})
         }
     }
-    neighbor = normalize_learn("r1", "ospf", data)["r1"]["neighbors"]["10.0.0.2"]
-    assert neighbor == {"state": "FULL", "interface": "Gi1"}
+    assert normalize_learn("r1", "ospf", data) == {
+        "r1": {"interfaces": {"Gi1": {"neighbors": {"10.0.0.2": {"state": "FULL"}}}}}
+    }
 
 
-def test_ospf_duplicate_neighbor_is_rejected():
+def test_ospf_one_router_id_on_two_interfaces_is_two_records():
+    data = {
+        "vrf": _ospf_area(
+            interfaces={"Gi1": {"10.0.0.2": {"state": "FULL"}}, "Gi2": {"10.0.0.2": {"state": "INIT"}}}
+        )
+    }
+    assert normalize_learn("r1", "ospf", data)["r1"]["interfaces"] == {
+        "Gi1": {"neighbors": {"10.0.0.2": {"state": "FULL"}}},
+        "Gi2": {"neighbors": {"10.0.0.2": {"state": "INIT"}}},
+    }
+
+
+def test_ospf_one_router_id_in_two_vrfs_on_two_interfaces_is_two_records():
     data = {
         "vrf": {
-            "default": {
-                "interfaces": {
-                    name: {"neighbors": {"10.0.0.2": {"state": "FULL"}}} for name in ("Gi1", "Gi2")
-                }
-            }
+            **_ospf_area(interfaces={"Gi1": {"10.0.0.2": {"state": "full"}}}),
+            **_ospf_area("VRF1", "2", "0.0.0.1", interfaces={"Gi3": {"10.0.0.2": {"state": "full"}}}),
         }
     }
-    with pytest.raises(ValueError, match="ambiguous OSPF"):
+    assert normalize_learn("r1", "ospf", data)["r1"]["interfaces"] == {
+        "Gi1": {"neighbors": {"10.0.0.2": {"state": "full"}}},
+        "Gi3": {"neighbors": {"10.0.0.2": {"state": "full"}}},
+    }
+
+
+def test_ospf_a_virtual_link_and_a_physical_link_to_one_router_are_two_records():
+    # An ABR that is both a physical neighbor and a virtual-link peer; Genie keys a virtual link
+    # "<transit area> <router id>".
+    data = {
+        "vrf": _ospf_area(
+            area="0.0.0.1",
+            interfaces={"GigabitEthernet2": {"10.36.3.3": {"state": "full"}}},
+            virtual_links={"0.0.0.1 10.36.3.3": {"10.36.3.3": {"state": "full"}}},
+        )
+    }
+    assert normalize_learn("r1", "ospf", data)["r1"]["interfaces"] == {
+        "GigabitEthernet2": {"neighbors": {"10.36.3.3": {"state": "full"}}},
+        "0.0.0.1 10.36.3.3": {"neighbors": {"10.36.3.3": {"state": "full"}}},
+    }
+
+
+def test_ospf_a_sham_link_is_keyed_by_its_name():
+    data = {"vrf": _ospf_area(sham_links={"10.229.11.11 10.151.22.22": {"10.151.22.22": {"state": "full"}}})}
+    assert normalize_learn("r1", "ospf", data)["r1"]["interfaces"] == {
+        "10.229.11.11 10.151.22.22": {"neighbors": {"10.151.22.22": {"state": "full"}}}
+    }
+
+
+def test_ospf_the_singular_interface_parent_key_is_still_read():
+    data = {
+        "vrf": {"default": {"interface": {"Gi1": {"neighbors": {"10.0.0.2": {"neighbor_state": "FULL"}}}}}}
+    }
+    assert normalize_learn("r1", "ospf", data)["r1"]["interfaces"] == {
+        "Gi1": {"neighbors": {"10.0.0.2": {"state": "FULL"}}}
+    }
+
+
+def test_ospf_the_same_router_id_twice_under_one_link_name_is_rejected():
+    # The link name is the only key, so the same interface name in two VRFs (or instances, or
+    # areas) cannot hold one router id twice.
+    data = {
+        "vrf": {
+            **_ospf_area(interfaces={"Gi1": {"10.0.0.2": {"state": "full"}}}),
+            **_ospf_area("VRF1", interfaces={"Gi1": {"10.0.0.2": {"state": "full"}}}),
+        }
+    }
+    with pytest.raises(
+        ValueError, match="ambiguous OSPF neighbor 10.0.0.2 on Gi1: in more than one vrf, instance, or area"
+    ):
         normalize_learn("r1", "ospf", data)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"neighbors": {"10.0.0.2": {"state": "FULL"}}},
+        {"vrf": {"default": {"areas": {"0.0.0.0": {"neighbors": {"10.0.0.2": {"state": "FULL"}}}}}}},
+    ],
+)
+def test_ospf_a_neighbor_under_no_link_is_rejected_not_guessed(data):
+    with pytest.raises(
+        ValueError, match="OSPF neighbor 10.0.0.2 is not under an interface, virtual link, or sham link"
+    ):
+        normalize_learn("r1", "ospf", data)
+
+
+def test_ospf_a_records_own_interface_field_is_ignored_for_the_parent_key():
+    # Genie's Ops never puts `interface` in a neighbor record; the parent key is the only source,
+    # so a virtual link is never filed under another name.
+    data = {
+        "vrf": _ospf_area(
+            virtual_links={"0.0.0.1 10.36.3.3": {"10.36.3.3": {"state": "full", "interface": "Gi9"}}}
+        )
+    }
+    assert normalize_learn("r1", "ospf", data)["r1"]["interfaces"] == {
+        "0.0.0.1 10.36.3.3": {"neighbors": {"10.36.3.3": {"state": "full"}}}
+    }
+
+
+@pytest.mark.parametrize(
+    "data", [{"neighbors": {}}, {"vrf": {}}, {"vrf": _ospf_area(interfaces={"Gi1": {}})}]
+)
+def test_ospf_a_device_with_no_neighbors_writes_an_empty_interfaces_map(data):
+    assert normalize_learn("r1", "ospf", data) == {"r1": {"interfaces": {}}}
+
+
+@pytest.mark.parametrize(
+    "data,message",
+    [
+        ({"neighbors": []}, "OSPF neighbors must be a mapping"),
+        ({"vrf": _ospf_area(interfaces={"Gi1": {"10.0.0.2": "FULL"}})}, "invalid OSPF neighbor 10.0.0.2"),
+    ],
+)
+def test_ospf_malformed_neighbors_are_rejected(data, message):
+    with pytest.raises(ValueError, match=message):
+        normalize_learn("r1", "ospf", data)
+
+
+GENIE_OSPF_DATASETS = [
+    ("iosxe", "OspfInfo", 5),
+    ("iosxe", "OspfInfo_custom", 1),
+    ("ios", "OspfInfo", 5),
+    ("nxos", "OspfInfo", 6),
+    ("nxos", "OspfInfo_custom", 3),
+    ("iosxr", "OspfInfo", 4),
+    ("iosxr", "OspfInfo_custom", 2),
+]
+
+
+def _genie_neighbor_records(node, link=None):
+    """Every (link, router id, record) in Genie's OSPF Ops data, found independently of ncv."""
+    if not isinstance(node, dict):
+        return []
+    found = []
+    for key, value in node.items():
+        if key == "neighbors" and isinstance(value, dict):
+            found += [(link, rid, rec) for rid, rec in value.items()]
+        elif key in ("interfaces", "virtual_links", "sham_links") and isinstance(value, dict):
+            found += [item for name, rec in value.items() for item in _genie_neighbor_records(rec, name)]
+        else:
+            found += _genie_neighbor_records(value, link)
+    return found
+
+
+@pytest.mark.parametrize(("os_name", "attribute", "count"), GENIE_OSPF_DATASETS)
+def test_ospf_genie_test_data_normalizes_to_one_record_per_link_and_router_id(os_name, attribute, count):
+    """Genie 26.8's own OSPF Ops test data, replayed through ncv's adapter: every neighbor lands
+    under the link Genie lists it under, none is refused, and no Genie neighbor record carries an
+    `interface` key (the premise for reading the link from the parent key alone)."""
+    pytest.importorskip("genie.libs.ops.ospf")
+    output = pytest.importorskip(f"genie.libs.ops.ospf.{os_name}.tests.ospf_output").OspfOutput
+    data = getattr(output, attribute)
+    records = _genie_neighbor_records(data)
+    assert len(records) == count
+    assert all("interface" not in rec for _, _, rec in records)
+    links = normalize_learn("R1", "ospf", data)["R1"]["interfaces"]
+    assert sum(len(link["neighbors"]) for link in links.values()) == count
+    assert {(link, rid): rec["state"] for link, rid, rec in records} == {
+        (link, rid): rec["state"] for link, node in links.items() for rid, rec in node["neighbors"].items()
+    }
 
 
 def test_bgp_session_state_vrf_and_remote_as_are_normalized():

@@ -5,8 +5,9 @@
 # findings. One finding per line: <policy> <device> <path>. Blank lines and everything after a #
 # are ignored.
 #
-# run-ospf-deadtimer.sh checks its change report against this file with check_findings.py, and
-# tests/test_lab_scripts.py reads it to pin the prediction on synthetic snapshots.
+# This file is the recorded run's prediction, and tests/test_lab_evidence.py holds it to the
+# recorded captures. Captures now key OSPF neighbors by interface, so the next run's prediction
+# is scripts/lab/expect-ospf-deadtimer.txt.
 
 V_ADJ R1 ospf.neighbors.2.2.2.2  # gone: R1's dead timer ran out
 V_ADJ R2 ospf.neighbors.1.1.1.1  # listed in INIT: R2 still hears R1

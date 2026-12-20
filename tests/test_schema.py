@@ -94,3 +94,91 @@ def test_a_bgp_vrfs_or_neighbors_value_that_is_not_an_object_is_refused(tmp_path
     (tmp_path / "bgp.json").write_text(json.dumps({"r1": node}))
     with pytest.raises(ValueError, match=re.escape(where)):
         load_snapshot(tmp_path)
+
+
+# OSPF snapshots keyed by interface, built here: the published fixtures keep the flat shape.
+BY_INTERFACE = {
+    "r1": {
+        "interfaces": {
+            "Ethernet0/1": {"neighbors": {"2.2.2.2": {"state": "FULL"}}},
+            "0.0.0.1 10.36.3.3": {"neighbors": {"2.2.2.2": {"state": None}}},
+        }
+    },
+    "r2": {"interfaces": {}},
+}
+
+
+def test_ospf_section_keyed_by_interface_loads(tmp_path):
+    (tmp_path / "ospf.json").write_text(json.dumps(BY_INTERFACE))
+    assert load_snapshot(tmp_path)["ospf"] == BY_INTERFACE
+
+
+def test_ospf_flat_section_still_loads(tmp_path):
+    flat = {
+        "r1": {"neighbors": {"2.2.2.2": {"state": "FULL", "interface": "Ethernet0/1"}}},
+        "r2": {"neighbors": {}},
+    }
+    (tmp_path / "ospf.json").write_text(json.dumps(flat))
+    assert load_snapshot(tmp_path)["ospf"] == flat
+
+
+def test_ospf_node_with_both_neighbors_and_interfaces_is_refused(tmp_path):
+    (tmp_path / "ospf.json").write_text(json.dumps({"r1": {"neighbors": {}, "interfaces": {}}}))
+    with pytest.raises(ValueError, match=r"ospf\.json\.r1: has both neighbors and interfaces"):
+        load_snapshot(tmp_path)
+
+
+@pytest.mark.parametrize("interface_field", ["Ethernet0/1", "Ethernet0/2", None])
+def test_an_interface_field_inside_a_by_interface_record_is_refused(tmp_path, interface_field):
+    record = {"state": "FULL", "interface": interface_field}
+    (tmp_path / "ospf.json").write_text(
+        json.dumps({"r1": {"interfaces": {"Ethernet0/1": {"neighbors": {"2.2.2.2": record}}}}})
+    )
+    field = re.escape(
+        "ospf.json.r1.interfaces.Ethernet0/1.neighbors.2.2.2.2.interface: "
+        "the interface is the key, not a field"
+    )
+    with pytest.raises(ValueError, match=field):
+        load_snapshot(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "node,where",
+    [
+        pytest.param(
+            {"interfaces": []}, "ospf.json.r1.interfaces: expected a JSON object", id="interfaces-list"
+        ),
+        pytest.param(
+            {"interfaces": {"Ethernet0/1": "up"}},
+            "ospf.json.r1.interfaces.Ethernet0/1: expected a JSON object",
+            id="link-text",
+        ),
+        pytest.param(
+            {"interfaces": {"Ethernet0/1": {"neighbors": []}}},
+            "ospf.json.r1.interfaces.Ethernet0/1.neighbors: expected a JSON object",
+            id="link-neighbors-list",
+        ),
+        pytest.param(
+            {"interfaces": {"Ethernet0/1": {"neighbors": {"2.2.2.2": "FULL"}}}},
+            "ospf.json.r1.interfaces.Ethernet0/1.neighbors.2.2.2.2: expected a JSON object",
+            id="record-text",
+        ),
+        pytest.param(
+            {"interfaces": {"Ethernet0/1": {"neighbors": {"2.2.2.2": {"state": 8}}}}},
+            "ospf.json.r1.interfaces.Ethernet0/1.neighbors.2.2.2.2.state: expected a string or null",
+            id="state-number",
+        ),
+        pytest.param(
+            {"neighbors": []}, "ospf.json.r1.neighbors: expected a JSON object", id="flat-neighbors-list"
+        ),
+        pytest.param(
+            {"neighbors": {"2.2.2.2": {"interface": 1}}},
+            "ospf.json.r1.neighbors.2.2.2.2.interface: expected a string or null",
+            id="flat-interface-number",
+        ),
+    ],
+)
+def test_an_ospf_value_of_the_wrong_type_is_refused(tmp_path, node, where):
+    (tmp_path / "ospf.json").write_text(json.dumps({"r1": node}))
+    with pytest.raises(ValueError, match=re.escape(where)):
+        load_snapshot(tmp_path)

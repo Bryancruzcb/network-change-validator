@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, Literal
 
 from .intent import Adjacency, Intent
 
@@ -55,14 +55,79 @@ def _device_set(snap: dict[str, Any]) -> set[str]:
     return names
 
 
-def _neighbor(snap: dict[str, Any], protocol: str, device: str, neighbor: str) -> dict[str, Any] | None:
-    return (snap.get(protocol, {}).get(device, {}).get("neighbors", {})).get(neighbor)
+# How a rule reads one snapshot's OSPF data: the flat (legacy) record, the record on the link the
+# rule names, or the records on every link that lists the router id.
+OspfReading = Literal["flat", "named_link", "every_link"]
+
+
+def _ospf_node(snap: dict[str, Any], device: str) -> dict[str, Any]:
+    return (snap.get("ospf") or {}).get(device) or {}
+
+
+def _ospf_keyed_by_interface(node: dict[str, Any]) -> bool:
+    # Only the older flat snapshots hold a "neighbors" map directly under the device. Anything
+    # else, an "interfaces" map, an empty object, or a device missing from the section, is read by
+    # interface, so a rule for a device with no data gets the same path a current capture gives it.
+    return "neighbors" not in node
+
+
+def _full(record: dict[str, Any] | None) -> bool:
+    """FULL, with or without the DR role IOS writes after a slash (FULL/DR, FULL/BDR, FULL/  -)."""
+    return str((record or {}).get("state", "")).lower().split("/")[0].strip() == "full"
 
 
 def _ospf_compliant(adj: Adjacency, after: dict[str, Any] | None) -> bool:
+    """A flat (legacy) record carries its interface inside it, so a named interface is checked here."""
     record = after or {}
-    state = str(record.get("state", "")).lower().split("/")[0].strip()
-    return state == "full" and (not adj.interface or record.get("interface") == adj.interface)
+    return _full(record) and (not adj.interface or record.get("interface") == adj.interface)
+
+
+def _link_neighbors(links: dict[str, Any], link: str) -> dict[str, Any]:
+    return (links.get(link) or {}).get("neighbors") or {}
+
+
+def _ospf_evidence(snap: dict[str, Any], adj: Adjacency) -> tuple[Any, str, OspfReading]:
+    """What one snapshot holds for an OSPF adjacency rule: (evidence, path, how it was read).
+
+    By interface, a rule that names an interface reads only that link's record, so a record for
+    the same router id on another link never changes its outcome. A rule that names none reads
+    every link that lists the router id, as {"interfaces": {link: record}}, or None when no link
+    does. The evidence and the path depend only on the rule and this snapshot's own data.
+    """
+    node = _ospf_node(snap, adj.device)
+    if not _ospf_keyed_by_interface(node):
+        return (node.get("neighbors") or {}).get(adj.neighbor), f"ospf.neighbors.{adj.neighbor}", "flat"
+    links = node.get("interfaces") or {}
+    if adj.interface:
+        record = _link_neighbors(links, adj.interface).get(adj.neighbor)
+        return record, f"ospf.interfaces.{adj.interface}.neighbors.{adj.neighbor}", "named_link"
+    listed = {
+        link: _link_neighbors(links, link)[adj.neighbor]
+        for link in links
+        if adj.neighbor in _link_neighbors(links, link)
+    }
+    evidence = {"interfaces": listed} if listed else None
+    return evidence, f"ospf.interfaces.*.neighbors.{adj.neighbor}", "every_link"
+
+
+def _ospf_rule_compliant(adj: Adjacency, after: Any, reading: OspfReading) -> bool:
+    if reading == "flat":
+        return _ospf_compliant(adj, after)
+    if reading == "named_link":
+        return _full(after)
+    # Listed on at least one link, and FULL on every link that lists it.
+    return after is not None and all(_full(record) for record in after["interfaces"].values())
+
+
+def _ospf_why(adj: Adjacency, reading: OspfReading) -> str:
+    """A flat record and a named link keep the wording the rule always had."""
+    if reading == "every_link":
+        return (
+            f"required OSPF neighbor {adj.neighbor} must be listed, and FULL on every interface that lists it"
+        )
+    return f"required OSPF neighbor {adj.neighbor} must be FULL" + (
+        f" on {adj.interface}" if adj.interface else ""
+    )
 
 
 def _bgp_session_compliant(adj: Adjacency, record: dict[str, Any] | None) -> bool:
@@ -127,19 +192,16 @@ def _bgp_why(adj: Adjacency, vrf: str | None) -> str:
 def _adjacencies(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Finding]:
     out: list[Finding] = []
     for adj in intent.adjacencies:
+        # For both protocols the path comes from the post snapshot; the pre evidence is looked up
+        # against the pre snapshot's own shape, since a legacy pre can meet a current post.
         if adj.protocol == "ospf":
-            before = _neighbor(pre, adj.protocol, adj.device, adj.neighbor)
-            after = _neighbor(post, adj.protocol, adj.device, adj.neighbor)
-            if _ospf_compliant(adj, after):
+            before, _, _ = _ospf_evidence(pre, adj)
+            after, path, reading = _ospf_evidence(post, adj)
+            if _ospf_rule_compliant(adj, after, reading):
                 continue
-            path = f"{adj.protocol}.neighbors.{adj.neighbor}"
-            why = f"required OSPF neighbor {adj.neighbor} must be FULL" + (
-                f" on {adj.interface}" if adj.interface else ""
-            )
+            why = _ospf_why(adj, reading)
             action = "inspect peer state and interface configuration in the lab"
         else:
-            # The path comes from the post snapshot; the pre evidence is looked up against the
-            # pre snapshot's own shape, since a legacy pre can meet a by-VRF post.
             before, _, _ = _bgp_evidence(pre, adj)
             after, path, vrf = _bgp_evidence(post, adj)
             if _bgp_rule_compliant(adj, after, vrf):

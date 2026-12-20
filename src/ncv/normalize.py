@@ -12,7 +12,7 @@ def normalize_learn(device: str, feature: str, blob: Any) -> dict[str, Any]:
     if isinstance(data.get("info"), dict):
         data = data["info"]
     if feature == "ospf":
-        payload = {"neighbors": _ospf_neighbors(data)}
+        payload = _ospf_neighbors(data)
     elif feature == "bgp":
         payload = _bgp_neighbors(data)
     elif feature == "routing":
@@ -41,12 +41,26 @@ def learned_to_mapping(blob: Any) -> dict[str, Any]:
     )
 
 
+# The maps Genie's OSPF Ops model lists neighbors under, each keyed by its link's name. A virtual
+# link is keyed "<transit area> <router id>" and a sham link "<local> <remote>".
+_OSPF_LINK_KEYS = ("interfaces", "interface", "virtual_links", "sham_links")
+
+
 def _ospf_neighbors(data: dict[str, Any]) -> dict[str, Any]:
+    """Key OSPF neighbors by the link they are seen on, as Genie's Ops model lists them.
+
+    Genie 26.8 puts every neighbor at `vrf.<vrf>.address_family.ipv4.instance.<instance>.areas.
+    <area>.{interfaces|virtual_links|sham_links}.<link>.neighbors.<router id>` on iosxe, ios,
+    nxos, and iosxr, and its own test data holds one router id on a physical link and a virtual
+    link. The link's key is the only source of its name: no Genie neighbor record carries an
+    `interface` field. There is no VRF, instance, or area level, so the same router id twice
+    under one link name is refused, as is a neighbor under no link at all.
+    """
     if not any(key in data for key in ("neighbors", "vrf")):
         raise ValueError("unsupported OSPF data: expected neighbors or vrf")
-    found: dict[str, Any] = {}
+    links: dict[str, dict[str, Any]] = {}
 
-    def walk(node: Any, interface: str | None = None) -> None:
+    def walk(node: Any, link: str | None = None) -> None:
         if not isinstance(node, dict):
             return
         for key, value in node.items():
@@ -56,21 +70,28 @@ def _ospf_neighbors(data: dict[str, Any]) -> dict[str, Any]:
                 for neighbor, rec in value.items():
                     if not isinstance(rec, dict):
                         raise ValueError(f"invalid OSPF neighbor {neighbor}")
-                    normalized = {
-                        "state": rec.get("state", rec.get("neighbor_state", rec.get("adj_state"))),
-                        "interface": rec.get("interface", interface),
-                    }
+                    # Genie always nests neighbors under a link; guessing one would hide a shape change.
+                    if link is None:
+                        raise ValueError(
+                            f"OSPF neighbor {neighbor} is not under an interface, virtual link, or sham link"
+                        )
+                    found = links.setdefault(link, {})
                     if str(neighbor) in found:
-                        raise ValueError(f"ambiguous OSPF neighbor {neighbor}: multiple interfaces/VRFs")
-                    found[str(neighbor)] = normalized
-            elif key in ("interfaces", "interface") and isinstance(value, dict):
+                        raise ValueError(
+                            f"ambiguous OSPF neighbor {neighbor} on {link}: "
+                            "in more than one vrf, instance, or area"
+                        )
+                    found[str(neighbor)] = {
+                        "state": rec.get("state", rec.get("neighbor_state", rec.get("adj_state")))
+                    }
+            elif key in _OSPF_LINK_KEYS and isinstance(value, dict):
                 for name, record in value.items():
                     walk(record, str(name))
             else:
-                walk(value, interface)
+                walk(value, link)
 
     walk(data)
-    return found
+    return {"interfaces": {link: {"neighbors": found} for link, found in links.items()}}
 
 
 def _bgp_neighbors(data: dict[str, Any]) -> dict[str, Any]:

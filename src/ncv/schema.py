@@ -47,6 +47,33 @@ def _bgp_node(node: dict[str, Any], loc: str) -> None:
         _bgp_records(node.get("neighbors", {}), f"{loc}.neighbors", False)
 
 
+def _ospf_records(neighbors: Any, where: str, keyed_by_interface: bool) -> None:
+    """Check one map of OSPF neighbor records; both stored shapes share it, only the interface
+    field differs."""
+    for neighbor, rec in _object(neighbors, where).items():
+        path = f"{where}.{neighbor}"
+        rec = _object(rec, path)
+        if keyed_by_interface and "interface" in rec:
+            # Policy reads the link from the key, so a field here would be silently ignored even
+            # when it names another interface.
+            raise ValueError(f"{path}.interface: the interface is the key, not a field")
+        _text_fields(rec, ("state",) if keyed_by_interface else ("state", "interface"), path)
+
+
+def _ospf_node(node: dict[str, Any], loc: str) -> None:
+    # New captures key neighbors by the link they are seen on, so one router id can sit on two
+    # links. Older snapshots keep one flat record per router id with the interface inside it; they
+    # still load. A node holding both would leave a neighbor's link ambiguous, so it is refused.
+    if "neighbors" in node and "interfaces" in node:
+        raise ValueError(f"{loc}: has both neighbors and interfaces")
+    if "interfaces" in node:
+        for link, rec in _object(node["interfaces"], f"{loc}.interfaces").items():
+            path = f"{loc}.interfaces.{link}"
+            _ospf_records(_object(rec, path).get("neighbors", {}), f"{path}.neighbors", True)
+    else:
+        _ospf_records(node.get("neighbors", {}), f"{loc}.neighbors", False)
+
+
 def validate_section(name: str, section: Any, where: str) -> None:
     for device, node in _object(section, where).items():
         loc = f"{where}.{device}"
@@ -54,9 +81,7 @@ def validate_section(name: str, section: Any, where: str) -> None:
         if name == "config":
             _text_fields(node, ("running",), loc)
         elif name == "ospf":
-            for neighbor, rec in _object(node.get("neighbors", {}), f"{loc}.neighbors").items():
-                path = f"{loc}.neighbors.{neighbor}"
-                _text_fields(_object(rec, path), ("state", "interface"), path)
+            _ospf_node(node, loc)
         elif name == "bgp":
             _bgp_node(node, loc)
         elif name == "routing":

@@ -15,9 +15,10 @@
 # routes to the peer loopbacks, and, seconds later, the iBGP sessions and the prefixes learned
 # over them. Post capture and compare, remove the ACL, wait for FULL and for the sessions,
 # restored capture and compare. The predicted findings of the change comparison are in
-# fixtures/lab-2026-11-21/expect-ibgp.txt, and scripts/lab/README.md explains them; the script
-# exits 0 only when every comparison exits as predicted and the change comparison finds exactly
-# those findings, 3 when it ran to the end but one did not, and 1 when it stopped early.
+# scripts/lab/expect-ibgp.txt: the recorded run's prediction (beside its evidence, as made), with
+# the OSPF paths keyed by interface as captures now are. scripts/lab/README.md explains them; the
+# script exits 0 only when every comparison exits as predicted and the change comparison finds
+# exactly those findings, 3 when it ran to the end but one did not, and 1 when it stopped early.
 #
 # Packet evidence: right before the change, scripts/lab/cml_capture.py starts a capture of
 # `ip proto 89 or tcp port 179` (OSPF and BGP) on the R1-R2 link through the CML API, with the
@@ -63,7 +64,7 @@ ctl wait-ibgp-down 60 || step "an iBGP session still shows Established, capturin
 step "9/11 post capture and compare (expect exit 1)"
 snap post || { step "post capture failed; the ACL is still on R1, run scripts/lab/change.sh deadtimer-undo, or let the next run's labctl.py reset remove it"; exit 1; }
 compare pre post change; expect_exit change 1 "$?"
-expect_findings change "$out-change" fixtures/lab-2026-11-21/expect-ibgp.txt
+expect_findings change "$out-change" scripts/lab/expect-ibgp.txt
 step "10/11 undo: remove the ACL, wait for FULL, then for both iBGP sessions to learn a prefix again"
 ctl ospf-unblock || { step "undo failed; run scripts/lab/change.sh deadtimer-undo, or let the next run's labctl.py reset remove it"; exit 1; }
 ctl wait-full 180 || step "neighbors not FULL yet, going on"

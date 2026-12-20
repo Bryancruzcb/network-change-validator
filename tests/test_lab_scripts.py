@@ -14,10 +14,14 @@ produce, on synthetic snapshots shaped like the 2026-09-12 captures. That predic
 written before the run; the 2026-09-18 run matched it, and tests/test_lab_evidence.py replays
 the real captures. The OSPF dead-timer run, the iBGP run, and the BGP VRF run were prepared the
 same way before they ran on 2026-11-21, and in each run the change comparison matched its
-prediction. The predictions are pinned here on synthetic snapshots built through ncv's own
-adapter from Genie-shaped data, and the predicted change findings are read from the
-expect-<run>.txt file each run script checks its report against, kept with the run's evidence
-in fixtures/lab-2026-11-21. The next tests pin what `labctl.py reset` would send, on the
+prediction. Each recorded prediction stays as made, beside the run's evidence in
+fixtures/lab-2026-11-21, and tests/test_lab_evidence.py holds it to the recorded captures.
+Captures now key OSPF neighbors by interface, so the next run of each script has its own
+prediction in scripts/lab/expect-<run>.txt, which the run script checks its report against: the
+recorded findings with each OSPF path rewritten to the interface the intent names, as a test
+here checks line by line. The predictions are pinned here on synthetic snapshots built through
+ncv's own adapter from Genie-shaped data, and the predicted change findings are read from the
+file the run script checks. The next tests pin what `labctl.py reset` would send, on the
 published configs and on ones built here; tests/test_labctl_commands.py runs the commands on a
 fake lab. Then come the SSH testbed example, the read-only probe, and the order of the prepared
 SSH path run. After those come the second-platform run, recorded with R3 on IOSv: R1's side of
@@ -1030,12 +1034,16 @@ def _bgp_diff(root, tmp_path, before, after, label, intent=None):
     return code, sorted((f["policy_id"], f["device"], f["path"]) for f in findings)
 
 
-# Where a run's intent and predicted findings live: next to its evidence once the run is
-# recorded, and in scripts/lab until then. Of the second-platform run's three platforms only
-# iosv has a recorded run; run-second-platform.sh makes the same choice in its own `case`.
+# Where a run's intent and predictions live. A recorded run keeps its intent and the prediction
+# it was checked against beside its evidence. The prediction for a run's next attempt is in
+# scripts/lab, because captures now key OSPF neighbors by interface and the recorded files name
+# the flat OSPF paths. Of the second-platform run's three platforms only iosv has a recorded
+# run, so only its intent is beside evidence; run-second-platform.sh makes the same choice in
+# its own `case`.
 RECORDED = ("fixtures", "lab-2026-11-21")
 UNRECORDED = ("scripts", "lab")
-SECOND_PLATFORM_DIRS = {"nxosv9000": UNRECORDED, "cat8000v": UNRECORDED, "iosv": RECORDED}
+NEXT = UNRECORDED
+SECOND_PLATFORM_INTENT_DIRS = {"nxosv9000": UNRECORDED, "cat8000v": UNRECORDED, "iosv": RECORDED}
 
 
 def _expected(root, *parts):
@@ -1283,13 +1291,14 @@ OSPF_ACL_ON_R1 = [
 def test_deadtimer_run_prediction_on_synthetic_snapshots(root, tmp_path):
     """R1 deletes its neighbor when the dead timer runs out; R2 still hears R1 and holds its
     neighbor in INIT. The two sides differ, both are caught, and nothing else moves. The
-    findings are the ones in expect-ospf-deadtimer.txt, which the run script checks too."""
+    findings are the ones in scripts/lab/expect-ospf-deadtimer.txt, which the run script checks
+    too, each at the interface the intent names."""
     intent = root.joinpath(*DEADTIMER_INTENT)
     pre, post = tmp_path / "pre", tmp_path / "post"
     full = {"R1": {"2.2.2.2": "full"}, "R2": {"1.1.1.1": "full"}}
     _write_ospf_snapshot(pre, full, FAST_HELLO, FAST_HELLO)
     _write_ospf_snapshot(post, {"R1": {}, "R2": {"1.1.1.1": "init"}}, FAST_HELLO + OSPF_ACL_ON_R1, FAST_HELLO)
-    expected = _expected(root, *RECORDED, "expect-ospf-deadtimer.txt")
+    expected = _expected(root, *NEXT, "expect-ospf-deadtimer.txt")
     assert len(expected) == 2
     assert _bgp_diff(root, tmp_path, pre, pre, "baseline", intent) == (0, [])
     assert _bgp_diff(root, tmp_path, pre, post, "change", intent) == (1, expected)
@@ -1298,8 +1307,8 @@ def test_deadtimer_run_prediction_on_synthetic_snapshots(root, tmp_path):
     report = json.loads((tmp_path / "report-change" / "report.json").read_text(encoding="utf-8"))
     after = {(f["device"], f["path"]): f["after"] for f in report["findings"]}
     assert after == {
-        ("R1", "ospf.neighbors.2.2.2.2"): None,
-        ("R2", "ospf.neighbors.1.1.1.1"): {"state": "init", "interface": "Ethernet0/1"},
+        ("R1", "ospf.interfaces.Ethernet0/1.neighbors.2.2.2.2"): None,
+        ("R2", "ospf.interfaces.Ethernet0/1.neighbors.1.1.1.1"): {"state": "init"},
     }
 
 
@@ -1494,7 +1503,7 @@ ESTABLISHED = {"R1": "Established", "R2": "Established"}
 def test_ibgp_run_prediction_on_synthetic_snapshots(root, tmp_path):
     """One cause, three layers: the ACL ends OSPF, so each router loses the route to its peer's
     loopback, the iBGP session over it, and the prefix learned through that session. Both
-    routers, the eight findings in expect-ibgp.txt, and still no V_DRIFT: no rule names the
+    routers, the eight findings in scripts/lab/expect-ibgp.txt, and still no V_DRIFT: no rule names the
     ACL."""
     intent = root.joinpath(*IBGP_INTENT)
     pre, post = tmp_path / "pre", tmp_path / "post"
@@ -1504,14 +1513,14 @@ def test_ibgp_run_prediction_on_synthetic_snapshots(root, tmp_path):
     ]
     ospf_after = {"R1": {}, "R2": {"1.1.1.1": "init"}}
     _write_ibgp_snapshot(post, ospf_after, {"R1": "Idle", "R2": "Idle"}, lost, OSPF_ACL_ON_R1)
-    expected = _expected(root, *RECORDED, "expect-ibgp.txt")
+    expected = _expected(root, *NEXT, "expect-ibgp.txt")
     assert len(expected) == 8
     assert _bgp_diff(root, tmp_path, pre, pre, "baseline", intent) == (0, [])
     assert _bgp_diff(root, tmp_path, pre, post, "change", intent) == (1, expected)
     report = json.loads((tmp_path / "report-change" / "report.json").read_text(encoding="utf-8"))
     after = {(f["device"], f["path"]): f["after"] for f in report["findings"]}
-    assert after[("R1", "ospf.neighbors.2.2.2.2")] is None
-    assert after[("R2", "ospf.neighbors.1.1.1.1")]["state"] == "init"
+    assert after[("R1", "ospf.interfaces.Ethernet0/1.neighbors.2.2.2.2")] is None
+    assert after[("R2", "ospf.interfaces.Ethernet0/1.neighbors.1.1.1.1")] == {"state": "init"}
     assert after[("R1", "bgp.vrfs.default.neighbors.10.255.255.2")] == {"state": "Idle", "remote_as": 65010}
     assert after[("R2", "routing.vrfs.default.routes.172.16.1.0/24")] is None
 
@@ -2115,19 +2124,20 @@ def test_reset_after_the_second_platform_run_removes_bgp_ospf_and_returns_ethern
 
 
 @pytest.mark.parametrize(
-    ("script", "expected"),
+    ("script", "expected", "expect_dir"),
     [
-        ("run-ospf-deadtimer.sh", "expect-ospf-deadtimer.txt"),
-        ("run-ibgp.sh", "expect-ibgp.txt"),
-        ("run-bgp-vrf.sh", "expect-bgp-vrf.txt"),
+        ("run-ospf-deadtimer.sh", "expect-ospf-deadtimer.txt", NEXT),
+        ("run-ibgp.sh", "expect-ibgp.txt", NEXT),
+        ("run-bgp-vrf.sh", "expect-bgp-vrf.txt", RECORDED),
     ],
 )
-def test_each_recorded_run_checks_its_change_findings_against_the_files_beside_its_evidence(
-    root, script, expected
+def test_each_recorded_run_checks_its_change_findings_against_its_next_prediction(
+    root, script, expected, expect_dir
 ):
-    """The run script and the prediction test read one file, kept with the intent beside the
-    run's evidence, and the shared helpers do the reset and the packet capture, so an early exit
-    stops the capture and a failed reset stops the run."""
+    """The run script and the prediction test read one file, and the shared helpers do the reset
+    and the packet capture, so an early exit stops the capture and a failed reset stops the run.
+    The intent stays beside the run's evidence. A run with an OSPF finding reads its next run's
+    prediction from scripts/lab; the BGP VRF run has none, so it still reads its recorded file."""
     text = (root / "scripts" / "lab" / script).read_text(encoding="utf-8")
     run = expected.removeprefix("expect-").removesuffix(".txt")
     header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()[1:3])
@@ -2135,8 +2145,11 @@ def test_each_recorded_run_checks_its_change_findings_against_the_files_beside_i
     assert (root / "fixtures" / "lab-2026-11-21" / run).is_dir()
     assert f"\nintent=fixtures/lab-2026-11-21/intent-{run}.yaml\n" in text
     assert (root.joinpath(*RECORDED, f"intent-{run}.yaml")).is_file()
-    assert f'expect_findings change "$out-change" fixtures/lab-2026-11-21/{expected}\n' in text
-    assert root.joinpath(*RECORDED, expected).is_file()
+    assert f'expect_findings change "$out-change" {"/".join(expect_dir)}/{expected}\n' in text
+    assert root.joinpath(*expect_dir, expected).is_file()
+    assert root.joinpath(*RECORDED, expected).is_file()  # the recorded prediction stays as made
+    has_ospf = any(path.startswith("ospf.") for _, _, path in _expected(root, *RECORDED, expected))
+    assert has_ospf == (expect_dir == NEXT)
     assert text.index('compare pre post change; expect_exit change 1 "$?"') < text.index("expect_findings")
     assert "\nlab_reset\n" in text
     assert "ctl reset" not in text
@@ -2247,11 +2260,17 @@ PLATFORMS = ("nxosv9000", "cat8000v", "iosv")
 
 
 def _second_platform_intent(root, platform):
-    return root.joinpath(*SECOND_PLATFORM_DIRS[platform], f"intent-second-platform-{platform}.yaml")
+    return root.joinpath(*SECOND_PLATFORM_INTENT_DIRS[platform], f"intent-second-platform-{platform}.yaml")
 
 
 def _second_platform_expect(platform):
-    return (*SECOND_PLATFORM_DIRS[platform], f"expect-second-platform-{platform}.txt")
+    """The prediction the next run on `platform` checks; iosv's recorded one stays beside its
+    evidence as made."""
+    return (*NEXT, f"expect-second-platform-{platform}.txt")
+
+
+def _without_r3_ospf(findings):
+    return [finding for finding in findings if not (finding[1] == "R3" and finding[2].startswith("ospf."))]
 
 
 def test_labctl_r3_link_lines_for_r1(root):
@@ -2433,8 +2452,9 @@ def test_second_platform_run_prediction_on_synthetic_snapshots(root, tmp_path, p
     """One link shut from R1's end, seen from both: R1 drops OSPF and BGP with its interface and
     loses the link's connected route with what it learned from R3; R3, whose interface stays up,
     gives up on R1 on its own timers and loses what it learned from R1, but keeps its connected
-    route. The nine findings in expect-second-platform-<platform>.txt, the same for every
-    platform; the restored capture is compliant again."""
+    route. The nine findings in scripts/lab/expect-second-platform-<platform>.txt, the same for
+    every platform except R3's OSPF line, which names that platform's interface; the restored
+    capture is compliant again."""
     intent = _second_platform_intent(root, platform)
     interface = _load_script(root, "cml_lab.py").PLATFORM_TABLE[platform].first_interface
     pre, post, restored = tmp_path / "pre", tmp_path / "post", tmp_path / "restored"
@@ -2443,12 +2463,16 @@ def test_second_platform_run_prediction_on_synthetic_snapshots(root, tmp_path, p
     _write_r3_snapshot(restored, platform, interface)
     expected = _expected(root, *_second_platform_expect(platform))
     assert len(expected) == 9
-    assert _expected(root, *_second_platform_expect("nxosv9000")) == expected
+    for other in PLATFORMS:
+        others = _expected(root, *_second_platform_expect(other))
+        assert _without_r3_ospf(others) == _without_r3_ospf(expected)
+    assert ("V_ADJ", "R3", f"ospf.interfaces.{interface}.neighbors.1.1.1.1") in expected
     assert _bgp_diff(root, tmp_path, pre, pre, "baseline", intent) == (0, [])
     assert _bgp_diff(root, tmp_path, pre, post, "change", intent) == (1, expected)
     report = json.loads((tmp_path / "report-change" / "report.json").read_text(encoding="utf-8"))
     after = {(f["device"], f["path"]): f["after"] for f in report["findings"]}
-    assert after[("R1", "ospf.neighbors.3.3.3.3")] is None
+    assert after[("R1", "ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3")] is None
+    assert after[("R3", f"ospf.interfaces.{interface}.neighbors.1.1.1.1")] is None
     assert after[("R3", "bgp.vrfs.default.neighbors.10.1.3.1")] == {
         "state": R3_FORMS[platform]["down"],
         "remote_as": 65001,
@@ -2458,6 +2482,57 @@ def test_second_platform_run_prediction_on_synthetic_snapshots(root, tmp_path, p
         captured = json.loads((pre / "interface.json").read_text(encoding="utf-8"))["R3"]["interfaces"]
         assert captured["Ethernet1/2"] == {"oper_status": None, "in_errors": None, "crc": None}
         assert captured["Ethernet1/1"] == {"oper_status": "up", "in_errors": 0, "crc": 0}
+
+
+# Each next-run prediction in scripts/lab with an OSPF line, with the recorded prediction it
+# comes from and the intent that names each OSPF rule's interface.
+NEXT_PREDICTIONS = {
+    "expect-ospf-deadtimer.txt": ("expect-ospf-deadtimer.txt", (*RECORDED, "intent-ospf-deadtimer.yaml")),
+    "expect-ibgp.txt": ("expect-ibgp.txt", (*RECORDED, "intent-ibgp.yaml")),
+    **{
+        f"expect-second-platform-{platform}.txt": (
+            "expect-second-platform-iosv.txt",
+            (*SECOND_PLATFORM_INTENT_DIRS[platform], f"intent-second-platform-{platform}.yaml"),
+        )
+        for platform in PLATFORMS
+    },
+}
+
+
+@pytest.mark.parametrize("name", sorted(NEXT_PREDICTIONS))
+def test_each_next_prediction_is_its_recorded_twin_with_the_ospf_paths_keyed_by_interface(root, name):
+    """Every finding but the OSPF ones is the recorded prediction's, and each OSPF line is the
+    recorded `ospf.neighbors.<router id>` rewritten to `ospf.interfaces.<interface>.neighbors.<router
+    id>`, with the interface this file's intent names for that device and neighbor. So an R3
+    interface corrected in a draft intent fails here until R3's OSPF line follows it."""
+    twin_name, intent_parts = NEXT_PREDICTIONS[name]
+    upcoming = _expected(root, *NEXT, name)
+    twin = _expected(root, *RECORDED, twin_name)
+    interfaces = {
+        (a.device, a.neighbor): a.interface
+        for a in load_intent(root.joinpath(*intent_parts)).adjacencies
+        if a.protocol == "ospf"
+    }
+    flat = [finding for finding in twin if finding[2].startswith("ospf.neighbors.")]
+    assert flat, twin_name
+    assert [f for f in upcoming if not f[2].startswith("ospf.")] == [f for f in twin if f not in flat]
+    rewritten = []
+    for policy, device, path in flat:
+        neighbor = path.removeprefix("ospf.neighbors.")
+        interface = interfaces[(device, neighbor)]
+        assert interface and not re.search(r"\s", interface), (device, neighbor)
+        rewritten.append((policy, device, f"ospf.interfaces.{interface}.neighbors.{neighbor}"))
+    assert [f for f in upcoming if f[2].startswith("ospf.")] == sorted(rewritten)
+
+
+def test_the_second_platform_stop_message_names_the_prediction_to_correct_with_the_intent(root):
+    """A wrong R3 interface string in a draft intent is also in R3's OSPF line of that platform's
+    prediction, so correcting the intent alone would make the rerun exit 3."""
+    text = (root / "scripts" / "lab" / "run-second-platform.sh").read_text(encoding="utf-8")
+    stop = next(line for line in text.splitlines() if "no-change check exited $rc" in line)
+    assert "correct a draft intent" in stop
+    assert "scripts/lab/expect-second-platform-$platform.txt" in stop
+    assert "R3's OSPF line" in stop
 
 
 def test_a_capture_whose_r3_says_connected_fails_the_nxos_intents_no_change_check(root, tmp_path):
@@ -2537,7 +2612,7 @@ def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the
         "sleep 15\n",
         "snap post ",
         'compare pre post change; expect_exit change 1 "$?"',
-        'expect_findings change "$out-change" "$files_dir/expect-second-platform-$platform.txt"',
+        'expect_findings change "$out-change" "scripts/lab/expect-second-platform-$platform.txt"',
         "ctl r3-noshut ",
         "ctl wait-r3-up 300 ",
         "snap restored ",
@@ -2547,12 +2622,14 @@ def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the
     positions = [text.index(step) for step in steps]
     assert positions == sorted(positions)
     assert "features=ospf,bgp,routing,interface\n" in text
-    assert "intent=$files_dir/intent-second-platform-$platform.yaml\n" in text
-    # One explicit case picks each platform's directory, and it is the choice the tests make.
+    assert "intent=$intent_dir/intent-second-platform-$platform.yaml\n" in text
+    # One explicit case picks each platform's intent directory, and it is the choice the tests
+    # make. Every platform's prediction is in scripts/lab.
     case = text[text.index("\ncase $platform in\n") : text.index("\nesac\n")]
-    chosen = dict(re.findall(r"^  ([\w |]+)\) files_dir=(\S+) ;;$", case, re.M))
+    chosen = dict(re.findall(r"^  ([\w |]+)\) intent_dir=(\S+) ;;$", case, re.M))
     dirs = {name.strip(): path for names, path in chosen.items() for name in names.split("|")}
-    assert dirs == {platform: "/".join(SECOND_PLATFORM_DIRS[platform]) for platform in PLATFORMS}
+    assert dirs == {platform: "/".join(SECOND_PLATFORM_INTENT_DIRS[platform]) for platform in PLATFORMS}
+    assert "files_dir" not in text
     assert '\n  *) echo "$usage" >&2; exit 2 ;;' in case
     assert "compare $intent with $run/pre" in text
     assert "cml_lab.py remove-r3" in text

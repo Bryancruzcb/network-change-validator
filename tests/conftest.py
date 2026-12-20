@@ -43,7 +43,34 @@ def fake_lab(monkeypatch):
     device.connections = {"cli": {"arguments": {"init_config_commands": ["hostname unwanted"]}}}
     device.learn.side_effect = lambda feature: SimpleNamespace(
         info={
-            "ospf": {"neighbors": {}},
+            "ospf": {
+                "vrf": {
+                    "default": {
+                        "address_family": {
+                            "ipv4": {
+                                "instance": {
+                                    "1": {
+                                        "areas": {
+                                            "0.0.0.0": {
+                                                "interfaces": {
+                                                    "Gi1": {
+                                                        "neighbors": {
+                                                            "10.0.0.2": {
+                                                                "state": "full",
+                                                                "address": "10.0.0.2",
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "bgp": {
                 "instance": {
                     "default": {

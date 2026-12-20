@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from copy import deepcopy
 from dataclasses import replace
@@ -320,3 +321,262 @@ def test_a_by_vrf_pre_meets_a_legacy_post(vrf, why):
     assert (finding.before, finding.after) == (UP, FLAT_DOWN)
     assert finding.path == f"bgp.neighbors.{PEER}"
     assert finding.why == why
+
+
+# OSPF snapshots keyed by interface, built here: the published fixtures keep the flat shape.
+RID = "2.2.2.2"
+FULL = {"state": "FULL"}
+INIT = {"state": "INIT"}
+FLAT_FULL = {"state": "FULL", "interface": "Ethernet0/1"}
+FLAT_INIT = {"state": "INIT", "interface": "Ethernet0/1"}
+NAMED_WHY = f"required OSPF neighbor {RID} must be FULL on Ethernet0/1"
+ANY_WHY = f"required OSPF neighbor {RID} must be listed, and FULL on every interface that lists it"
+ANY_PATH = f"ospf.interfaces.*.neighbors.{RID}"
+OSPF_ACTION = "inspect peer state and interface configuration in the lab"
+
+
+def _ospf_snap(node):
+    return {"ospf": {"r1": node}}
+
+
+def _on(links):
+    """A by-interface OSPF snapshot: {link name: the record of RID on that link}."""
+    return _ospf_snap({"interfaces": {name: {"neighbors": {RID: rec}} for name, rec in links.items()}})
+
+
+def _ospf_intent(*adjacencies):
+    return Intent("by-interface", 1, ("r1",), adjacencies=adjacencies)
+
+
+def _ospf_rule(interface=""):
+    return Adjacency("r1", "ospf", RID, interface=interface)
+
+
+def _adjacency_finding(intent, pre, post):
+    (finding,) = [f for f in evaluate(intent, pre, post) if f.policy_id == "V_ADJ"]
+    return finding
+
+
+def _named(link):
+    return f"ospf.interfaces.{link}.neighbors.{RID}"
+
+
+ANOTHER_RID = _ospf_snap({"interfaces": {"Ethernet0/1": {"neighbors": {"9.9.9.9": FULL}}}})
+
+
+@pytest.mark.parametrize(
+    "post,interface,after,path",
+    [
+        pytest.param(
+            _ospf_snap({"neighbors": {RID: FLAT_INIT}}),
+            "Ethernet0/1",
+            FLAT_INIT,
+            f"ospf.neighbors.{RID}",
+            id="flat-named",
+        ),
+        pytest.param(
+            _ospf_snap({"neighbors": {RID: FLAT_INIT}}),
+            "",
+            FLAT_INIT,
+            f"ospf.neighbors.{RID}",
+            id="flat-unnamed",
+        ),
+        pytest.param(
+            _on({"Ethernet0/1": INIT, "Ethernet0/2": FULL}),
+            "Ethernet0/1",
+            INIT,
+            _named("Ethernet0/1"),
+            id="named-present",
+        ),
+        pytest.param(
+            _on({"Ethernet0/2": FULL}),
+            "Ethernet0/1",
+            None,
+            _named("Ethernet0/1"),
+            id="named-interface-missing",
+        ),
+        pytest.param(
+            _ospf_snap(
+                {
+                    "interfaces": {
+                        "Ethernet0/1": {"neighbors": {"9.9.9.9": FULL}},
+                        "Ethernet0/2": {"neighbors": {RID: FULL}},
+                    }
+                }
+            ),
+            "Ethernet0/1",
+            None,
+            _named("Ethernet0/1"),
+            id="named-router-id-only-on-another-link",
+        ),
+        pytest.param(_ospf_snap({}), "Ethernet0/1", None, _named("Ethernet0/1"), id="named-empty-node"),
+        pytest.param({"ospf": {}}, "Ethernet0/1", None, _named("Ethernet0/1"), id="named-missing-device"),
+        pytest.param({}, "Ethernet0/1", None, _named("Ethernet0/1"), id="named-missing-section"),
+        pytest.param(
+            _on({"Ethernet0/1": INIT, "Ethernet0/2": FULL}),
+            "",
+            {"interfaces": {"Ethernet0/1": INIT, "Ethernet0/2": FULL}},
+            ANY_PATH,
+            id="unnamed-present",
+        ),
+        pytest.param(ANOTHER_RID, "", None, ANY_PATH, id="unnamed-listed-on-no-link"),
+        pytest.param(_ospf_snap({}), "", None, ANY_PATH, id="unnamed-empty-node"),
+        pytest.param({"ospf": {}}, "", None, ANY_PATH, id="unnamed-missing-device"),
+        pytest.param({}, "", None, ANY_PATH, id="unnamed-missing-section"),
+    ],
+)
+def test_ospf_evidence_and_path_follow_the_stored_shape(post, interface, after, path):
+    # A device with no data at all also gets the V_DRIFT "missing from post" finding; only the
+    # adjacency finding is about the shape.
+    finding = _adjacency_finding(_ospf_intent(_ospf_rule(interface)), post, post)
+    assert (finding.path, finding.before, finding.after) == (path, after, after)
+    assert finding.action == OSPF_ACTION
+
+
+@pytest.mark.parametrize(
+    "post,interface,why",
+    [
+        pytest.param(_ospf_snap({"neighbors": {RID: FLAT_INIT}}), "Ethernet0/1", NAMED_WHY, id="flat-named"),
+        pytest.param(
+            _ospf_snap({"neighbors": {RID: FLAT_INIT}}),
+            "",
+            f"required OSPF neighbor {RID} must be FULL",
+            id="flat-unnamed",
+        ),
+        pytest.param(_on({"Ethernet0/1": INIT}), "Ethernet0/1", NAMED_WHY, id="by-interface-named"),
+        pytest.param(_on({"Ethernet0/1": INIT}), "", ANY_WHY, id="by-interface-unnamed"),
+    ],
+)
+def test_an_ospf_finding_says_what_its_rule_checked(post, interface, why):
+    assert _adjacency_finding(_ospf_intent(_ospf_rule(interface)), post, post).why == why
+
+
+@pytest.mark.parametrize("interface", ["Ethernet0/1", ""])
+@pytest.mark.parametrize("state", ["FULL", "full", "FULL/DR", "FULL/BDR", "FULL/  -"])
+def test_a_by_interface_record_in_a_full_state_is_compliant(interface, state):
+    post = _on({"Ethernet0/1": {"state": state}})
+    assert evaluate(_ospf_intent(_ospf_rule(interface)), post, post) == []
+
+
+@pytest.mark.parametrize("state", [None, "INIT", "2WAY/DROTHER", "EXSTART"])
+def test_a_by_interface_record_in_another_state_is_a_finding(state):
+    post = _on({"Ethernet0/1": {"state": state}})
+    finding = _adjacency_finding(_ospf_intent(_ospf_rule("Ethernet0/1")), post, post)
+    assert finding.after == {"state": state}
+
+
+def test_a_down_record_on_another_link_does_not_move_a_rule_that_names_its_interface():
+    pre = _on({"Ethernet0/1": FULL})
+    post = _on({"Ethernet0/1": FULL, "Ethernet0/2": INIT})
+    assert evaluate(_ospf_intent(_ospf_rule("Ethernet0/1")), pre, post) == []
+    # And the other link's record, up or down, never becomes this rule's evidence.
+    for other in (FULL, INIT):
+        post = _on({"Ethernet0/1": INIT, "Ethernet0/2": other})
+        finding = _adjacency_finding(_ospf_intent(_ospf_rule("Ethernet0/1")), pre, post)
+        assert (finding.path, finding.before, finding.after) == (_named("Ethernet0/1"), FULL, INIT)
+
+
+def test_two_rules_for_one_router_id_on_two_links_give_two_findings_at_two_paths():
+    pre = _on({"Ethernet0/1": FULL, "Ethernet0/2": FULL})
+    post = _on({"Ethernet0/1": INIT})
+    intent = _ospf_intent(_ospf_rule("Ethernet0/1"), _ospf_rule("Ethernet0/2"))
+    findings = evaluate(intent, pre, post)
+    assert [(f.path, f.before, f.after, f.why) for f in findings] == [
+        (_named("Ethernet0/1"), FULL, INIT, NAMED_WHY),
+        (_named("Ethernet0/2"), FULL, None, f"required OSPF neighbor {RID} must be FULL on Ethernet0/2"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "interface,before,after,path,why",
+    [
+        pytest.param("Ethernet0/1", FLAT_FULL, INIT, _named("Ethernet0/1"), NAMED_WHY, id="named"),
+        pytest.param("", FLAT_FULL, {"interfaces": {"Ethernet0/1": INIT}}, ANY_PATH, ANY_WHY, id="unnamed"),
+    ],
+)
+def test_a_flat_pre_meets_a_by_interface_post(interface, before, after, path, why):
+    pre = _ospf_snap({"neighbors": {RID: FLAT_FULL}})
+    post = _on({"Ethernet0/1": INIT})
+    finding = _adjacency_finding(_ospf_intent(_ospf_rule(interface)), pre, post)
+    assert (finding.before, finding.after, finding.path, finding.why) == (before, after, path, why)
+
+
+@pytest.mark.parametrize(
+    "interface,before,why",
+    [
+        pytest.param("Ethernet0/1", FULL, NAMED_WHY, id="named"),
+        pytest.param(
+            "",
+            {"interfaces": {"Ethernet0/1": FULL}},
+            f"required OSPF neighbor {RID} must be FULL",
+            id="unnamed",
+        ),
+    ],
+)
+def test_a_by_interface_pre_meets_a_flat_post(interface, before, why):
+    # Each snapshot is read in its own shape: the pre by interface, the post (and so the path,
+    # compliance, and wording) by the flat record.
+    pre = _on({"Ethernet0/1": FULL})
+    post = _ospf_snap({"neighbors": {RID: FLAT_INIT}})
+    finding = _adjacency_finding(_ospf_intent(_ospf_rule(interface)), pre, post)
+    assert (finding.before, finding.after, finding.path, finding.why) == (
+        before,
+        FLAT_INIT,
+        f"ospf.neighbors.{RID}",
+        why,
+    )
+
+
+@pytest.mark.parametrize(
+    "links",
+    [
+        pytest.param({"Ethernet0/1": FULL}, id="one-link-full"),
+        pytest.param({"Ethernet0/1": FULL, "0.0.0.1 2.2.2.2": {"state": "FULL/  -"}}, id="two-links-full"),
+    ],
+)
+def test_a_rule_that_names_no_interface_passes_when_every_link_that_lists_the_router_id_is_full(links):
+    post = _on(links)
+    assert evaluate(_ospf_intent(_ospf_rule()), post, post) == []
+
+
+def test_a_rule_that_names_no_interface_fails_when_one_link_that_lists_it_is_not_full():
+    pre = _on({"Ethernet0/1": FULL, "Ethernet0/2": FULL})
+    post = _on({"Ethernet0/1": FULL, "Ethernet0/2": INIT})
+    finding = _adjacency_finding(_ospf_intent(_ospf_rule()), pre, post)
+    assert finding.before == {"interfaces": {"Ethernet0/1": FULL, "Ethernet0/2": FULL}}
+    assert finding.after == {"interfaces": {"Ethernet0/1": FULL, "Ethernet0/2": INIT}}
+    assert (finding.path, finding.why) == (ANY_PATH, ANY_WHY)
+
+
+def test_a_rule_that_names_no_interface_does_not_see_an_entry_gone_from_one_of_two_links():
+    """The blind spot, stated: an entry that is gone from one link while another link still lists
+    the router id FULL gives no finding for a rule that names no interface. Only a rule that names
+    the lost link catches it, which is why the README recommends naming `interface`."""
+    pre = _on({"Ethernet0/1": FULL, "Ethernet0/2": FULL})
+    post = _on({"Ethernet0/2": FULL})
+    assert evaluate(_ospf_intent(_ospf_rule()), pre, post) == []
+    finding = _adjacency_finding(_ospf_intent(_ospf_rule("Ethernet0/1")), pre, post)
+    assert (finding.path, finding.before, finding.after) == (_named("Ethernet0/1"), FULL, None)
+
+
+# The OSPF evidence published before captures were keyed by interface, named one by one, so a
+# capture published later in the new shape does not need an exception here.
+FLAT_OSPF_EVIDENCE = (
+    "fixtures/pre",
+    "fixtures/post",
+    "fixtures/lab-2026-09-12",
+    "fixtures/lab-2026-09-18",
+    "fixtures/lab-2026-11-20",
+    "fixtures/lab-2026-11-21",
+)
+
+
+@pytest.mark.parametrize("place", FLAT_OSPF_EVIDENCE)
+def test_the_ospf_evidence_published_before_the_interface_key_is_all_flat(root, place):
+    """These snapshots keep reporting OSPF findings at ospf.neighbors.<router id>, because every
+    device node in them holds `neighbors` and no `interfaces`."""
+    files = sorted((root / place).glob("ospf.json")) + sorted((root / place).rglob("*/ospf.json"))
+    assert files, place
+    for path in files:
+        for device, node in json.loads(path.read_text(encoding="utf-8")).items():
+            assert "neighbors" in node and "interfaces" not in node, (path, device)

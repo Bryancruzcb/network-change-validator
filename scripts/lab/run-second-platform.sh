@@ -28,11 +28,12 @@
 # (intent-second-platform-<platform>.yaml), then the change: `shutdown` on R1 Ethernet0/3. R1
 # drops OSPF and BGP at once; R3, judged from R1 only, is given its 4 s dead interval and 9 s
 # hold time as a fixed 15 s wait. Post capture and compare, `no shutdown`, wait for R3 again,
-# restored capture and compare. The predicted findings of the change comparison are in
-# expect-second-platform-<platform>.txt, beside the intent: in fixtures/lab-2026-11-21 for iosv,
-# whose run is recorded, and in scripts/lab for nxosv9000 and cat8000v. scripts/lab/README.md
-# explains them and lists the assumptions the attempts had to check, with what 2026-11-21 showed
-# of each. The script exits 0 only when every comparison exits as predicted and the change
+# restored capture and compare. The intent is in fixtures/lab-2026-11-21 for iosv, whose run is
+# recorded, and in scripts/lab for nxosv9000 and cat8000v. The predicted findings of the change
+# comparison are in scripts/lab/expect-second-platform-<platform>.txt for every platform, with the
+# OSPF paths keyed by interface as captures now are; iosv's recorded prediction stays beside its
+# evidence as made. scripts/lab/README.md explains them and lists the assumptions the attempts
+# had to check, with what 2026-11-21 showed of each. The script exits 0 only when every comparison exits as predicted and the change
 # comparison finds exactly those findings, 3 when it ran to the end but one did not, 1 when it
 # stopped early, and 2 when it could not start.
 # There is no packet capture: cml_capture.py captures the R1-R2 link only.
@@ -57,17 +58,17 @@ if [ "$rc" -eq 2 ]; then echo "$usage" >&2; exit 2; fi
 export NCV_TESTBED="${NCV_TESTBED:-testbeds/lab-r3.yaml}"
 lab_r3_testbed_fits "$platform" "$r3_os" || exit 2
 
-# A platform's intent and predicted findings sit next to its evidence once its run is recorded,
-# and here in scripts/lab until then.
+# A platform's intent sits next to its evidence once its run is recorded, and here in
+# scripts/lab until then. Every platform's prediction for its next run is here.
 case $platform in
-  iosv) files_dir=fixtures/lab-2026-11-21 ;;
-  nxosv9000 | cat8000v) files_dir=scripts/lab ;;
+  iosv) intent_dir=fixtures/lab-2026-11-21 ;;
+  nxosv9000 | cat8000v) intent_dir=scripts/lab ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac
 
 lab_init second-platform
 features=ospf,bgp,routing,interface
-intent=$files_dir/intent-second-platform-$platform.yaml
+intent=$intent_dir/intent-second-platform-$platform.yaml
 undo_hint="run scripts/lab/change.sh r3-undo, or let the next run's labctl.py reset remove it"
 cml() { "$py" "$here/cml_lab.py" "$@" 2>&1 | tee -a "$log"; return "${PIPESTATUS[0]}"; }
 
@@ -86,7 +87,7 @@ snap pre || { step "pre capture failed, nothing was changed; if R3 failed, check
 step "6/11 no-change check (must exit 0)"
 compare pre pre baseline; rc=$?
 expect_exit baseline 0 "$rc"
-[ "$rc" -eq 0 ] || { step "no-change check exited $rc, stopping before any change: the intent's strings probably differ from what $platform reports; compare $intent with $run/pre, then correct a draft intent and rerun (for iosv it is the recorded run's evidence: leave it as it is)"; exit 1; }
+[ "$rc" -eq 0 ] || { step "no-change check exited $rc, stopping before any change: the intent's strings probably differ from what $platform reports; compare $intent with $run/pre, then correct a draft intent and rerun; a corrected R3 interface also goes into R3's OSPF line in scripts/lab/expect-second-platform-$platform.txt, or the rerun exits 3 (for iosv the intent is the recorded run's evidence: leave it as it is)"; exit 1; }
 step "7/11 change: shutdown on R1 Ethernet0/3, the link to R3"
 ctl r3-shut || { step "change failed; $undo_hint"; exit 1; }
 step "8/11 wait until R1 has neither OSPF nor BGP with R3, then 15 s for R3's own 4 s dead interval and 9 s hold time (R3 is judged from R1 only)"
@@ -95,7 +96,7 @@ sleep 15
 step "9/11 post capture and compare (expect exit 1)"
 snap post || { step "post capture failed; R1 Ethernet0/3 is still shut down, $undo_hint"; exit 1; }
 compare pre post change; expect_exit change 1 "$?"
-expect_findings change "$out-change" "$files_dir/expect-second-platform-$platform.txt"
+expect_findings change "$out-change" "scripts/lab/expect-second-platform-$platform.txt"
 step "10/11 undo: no shutdown on R1 Ethernet0/3, then wait for R3 again"
 ctl r3-noshut || { step "undo failed; $undo_hint"; exit 1; }
 ctl wait-r3-up 300 || step "R3 is not back as R1 sees it, capturing anyway"

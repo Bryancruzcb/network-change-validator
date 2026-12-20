@@ -1,0 +1,25 @@
+# The predicted findings of the iBGP run's change comparison (pre vs post), for the next run of
+# run-ibgp.sh, written before any capture exists. One finding per line: <policy> <device>
+# <path>. Blank lines and everything after a # are ignored.
+#
+# The recorded run's prediction is fixtures/lab-2026-11-21/expect-ibgp.txt, and it stays as
+# made. These are its findings, with each OSPF path at the interface the intent
+# (fixtures/lab-2026-11-21/intent-ibgp.yaml) names, because captures now key OSPF neighbors by
+# interface. run-ibgp.sh checks its change report against this file with check_findings.py, and
+# tests/test_lab_scripts.py reads it to pin the prediction on synthetic snapshots.
+
+# OSPF: the ACL on R1 ends the adjacency.
+V_ADJ R1 ospf.interfaces.Ethernet0/1.neighbors.2.2.2.2
+V_ADJ R2 ospf.interfaces.Ethernet0/1.neighbors.1.1.1.1
+
+# The routes to the peer loopbacks, learned over OSPF.
+V_ROUTE R1 routing.vrfs.default.routes.10.255.255.2/32
+V_ROUTE R2 routing.vrfs.default.routes.10.255.255.1/32
+
+# The iBGP sessions between the loopbacks, on the 9 s hold time.
+V_ADJ R1 bgp.vrfs.default.neighbors.10.255.255.2
+V_ADJ R2 bgp.vrfs.default.neighbors.10.255.255.1
+
+# The prefixes learned over those sessions.
+V_ROUTE R1 routing.vrfs.default.routes.172.16.2.0/24
+V_ROUTE R2 routing.vrfs.default.routes.172.16.1.0/24

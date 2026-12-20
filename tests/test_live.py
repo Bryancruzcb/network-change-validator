@@ -103,6 +103,7 @@ def test_mock_capture_is_complete_and_disables_initialization(tmp_path, fake_lab
     snapshot = load_snapshot(out)
     assert snapshot["interface"]["r1"]["interfaces"]["Gi1"]["crc"] == 0
     assert snapshot["bgp"]["r1"]["vrfs"]["default"]["neighbors"]["203.0.113.1"]["state"] == "established"
+    assert snapshot["ospf"]["r1"] == {"interfaces": {"Gi1": {"neighbors": {"10.0.0.2": {"state": "full"}}}}}
     assert json.loads((out / "SOURCE.json").read_text())["devices"] == ["r1"]
     assert len(list((out / "raw").iterdir())) == 5
 

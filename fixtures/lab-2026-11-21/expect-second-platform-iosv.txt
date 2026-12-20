@@ -3,12 +3,12 @@
 # file is written before any capture exists: this one was merged (PR #16) before the run, and
 # moved here with its findings unchanged once the run was recorded. The run's change comparison
 # gave exactly these findings. One finding per line: <policy> <device> <path>. Blank lines and
-# everything after a # are ignored. The three platforms' files predict the same findings: only
-# R3's strings in the intents differ, and no finding names them.
+# everything after a # are ignored. When it was written, the three platforms' files predicted the
+# same findings: only R3's strings in the intents differed, and no finding named them.
 #
-# run-second-platform.sh iosv checks its change report against this file with
-# check_findings.py, and tests/test_lab_scripts.py reads it to pin the prediction on synthetic
-# snapshots.
+# This file is the recorded run's prediction, and tests/test_lab_evidence.py holds it to the
+# recorded captures. Captures now key OSPF neighbors by interface, so the next run's prediction
+# is scripts/lab/expect-second-platform-iosv.txt.
 #
 # Nine findings, on the assumption that R3's interface stays up when R1 shuts its own end (CML
 # does not pass carrier across a link). If it goes down too, R3 also loses its connected
