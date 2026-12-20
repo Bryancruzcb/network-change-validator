@@ -1,10 +1,11 @@
 # The predicted findings of the OSPF dead-timer run's change comparison (pre vs post), for the
-# next run of run-ospf-deadtimer.sh, written before any capture exists. One finding per line:
-# <policy> <device> <path>. Blank lines and everything after a # are ignored.
+# next run of run-ospf-deadtimer.sh, written before any capture exists in the by-interface shape.
+# One finding per line: <policy> <device> <path>. Blank lines and everything after a # are
+# ignored.
 #
 # The recorded run's prediction is fixtures/lab-2026-11-21/expect-ospf-deadtimer.txt, and it
 # stays as made. These are its findings, with each OSPF path at the interface the intent
-# (fixtures/lab-2026-11-21/intent-ospf-deadtimer.yaml) names, because captures now key OSPF
+# (fixtures/lab-2026-11-21/intent-ospf-deadtimer.yaml) names, because new captures key OSPF
 # neighbors by interface. run-ospf-deadtimer.sh checks its change report against this file with
 # check_findings.py, and tests/test_lab_scripts.py reads it to pin the prediction on synthetic
 # snapshots.

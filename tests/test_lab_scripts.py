@@ -16,7 +16,7 @@ the real captures. The OSPF dead-timer run, the iBGP run, and the BGP VRF run we
 same way before they ran on 2026-11-21, and in each run the change comparison matched its
 prediction. Each recorded prediction stays as made, beside the run's evidence in
 fixtures/lab-2026-11-21, and tests/test_lab_evidence.py holds it to the recorded captures.
-Captures now key OSPF neighbors by interface, so the next run of each script has its own
+New captures key OSPF neighbors by interface, so the next run of each script has its own
 prediction in scripts/lab/expect-<run>.txt, which the run script checks its report against: the
 recorded findings with each OSPF path rewritten to the interface the intent names, as a test
 here checks line by line. The predictions are pinned here on synthetic snapshots built through
@@ -1036,7 +1036,7 @@ def _bgp_diff(root, tmp_path, before, after, label, intent=None):
 
 # Where a run's intent and predictions live. A recorded run keeps its intent and the prediction
 # it was checked against beside its evidence. The prediction for a run's next attempt is in
-# scripts/lab, because captures now key OSPF neighbors by interface and the recorded files name
+# scripts/lab, because new captures key OSPF neighbors by interface and the recorded files name
 # the flat OSPF paths. Of the second-platform run's three platforms only iosv has a recorded
 # run, so only its intent is beside evidence; run-second-platform.sh makes the same choice in
 # its own `case`.

@@ -5,7 +5,7 @@
 # per line: <policy> <device> <path>. Blank lines and everything after a # are ignored.
 #
 # This file is the recorded run's prediction, and tests/test_lab_evidence.py holds it to the
-# recorded captures. Captures now key OSPF neighbors by interface, so the next run's prediction
+# recorded captures. New captures key OSPF neighbors by interface, so the next run's prediction
 # is scripts/lab/expect-ibgp.txt.
 
 # OSPF: the ACL on R1 ends the adjacency.

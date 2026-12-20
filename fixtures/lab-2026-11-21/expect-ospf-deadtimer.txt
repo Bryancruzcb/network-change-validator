@@ -6,7 +6,7 @@
 # are ignored.
 #
 # This file is the recorded run's prediction, and tests/test_lab_evidence.py holds it to the
-# recorded captures. Captures now key OSPF neighbors by interface, so the next run's prediction
+# recorded captures. New captures key OSPF neighbors by interface, so the next run's prediction
 # is scripts/lab/expect-ospf-deadtimer.txt.
 
 V_ADJ R1 ospf.neighbors.2.2.2.2  # gone: R1's dead timer ran out

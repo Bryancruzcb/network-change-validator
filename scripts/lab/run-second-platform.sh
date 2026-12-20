@@ -31,11 +31,11 @@
 # restored capture and compare. The intent is in fixtures/lab-2026-11-21 for iosv, whose run is
 # recorded, and in scripts/lab for nxosv9000 and cat8000v. The predicted findings of the change
 # comparison are in scripts/lab/expect-second-platform-<platform>.txt for every platform, with the
-# OSPF paths keyed by interface as captures now are; iosv's recorded prediction stays beside its
+# OSPF paths keyed by interface as new captures are; iosv's recorded prediction stays beside its
 # evidence as made. scripts/lab/README.md explains them and lists the assumptions the attempts
-# had to check, with what 2026-11-21 showed of each. The script exits 0 only when every comparison exits as predicted and the change
-# comparison finds exactly those findings, 3 when it ran to the end but one did not, 1 when it
-# stopped early, and 2 when it could not start.
+# had to check, with what 2026-11-21 showed of each. The script exits 0 only when every
+# comparison exits as predicted and the change comparison finds exactly those findings, 3 when it
+# ran to the end but one did not, 1 when it stopped early, and 2 when it could not start.
 # There is no packet capture: cml_capture.py captures the R1-R2 link only.
 #
 # Asks for the logins once, unless the NCV_* variables already hold them, so the passwords stay

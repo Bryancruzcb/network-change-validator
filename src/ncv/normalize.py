@@ -51,9 +51,11 @@ def _ospf_neighbors(data: dict[str, Any]) -> dict[str, Any]:
 
     Genie 26.8 puts every neighbor at `vrf.<vrf>.address_family.ipv4.instance.<instance>.areas.
     <area>.{interfaces|virtual_links|sham_links}.<link>.neighbors.<router id>` on iosxe, ios,
-    nxos, and iosxr, and its own test data holds one router id on a physical link and a virtual
-    link. The link's key is the only source of its name: no Genie neighbor record carries an
-    `interface` field. There is no VRF, instance, or area level, so the same router id twice
+    nxos, and iosxr. Genie's NX-OS parser data for `show ip ospf neighbor detail`, the input to
+    that model rather than its output, holds one router id on two physical links and a virtual
+    link (`genie.libs.parser.nxos.tests.ShowIpOspfNeighborDetail`, golden_output_expected). The
+    link's key is the only source of its name: no neighbor record in Genie's OSPF Ops test data
+    carries an `interface` field. There is no VRF, instance, or area level, so the same router id twice
     under one link name is refused, as is a neighbor under no link at all.
     """
     if not any(key in data for key in ("neighbors", "vrf")):

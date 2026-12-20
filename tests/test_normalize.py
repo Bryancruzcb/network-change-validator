@@ -107,6 +107,8 @@ def test_ospf_the_same_router_id_twice_under_one_link_name_is_rejected():
     [
         {"neighbors": {"10.0.0.2": {"state": "FULL"}}},
         {"vrf": {"default": {"areas": {"0.0.0.0": {"neighbors": {"10.0.0.2": {"state": "FULL"}}}}}}},
+        # A record's own interface field is not a link: the old adapter filed it under that name.
+        {"neighbors": {"10.0.0.2": {"state": "FULL", "interface": "Gi1"}}},
     ],
 )
 def test_ospf_a_neighbor_under_no_link_is_rejected_not_guessed(data):
@@ -395,3 +397,22 @@ def test_a_records_own_vrf_string_is_not_the_top_level_vrf_summary():
 def test_unsupported_learn_shapes_rejected(feature, data):
     with pytest.raises(ValueError, match="unsupported"):
         normalize_learn("r1", feature, data)
+
+
+def test_ospf_genie_nxos_parser_data_keeps_one_router_id_on_three_links_apart():
+    """Genie's NX-OS parser golden data for `show ip ospf neighbor detail`, the input to the OSPF
+    Ops model rather than its output, lists 10.64.4.4 on two physical links and a virtual link and
+    10.4.1.1 on two physical links. Before neighbors were keyed by link it aborted the capture."""
+    golden = pytest.importorskip(
+        "genie.libs.parser.nxos.tests.ShowIpOspfNeighborDetail.cli.equal.golden_output_expected"
+    )
+    links = normalize_learn("R1", "ospf", golden.expected_output)["R1"]["interfaces"]
+    assert sum(len(link["neighbors"]) for link in links.values()) == 9
+    listing = {
+        rid: sorted(name for name, link in links.items() if rid in link["neighbors"])
+        for rid in ("10.64.4.4", "10.4.1.1")
+    }
+    assert listing == {
+        "10.64.4.4": ["0.0.0.1 10.64.4.4", "Ethernet1/5", "Ethernet2/3"],
+        "10.4.1.1": ["Ethernet1/2", "Ethernet2/4"],
+    }

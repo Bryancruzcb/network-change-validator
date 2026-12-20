@@ -245,8 +245,9 @@ Snapshots use up to five JSON files: `ospf.json`, `bgp.json`, `routing.json`,
 Malformed data is an input error. New captures store BGP neighbors under
 `vrfs.<vrf>.neighbors`, so one peer address can sit in two VRFs, and OSPF neighbors under
 `interfaces.<link>.neighbors`, so one router id can sit on two links. Older snapshots with
-the flat `neighbors` shape, the demo fixtures and every published lab capture among them,
-still load.
+the flat `neighbors` shape still load. For OSPF that is the demo fixtures and every published
+lab capture; for BGP it is the demo fixtures and the 2026-09-18 and 2026-11-20 captures (the
+2026-09-12 captures hold no BGP, and the 2026-11-21 ones store it by VRF).
 
 Copy a validated snapshot without connecting to devices:
 

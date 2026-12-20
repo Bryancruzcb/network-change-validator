@@ -4,7 +4,7 @@
 #
 # These are the findings of the recorded iosv run's prediction
 # (fixtures/lab-2026-11-21/expect-second-platform-iosv.txt), with each OSPF path at the interface
-# the draft intent (scripts/lab/intent-second-platform-cat8000v.yaml) names, because captures now
+# the draft intent (scripts/lab/intent-second-platform-cat8000v.yaml) names, because new captures
 # key OSPF neighbors by interface. The three platforms' files predict the same findings except
 # R3's OSPF line, which names R3's interface on that platform. If the no-change check shows that
 # the draft intent's R3 interface is wrong, correct it here in R3's OSPF line too, or the rerun

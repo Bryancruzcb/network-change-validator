@@ -7,10 +7,11 @@
 #   features=bgp,routing,interface
 #   intent=scripts/lab/intent-<run>.yaml
 #
-# and ends with lab_finish. Once a run is recorded, its intent and predicted findings move next
-# to its evidence, as in intent=fixtures/lab-2026-11-21/intent-ibgp.yaml. The four runs
-# recorded before this file existed (run-lab.sh, run-ospf.sh, run-bgp.sh, run-bgp-holdtimer.sh)
-# keep their own copy of these lines: they reproduce recorded runs.
+# and ends with lab_finish. Once a run is recorded, its intent moves next to its evidence, as in
+# intent=fixtures/lab-2026-11-21/intent-ibgp.yaml; its prediction for the next run stays here in
+# scripts/lab. The four runs recorded before this file existed (run-lab.sh, run-ospf.sh,
+# run-bgp.sh, run-bgp-holdtimer.sh) keep their own copy of these lines: they reproduce recorded
+# runs.
 #
 # lab_init <run-name>
 #   cd to the repository root, refuse with exit 2 unless the sandbox VPN (tun0) is up and the

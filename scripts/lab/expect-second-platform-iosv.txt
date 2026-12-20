@@ -1,10 +1,11 @@
 # The predicted findings of the second-platform run's change comparison (pre vs post) with R3 on
-# iosv, for the next run of run-second-platform.sh iosv, written before any capture exists. One
-# finding per line: <policy> <device> <path>. Blank lines and everything after a # are ignored.
+# iosv, for the next run of run-second-platform.sh iosv, written before any capture exists in the
+# by-interface shape. One finding per line: <policy> <device> <path>. Blank lines and everything
+# after a # are ignored.
 #
 # The recorded run's prediction is fixtures/lab-2026-11-21/expect-second-platform-iosv.txt, and it
 # stays as made. These are its findings, with each OSPF path at the interface the intent
-# (fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml) names, because captures now key OSPF
+# (fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml) names, because new captures key OSPF
 # neighbors by interface. The three platforms' files predict the same findings except R3's OSPF
 # line, which names R3's interface on that platform.
 #

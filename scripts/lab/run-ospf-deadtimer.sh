@@ -11,7 +11,7 @@
 # predicted to hold R1 in INIT. Post capture and compare, remove the ACL, wait for FULL,
 # restored capture and compare. The predicted findings of the change comparison are in
 # scripts/lab/expect-ospf-deadtimer.txt: the recorded run's prediction (beside its evidence, as
-# made), with the OSPF paths keyed by interface as captures now are. scripts/lab/README.md
+# made), with the OSPF paths keyed by interface as new captures are. scripts/lab/README.md
 # explains them; the script exits 0 only when every comparison exits as predicted and the change
 # comparison finds exactly those findings, 3 when it ran to the end but one did not, and 1 when
 # it stopped early.
