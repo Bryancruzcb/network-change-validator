@@ -15,13 +15,16 @@ Read this section first. The rest of the file is the full record.
 done and published, and so are the script fixes that session asked for. Bryan then chose two
 things from the list of what ncv does not compare, and both are built: an interface status rule
 (PR #29) and two notes in the report (PR #30). He then asked for a third note, the interfaces
-whose status changed with no status rule naming them, and it is built too (PR #31). Nothing is
-in progress. What is left is under "Open", and most of it waits for a lab.
+whose status changed with no status rule naming them, and it is built too (PR #31). He then said
+"do what is left": the next lab run is prepared (PR #32) and waits for him to run it, and the
+small ideas from the reviews are being built in turn. What is left is under "Open", and most
+of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #31 (2026-12-19 and 2026-12-20): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #32 (2026-12-19 and 2026-12-20): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
-intent" section with its three notes. There are 1800 tests and no open PRs. The lab session ran on 2026-12-19 from
+intent" section with its three notes, and the next lab run's prediction of a `V_OPER` finding.
+There are 1859 tests and no open PRs. The lab session ran on 2026-12-19 from
 18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
 0, and the run gave exactly the nine findings predicted. It was also the first run on real
 devices of `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and
@@ -30,7 +33,9 @@ connects. Its refusals are still checked offline only, because no router was at 
 refuses. PR #28 touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock
 devices only. PR #29 touched no lab either: `V_OPER` is checked by replaying the published
 captures. Nor did PR #30: its counts are checked on the published captures' configs. Nor did
-PR #31: its list is checked by replaying the same captures.
+PR #31: its list is checked by replaying the same captures. Nor did PR #32: its
+prediction is checked on synthetic snapshots and by replaying the 2026-12-19 captures, and its
+script changes on stand-ins for the lab.
 
 **Next steps, in order.**
 
@@ -56,6 +61,14 @@ PR #31: its list is checked by replaying the same captures.
    probably because of its AMD host) and the SSH path (the sandbox routers have SSH off). Also
    `add-r3`'s link-packet check from CML statistics: build it only if CML 2.7's API field names
    can be checked, as PR #15 checked its own.
+9. *The next lab session* (needs Bryan). Prepared in PR #32 and not run. The sandbox reservation
+   ends 2026-12-21 at 17:37. With the VPN up, in the WSL lab clone: `git checkout main`, `git
+   pull --ff-only`, then `bash scripts/lab/run-session.sh probe second-platform:cat8000v
+   remove-r3`. It predicts ten findings, the tenth a `V_OPER` on R1 `Ethernet0/3`. It would be
+   the first run on a device of the status rule, of the report's notes in a run's log, of
+   `labctl.py enable-check`, and of the session's file check and exit-trap scan. Publish it as
+   PR #27 published its run, whatever it shows. See "PR #32, the next run predicts a status
+   finding".
 
 **Decisions already made.** Do not reopen these:
 
@@ -65,7 +78,7 @@ PR #31: its list is checked by replaying the same captures.
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #31 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #32 went in this way, so their hashes match on `main`.
 
 **Gotchas.**
 
@@ -73,6 +86,9 @@ PR #31: its list is checked by replaying the same captures.
   `~/network-change-validator` inside WSL is the lab clone: it has `.venv` with Unicon 26.8, the
   gitignored testbeds, and past runs' `captures/` and `output/lab/`. Pull it before a session.
   `%USERPROFILE%\network-change-validator` is a stale clone at PR #12; do not use it.
+  `~/ncv-verify` inside WSL is a test clone made on 2026-12-20, so that a branch can be tested
+  while the lab clone stays on `main` for a session. It borrows the lab clone's `.venv` through
+  a link and must be run with `PYTHONPATH=src`. It holds nothing to keep.
 - Windows has no `python3`: use `.venv/Scripts/python.exe`. On Windows 190 tests skip, among them
   `tests/test_live_unicon.py`, `tests/test_lab_lib.py`, and the replays of Genie's own OSPF data;
   run those in WSL.
@@ -99,10 +115,11 @@ PR #31: its list is checked by replaying the same captures.
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1800. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1859. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
-**Left for Bryan.** Whether to find another lab for NX-OS and the SSH path. The decision in step
+**Left for Bryan.** The lab session in step 9, before the reservation ends. Whether to find
+another lab for NX-OS and the SSH path. The decision in step
 7 is made. Any further lab session needs him to reserve the sandbox, connect its VPN, and type the
 logins.
 
@@ -212,6 +229,15 @@ model mix after each run.
   the operator shut, and every other comparison lists none. The ten reports in `docs/artifacts`
   were rebuilt; the charts did not change. The report format stays 1. It went in as a
   fast-forward. See "PR #31, interfaces whose status changed with no status rule".
+- PR #32 prepares the next lab session and touches no lab. The next second-platform run reads
+  its intent from `scripts/lab` on every platform, and that intent adds one rule to the
+  recorded one: R1 `Ethernet0/3` must be `up`. Each prediction gains `V_OPER R1
+  interface.Ethernet0/3.oper_status`, which makes ten findings. A run's log now prints the
+  report's "Not checked by this intent" notes after the findings check, every exit after
+  `lab_init` scans the log for a password value, a session checks a second-platform run's
+  intent and expect file before any prompt, and `scripts/lab/sweep.sh` holds the stale-claim
+  search. No recorded file, report, or chart changed. It went in as a fast-forward. See
+  "PR #32, the next run predicts a status finding".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -1852,6 +1878,64 @@ pandoc is not GitHub. Inside its own list item a name or status can still render
 text: a URL, `www.` text, or an email address as a link, `~~x~~` struck through, `:smile:` as
 an emoji, and `$x$` as math.
 
+### PR #32, the next run predicts a status finding
+
+`V_OPER` had been checked by replay only: no intent named `oper_status` before a run. On
+2026-12-20 Bryan said "do what is left", with a sandbox reservation that ends 2026-12-21 at
+17:37, so the next lab run was prepared first. Nothing here touched a lab.
+
+- **The prediction.** `scripts/lab` now holds the next run's intent for all three platforms of
+  the second-platform run. Each is the recorded intent's rules plus one line, `oper_status: up`
+  on R1 `Ethernet0/3`, the interface the run shuts. Each
+  `scripts/lab/expect-second-platform-<platform>.txt` gains `V_OPER R1
+  interface.Ethernet0/3.oper_status`: ten findings, eleven if R3's interface goes down too.
+  `run-second-platform.sh` reads every platform's intent from `scripts/lab`, and its
+  per-platform `case` is gone. The recorded intents and predictions under `fixtures/` did not
+  change, and `docs/artifacts` still renders from them.
+- **The rule this sets.** For the second-platform run, `scripts/lab` holds the next run's intent
+  and prediction, and a recorded run gets a copy of both beside its evidence. Nothing is
+  repointed after a run. The other runs still read their recorded intents, because their next
+  prediction names no new rule.
+- **The notes in a run's log.** After `expect_findings` prints its verdict, `lab_report_notes`
+  in `_lib.sh` prints the report's "Not checked by this intent" section, from its heading to
+  the line before the footer, to the terminal and the log. It is not part of the prediction
+  and never sets `unexpected`. A report with no `report.md`, or with no such section, prints
+  one line that says so.
+- **The password scan on every exit.** `lab_warn_if_log_holds_a_password` owns the warning.
+  `lab_cleanup`, the exit trap `lab_init` installs, calls it last, so a run that stops early
+  scans its log too. `lab_finish` and `probe.sh` no longer scan on their own, so no run warns
+  twice. `stopped_at` in `run-session.sh` drops the warning line, so the session table still
+  names the step that failed.
+- **Two files checked before any prompt.** `lab_second_platform_files` in `_lib.sh` says which
+  of a platform's intent and expect file is missing. `run-second-platform.sh` and
+  `run-session.sh` both call it before a login is asked for.
+- **`scripts/lab/sweep.sh`.** It holds the stale-claim search of "Publishing a run": `bash
+  scripts/lab/sweep.sh nine ninth` searches for its phrase list and for each word given, whole.
+  No hits is exit 0 with a line that says so, and a failed search passes its exit through.
+
+By replay on the 2026-12-19 captures with the new cat8000v intent: the three comparisons exit
+0, 1, and 0, the change comparison gives exactly the ten predicted findings, and the notes read
+R2 not listed, one config line added on R1, and no interface listed, since a status rule now
+names `Ethernet0/3`. The iosv intent on the 2026-11-21 captures gives the recorded nine findings
+and the `V_OPER` one. Those captures hold OSPF in the flat shape, so the next iosv expect file,
+which keys OSPF by interface, does not match them line for line, and the test says so.
+
+The reviews. The plan review found the iosv replay claim wrong for that reason, that `probe.sh`
+scans its log too and would have warned twice, that no suffix rule covers `ninth`, and 14
+existing test cases the change breaks. It added a rehearsal test that runs what steps 6, 9, and
+11 of the run script run, through the real `_lib.sh`, on the recorded captures. The code review
+traced `run-session.sh probe second-platform:cat8000v remove-r3` line by line and found no
+behavior to fix. It found that `sweep.sh` matched only 4 of the 14 sentences the next run makes
+false, and added seven phrases with a test that holds each sentence to the list. Of 58 bugs
+planted on a copy, 4 survived, all on the live path, and each is caught now. Three tests run
+that whole session command with every script real and only the lab replaced.
+
+Not verified: anything on a device. `V_OPER` is predicted for the next run, and that run has
+not happened. The notes print, the exit trap's scan, and the file check ran on stand-ins and on
+recorded captures only. One thing the plan had wrong about bash: a stop on an unset variable
+exits 127 on bash 5.3, not 1, so the session table calls such a run `unexpected (127)` and
+names no step.
+
 ## Test count
 
 **1800 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
@@ -2117,14 +2201,29 @@ names four of them and no rule the fifth, and that a status rule on each listed 
 empties the note and adds one `V_OPER` each, in all nine runs. One existing test was renamed
 for three notes, two for any list, and one for what the result holds. That made 1800.
 
+PR #32 adds 59. In `tests/test_lab_lib.py`, 40, all under bash: the notes printed after the
+verdict from a report ncv wrote, and the one line for a report without them; the rehearsal of
+the next cat8000v run on its recorded captures, and its exit 3 when the prediction lacks R1's
+status; one scan on every exit with the status kept, after the steps that stop a capture; the
+session table naming the failing step and not the warning; the file check before any prompt in
+both scripts; the probe's one scan; three runs of the whole session command with only the lab
+replaced; and `sweep.sh`'s words, phrases, exits, and header. In `tests/test_lab_scripts.py`, a
+net 16: each next intent is its recorded twin plus R1's status; the next cat8000v prediction is
+the recorded findings plus that one; the notes' heading and footer are the report's own; one
+function owns the warning and the trap calls it last; one helper checks the two files in both
+scripts; and the README's sweep step and the caveats the next run makes false are held to the
+script's list. In `tests/test_lab_evidence.py`, a net 3: no recorded intent or prediction names
+a status, the three next predictions name exactly one, and the two replays. On Windows the 40
+bash tests skip. That made 1859.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1700 passed, 100 skipped (on Windows: 1610 passed, 190 skipped;
-                                       # with the lab extra installed: 1800 passed)
+python3 -m pytest                      # 1759 passed, 100 skipped (on Windows: 1629 passed, 230 skipped;
+                                       # with the lab extra installed: 1859 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2205,7 +2304,8 @@ python -m venv .venv
   shows a pre capture met every rule, not that two captures agreed; a restored comparison with 0
   findings is not an identical lab; no recorded run's intent named `oper_status`, so in every
   published run the interface rules checked error counters only, and `V_OPER` is checked by
-  replay, never by a prediction made before a run; the report's interface note is checked by
+  replay only: the next second-platform run predicts one (PR #32), and that run has not
+  happened; the report's interface note is checked by
   replay too and has run in no lab session; and a mechanism such as a timer expiry or a
   NOTIFICATION is claimed only where a pcap shows it. Nothing in the repo may claim more than that evidence shows, and synthetic fixtures
   are never relabeled as captures.
@@ -2325,10 +2425,13 @@ What is open:
   the intent does not list is not compared. The published captures hold `up` and `down` only,
   from IOS XE and IOS. And an expect file cannot predict the note, because
   `scripts/lab/check_findings.py` reads findings only.
-- **`V_OPER` has made no prediction before a run**: it is checked by replay only. A first live
-  check is one line in a next-run intent under `scripts/lab` (`oper_status: up` on R1
-  Ethernet0/3) with one more line in its expect file, merged before the session. Not done,
-  because no lab intent was to change in PR #29.
+- **`V_OPER`'s first prediction is made and has not run** (PR #32): the next second-platform
+  run's intent wants R1 `Ethernet0/3` up, and its expect file holds the `V_OPER` line, on every
+  platform. It is checked on synthetic snapshots and by replaying the 2026-12-19 captures. The
+  run itself is step 9 of "Start here". If the status prediction is wrong the run exits 3 and
+  is still published, with the expect file as made. The same session would be the first on a
+  device for the notes in a run's log, the exit-trap scan, and the file check before the
+  prompts, which ran on stand-ins and recorded captures only.
 - **`enable-check` has not run on the lab** (`scripts/lab/labctl.py`, `run-session.sh`): it is
   checked on Unicon 26.8's mock devices and against the text of the 2026-12-19 transcripts. The
   next session is the check: its first step line after the CML login check should end with
@@ -2434,20 +2537,17 @@ a seeded test that holds the decoder to a brute-force model; one script that reg
 published summary and fails when one differs; and a refusal of a pcap whose frames were cut
 short by the capture's length limit. From PR #27's reviews: a session step that keeps password-masked extracts of Unicon's transcripts
 under `output/lab`, since three claims in the 2026-12-19 note rest on files in `/tmp` (about 60
-lines); the chart's sentence on which runs add R3, and its list of images, built from `LAB_RUNS`
-in place of two hand-written lines (about 15 lines); and a `scripts/lab/sweep.sh` that runs the
-stale-claim search with the old count word as its argument (about 12 lines). Two more are
+lines); and the chart's sentence on which runs add R3, and its list of images, built from
+`LAB_RUNS` in place of two hand-written lines (about 15 lines). Two more are
 Bryan's call, because one changes the snapshot format and the other publishes more: each
 device's capture start and end in `SOURCE.json`, so that "read about a minute after the
 shutdown" becomes published evidence, and the transcript extracts themselves under
-`fixtures/lab-2026-12-19`. From PR #28's reviews: the password scan in `_lib.sh`'s exit trap,
-so a run that stops early at its reset warns too (about 8 lines, a change to `stopped_at` in
-`run-session.sh`, and 2 bash tests); a shorter generic line, Unicon's first line and the
-chain's type names without the quoted output, which would lose Unicon's own summary (about 6
+`fixtures/lab-2026-12-19`. From PR #28's reviews: a shorter generic line, Unicon's first line and
+the chain's type names without the quoted output, which would lose Unicon's own summary (about 6
 lines); a line that names a console still at a password prompt from an earlier refusal, for
-which the only evidence is a mock (about 10 lines); and the intent and expect files checked
-by `run-session.sh` before its prompts, so a missing one stops a session before any login
-(about 8 lines). From PR #29's reviews (its third report note is built, in PR #31): a
+which the only evidence is a mock (about 10 lines); and the other runs' intent and expect
+files checked by `run-session.sh` before its prompts, as PR #32 checks the second-platform
+run's. From PR #29's reviews (its third report note is built, in PR #31): a
 `POLICY_IDS` tuple in
 `policy.py` with `Finding.policy_id` typed from it, since the README's table and the chart's
 colors are held to the demo report, which works only while the demo fires every policy (about
@@ -2461,17 +2561,32 @@ structure, since the tests hold only the escaped text (one dev dependency, about
 `report.json` and `report.md` written together through temporary files, so a failure cannot
 leave a new one beside an old or empty other (about 10 lines); a recount script in the repo
 that imports nothing from ncv, with a test that holds the pinned count table to it (about 60
-lines); one shared reader of running-config lines for `policy.py` and `unchecked.py`, so their
-split and trim rules cannot drift (about 10 lines); and the unlisted devices printed in a lab
-session's log after its findings check, so the operator sees R2 during the run (about 5
-lines). From PR #31's reviews: a mark on a listed interface that a counters rule already names,
+lines); and one shared reader of running-config lines for `policy.py` and `unchecked.py`, so
+their split and trim rules cannot drift (about 10 lines). From PR #31's reviews: a mark on a
+listed interface that a counters rule already names,
 so the reader sees the rule to extend (about 10 lines, and every such report line changes); a
 count in the JSON, per device, of interfaces with no status in either snapshot; one shared
 reader of interface records for `policy.py` and `unchecked.py`, so their lookup cannot drift
-(about 10 lines; a law test holds them together until then); the interface note printed in a
-lab session's log, and whether a run's prediction should cover it, which is Bryan's call;
+(about 10 lines; a law test holds them together until then); whether a run's prediction should
+cover the report's notes, which is Bryan's call (since PR #32 a run's log prints them);
 statuses written as code spans, with PR #30's idea for names; `~` escaped in `_escape`, so
 `~~x~~` in a name or status is not struck through (no artifact holds a `~`); a "not compared"
 line that says which snapshot lacks the records; one line for the whole note when a snapshot
 has no interface data, in place of one per device; and the random `ncv diff` check with its
 second reading kept in the repo as a test.
+
+Looked at on 2026-12-20 and left, each for its reason. PR #25's check of the expect file's OSPF
+lines before any login: it needs a YAML reader at session start, pytest already holds every
+committed pair together, and its real use is a draft corrected mid-session on a platform with
+no capture, which waits for a lab. From PR #32's reviews: the intent and expect file parsed
+before any prompt, not only found; a row in the session table for a run that an unset variable
+stopped, which bash 5.3 exits with 127; and a way to keep a password that is a common word
+from tripping the log warning on ordinary text.
+
+Three comment lines in recorded files are out of date by one line since PR #32, and were left
+as made. Line 10 of `fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml` and of
+`fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml` says the file "differs from it only
+in those two strings", and the NX-OS draft it speaks of now also names R1's status. Line 11 of
+`fixtures/lab-2026-12-19/expect-second-platform-cat8000v.txt` says the next prediction "today
+holds the same findings", and it now holds one more. The next-run files' own headers say what
+differs. Whether to correct a comment in a recorded file is Bryan's call.
