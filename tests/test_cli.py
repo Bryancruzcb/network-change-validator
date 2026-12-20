@@ -69,7 +69,7 @@ NOT_CHECKED_NONE = [
     "Not checked by this intent (not findings, and not a complete list):",
     "",
     "- Devices in the snapshots that the intent does not list: none",
-    "- Config lines that differ between the snapshots and that no rule names: none",
+    "- Config lines on the intent's devices that differ between the snapshots and that no rule names: none",
 ]
 
 
@@ -100,9 +100,10 @@ NOT_CHECKED_LINE = re.compile(
     r"Not checked by this intent \(not findings, and not a complete list\):"
     r"|- Devices in the snapshots that the intent does not list: (none|[0-9]+)"
     r"|  - R2"
-    r"|- Config lines that differ between the snapshots and that no rule names:( none)?"
+    r"|- Config lines on the intent's devices that differ between the snapshots"
+    r" and that no rule names:( none)?"
     r"|  - R[13]: [0-9]+ added, [0-9]+ removed"
-    r"|  - R[13]: not compared \(no running-config in both snapshots\)"
+    r"|  - R[13]: not compared \(its running-config is not in both snapshots\)"
 )
 
 
@@ -157,6 +158,41 @@ def test_a_changed_config_line_that_holds_a_secret_reaches_no_output(tmp_path, c
     section = md[md.index(NOT_CHECKED_NONE[0]) : md.index(f"_ncv {__version__}, report format 1._") - 1]
     shapes = [bool(line == "" or NOT_CHECKED_LINE.fullmatch(line)) for line in section]
     assert shapes == [True] * len(section) and len(section) == 7
+
+
+def test_a_device_key_that_utf8_cannot_write_does_not_stop_the_report(tmp_path, capsys):
+    """A snapshot file can name a device with a lone surrogate, written `\\ud800` in its JSON. The
+    intent does not list it, so it goes into report.md, which is UTF-8. `ncv diff` still exits 0
+    and writes both files; the name's unwritable character reads as a space in the Markdown."""
+    for name in ("pre", "post"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "config.json").write_text(
+            '{"R1": {"running": "hostname R1\\n"}}', encoding="utf-8"
+        )
+        (tmp_path / name / "ospf.json").write_text('{"R1": {}, "X\\ud800Y": {}}', encoding="utf-8")
+    intent = tmp_path / "intent.yaml"
+    intent.write_text("intent_id: odd-key\nversion: 1\ndevices: [R1]\n", encoding="utf-8")
+    report = tmp_path / "report"
+    code = main(
+        [
+            "diff",
+            str(tmp_path / "pre"),
+            str(tmp_path / "post"),
+            "--intent",
+            str(intent),
+            "--report",
+            str(report),
+        ]
+    )
+    assert (code, capsys.readouterr().err) == (0, "")
+    md = (report / "report.md").read_text(encoding="utf-8").split("\n")
+    assert md[md.index(NOT_CHECKED_NONE[0]) + 2 :][:2] == [
+        "- Devices in the snapshots that the intent does not list: 1",
+        "  - X Y",
+    ]
+    assert json.loads((report / "report.json").read_text(encoding="utf-8"))["not_checked"]["devices"] == [
+        "X\ud800Y"
+    ]
 
 
 @pytest.mark.parametrize("field", ["device", "path", "why"])

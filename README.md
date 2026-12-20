@@ -94,7 +94,7 @@ Findings: **9**
 Not checked by this intent (not findings, and not a complete list):
 
 - Devices in the snapshots that the intent does not list: none
-- Config lines that differ between the snapshots and that no rule names: none
+- Config lines on the intent's devices that differ between the snapshots and that no rule names: none
 
 _ncv 0.1.0, report format 1._
 ```
@@ -135,23 +135,25 @@ Both reports record the JSON format version and the `ncv` version that wrote the
 Every report has a section after its findings headed "Not checked by this intent". It is not
 a finding, and it changes neither the exit code nor what `ncv diff` prints. It holds two notes:
 
-- The devices in the snapshots that the intent does not list.
+- The devices in the snapshots that the intent does not list. ncv compares nothing on them,
+  so their config lines are in no count.
 - For each device the intent lists, how many running-config lines differ between the
   snapshots with no config rule naming them, as lines added and lines removed. A device
   whose running-config is not in both snapshots is listed as not compared, never as
   unchanged.
 
 `report.json` holds the same notes under `not_checked`: every unlisted device, and for each
-intent device its two counts, or `null` when it was not compared. The report gives counts
-and never the lines, because a changed line can hold a secret.
+intent device its two counts, or `null` when it was not compared. `report.md` lists the
+first 20 unlisted devices and says how many more there are. The report gives counts and
+never the lines, because a changed line can hold a secret.
 
 The count compares lines with their leading and trailing spaces trimmed, keeps duplicates,
 and ignores order. It skips three kinds of line: blank lines, lines that start with `!`, and
 the `Current configuration : <n> bytes` line. These come from the published IOS and IOS XE
 captures. In all 60 of their configs, every line the count skips is blank, a bare `!`, the
 `! Last configuration change at` stamp, or the size line. A line a config rule names is left
-out when it appears or disappears, since the rule reports that. One copy more or fewer of a
-named line is counted, because the rule compares a set of lines and cannot see it.
+out when it appears or disappears, since that is what the rule checks. One copy more or fewer
+of a named line is counted, because the rule compares a set of lines and cannot see it.
 
 In the published lab runs, R1's count is the change the operator made: the `shutdown` line,
 or the ACL and the line that applies it. The 2026-09-18 change is the one line a rule names,

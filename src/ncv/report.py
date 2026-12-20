@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,9 @@ REPORT_VERSION = 1
 
 # The Markdown lists at most this many unlisted devices; report.json holds every one.
 MAX_LISTED = 20
+
+# A number with `.` or `)` after it opens an ordered list when it starts a list item.
+_ORDERED_MARKER = re.compile(r"^(\d{1,9})([.)])(?=\s|$)")
 
 
 def write_report(
@@ -82,7 +86,7 @@ def _not_checked_markdown(not_checked: NotChecked) -> list[str]:
         "Not checked by this intent (not findings, and not a complete list):",
         "",
         f"- Devices in the snapshots that the intent does not list: {len(devices) if devices else 'none'}",
-        *(f"  - {_escape(name)}".rstrip() for name in devices[:MAX_LISTED]),
+        *(f"  - {_name(name)}" for name in devices[:MAX_LISTED]),
     ]
     if len(devices) > MAX_LISTED:
         lines.append(f"  - and {len(devices) - MAX_LISTED} more (all in report.json)")
@@ -91,24 +95,44 @@ def _not_checked_markdown(not_checked: NotChecked) -> list[str]:
         for entry in not_checked.config
         if isinstance(entry, ConfigNotCompared) or entry.added or entry.removed
     ]
-    heading = "- Config lines that differ between the snapshots and that no rule names:"
+    # "On the intent's devices": an unlisted device's config is not counted, so without those
+    # words `none` could be false.
+    heading = (
+        "- Config lines on the intent's devices that differ between the snapshots and that no rule names:"
+    )
     lines.append(heading if listed else f"{heading} none")
-    lines += [f"  - {_escape(entry.device)}: {_config_counts(entry)}" for entry in listed]
+    lines += [f"  - {_name(entry.device)}: {_config_counts(entry)}" for entry in listed]
     return lines
 
 
 def _config_counts(entry: ConfigChange | ConfigNotCompared) -> str:
     if isinstance(entry, ConfigNotCompared):
-        return "not compared (no running-config in both snapshots)"
+        return "not compared (its running-config is not in both snapshots)"
     return f"{entry.added} added, {entry.removed} removed"
 
 
+def _name(value: str) -> str:
+    """A device name as the text that opens one list item. `_escape` keeps it to one line; this
+    keeps it from opening a block of its own there. Spaces around it are dropped, since four would
+    start a code block. A name with nothing left reads `(blank name)`, since a bare `-` under a
+    line of text is a heading underline. A leading `-`, `+`, or `~`, or a number with `.` or `)`,
+    is escaped, since it would start a nested list, a rule, or a code fence."""
+    text = _escape(value).strip()
+    if not text:
+        return "(blank name)"
+    if text[0] in "-+~":
+        return "\\" + text
+    return _ORDERED_MARKER.sub(r"\1\\\2", text)
+
+
 def _escape(value: str) -> str:
-    """Text safe to place in one Markdown line or table cell: control characters and the Unicode
-    line separators become spaces, HTML is escaped, and Markdown's markup characters are
-    backslash-escaped."""
+    """Text safe to place in one Markdown line or table cell: control characters, invisible
+    format characters (a bidirectional override among them), the Unicode line separators, and
+    lone surrogates (which UTF-8 cannot write) become spaces, HTML is escaped, and Markdown's
+    markup characters are backslash-escaped."""
     text = "".join(
-        " " if unicodedata.category(char) == "Cc" or char in "\u2028\u2029" else char for char in value
+        " " if unicodedata.category(char) in ("Cc", "Cf", "Cs") or char in "\u2028\u2029" else char
+        for char in value
     )
     text = html.escape(text)
     for char in ("\\", "`", "*", "_", "[", "]", "|", "#"):

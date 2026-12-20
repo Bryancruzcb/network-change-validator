@@ -32,5 +32,7 @@ python3 -m ncv diff fixtures/pre fixtures/post --intent intents/demo.yaml --repo
 
 The demo exits 1 with nine findings across five classes. Open `output/demo/report.md`
 or the checked-in copy at [docs/artifacts/demo-report.md](artifacts/demo-report.md).
+Each report ends with a note on what the intent did not check: the devices it does not list,
+and a count of config lines that changed and that no rule names. Those are notes, not findings.
 
 Be precise: this checks post-state against intent and shows pre-state evidence. It does not prove causation, end-to-end reachability, or compatibility with a router image you have not tested.

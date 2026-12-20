@@ -30,7 +30,7 @@ class ConfigChange:
 
 @dataclass(frozen=True)
 class ConfigNotCompared:
-    """An intent device without a running-config in both snapshots. Not the same as no change."""
+    """An intent device whose running-config is not in both snapshots. Not the same as no change."""
 
     device: str
 
@@ -75,7 +75,8 @@ def _named_lines(intent: Intent) -> dict[str, set[str]]:
 
 def _running(snap: dict[str, Any], device: str) -> list[str] | None:
     """The device's running-config as stripped lines, or None when the snapshot holds no text."""
-    node = (snap.get("config") or {}).get(device)
+    config = snap.get("config")
+    node = config.get(device) if isinstance(config, dict) else None
     running = node.get("running") if isinstance(node, dict) else None
     return [line.strip() for line in running.splitlines()] if isinstance(running, str) else None
 

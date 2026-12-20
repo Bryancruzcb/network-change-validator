@@ -70,6 +70,16 @@ def test_an_intent_device_missing_from_both_snapshots_is_not_an_unlisted_device(
     assert not_checked(_intent(("R1", "R7")), pre, pre).devices == ()
 
 
+def test_an_unlisted_devices_config_is_not_counted():
+    """The count is for the intent's devices. A device the intent does not list is named, and
+    its config change is in no count: the report's line says "on the intent's devices"."""
+    pre = _snap({"R1": BASE, "R2": BASE})
+    post = _snap({"R1": BASE, "R2": [*BASE, "ntp server 192.0.2.1"]})
+    assert not_checked(_intent(), pre, post) == NotChecked(
+        devices=("R2",), config=(ConfigChange("R1", 0, 0),)
+    )
+
+
 # Config lines that differ and that no rule names, counted with duplicates kept
 
 
@@ -186,6 +196,20 @@ def test_a_running_config_that_is_not_text_is_not_compared(running):
     post = _snap()
     post["config"]["R3"] = {"running": running}
     assert not_checked(_intent(("R3",)), pre, post).config == (ConfigNotCompared("R3"),)
+
+
+@pytest.mark.parametrize("config", [None, [], ["hostname R3"], "hostname R3", 7])
+def test_a_config_section_that_is_not_an_object_is_not_compared(config):
+    """The snapshot loader refuses such a section. A snapshot built in code can hold one."""
+    post = _snap()
+    post["config"] = config
+    assert not_checked(_intent(("R3",)), _snap({"R3": BASE}), post).config == (ConfigNotCompared("R3"),)
+
+
+def test_a_snapshot_with_no_config_section_is_not_compared():
+    assert not_checked(_intent(("R3",)), {}, {"ospf": {"R3": {}}}) == NotChecked(
+        devices=(), config=(ConfigNotCompared("R3"),)
+    )
 
 
 def test_a_device_with_no_running_key_is_not_compared():

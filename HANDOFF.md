@@ -20,7 +20,7 @@ things from the list of what ncv does not compare, and both are built: an interf
 **Where things stand.** `main` holds PRs #25 to #30 (2026-12-19 and 2026-12-20): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
-intent" section. There are 1533 tests and no open PRs. The lab session ran on 2026-12-19 from
+intent" section. There are 1568 tests and no open PRs. The lab session ran on 2026-12-19 from
 18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
 0, and the run gave exactly the nine findings predicted. It was also the first run on real
 devices of `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and
@@ -93,7 +93,7 @@ captures. Nor did PR #30: its counts are checked on the published captures' conf
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1533. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1568. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** Whether to find another lab for NX-OS and the SSH path. The decision in step
@@ -1717,8 +1717,8 @@ holds one. NX-OS, as everywhere.
 ### PR #30, what the intent did not cover
 
 In both second-platform runs R2 lost three routes with no finding, because the intent lists R1
-and R3. And in every run the operator's own change is a config line no rule names. Bryan chose
-to have the report say both, as notes and not as findings.
+and R3. And in every run but 2026-09-18 the operator's own change is config lines no rule
+names. Bryan chose to have the report say both, as notes and not as findings.
 
 - **The calculation.** `not_checked(intent, pre, post)` in `src/ncv/unchecked.py` returns a
   frozen `NotChecked`: the devices in either snapshot that the intent does not list, and for
@@ -1735,20 +1735,31 @@ to have the report say both, as notes and not as findings.
   of a named line is invisible to them, and the count keeps that. The plan review found the
   case in a published config: in 2026-11-21 bgp-vrf, `neighbor 1.1.1.2 remote-as 65002` is
   named by a rule and sits twice in R1's config, and removing one copy gives no `V_DRIFT`.
-- **A missing config is not "no change".** An intent device with no running-config in both
+- **A missing config is not "no change".** An intent device whose running-config is not in both
   snapshots is reported as not compared: `null` in the JSON, and "not compared" in the
   Markdown. The plan's first form printed `none` there. It is a type of its own,
   `ConfigNotCompared`, beside `ConfigChange`, so it cannot pass for two zero counts.
   `NotChecked.config` holds one of the two for every intent device, in intent order.
 - **The report.** `report.json` gains one key, `not_checked`, with `devices` and
   `config_lines`. `report.md` gains the section after the findings, with one sub-bullet per
-  device. `none` is chosen from the data being empty, never from the text, so a device named
-  `none` or an empty name cannot fake it. Device names are snapshot keys and so untrusted:
-  each goes through `_escape`, which now also turns control characters and the line separators
-  U+2028 and U+2029 into spaces. More than 20 unlisted devices are cut short in the Markdown
-  with a count; the JSON holds them all. `write_report` takes the new argument with no
-  default. `REPORT_VERSION` stays 1: a key was added and none changed, and a test pins the key
-  list.
+  device. Its second line says "on the intent's devices": an unlisted device's config is in no
+  count, so without those words `none` could be false. `none` is chosen from the data being
+  empty, never from the text, so a device named `none` cannot fake it. More than 20 unlisted
+  devices are cut short in the Markdown with a count; the JSON holds them all. `write_report`
+  takes the new argument with no default. `REPORT_VERSION` stays 1: a key was added and none
+  changed, and a test pins the key list.
+- **Device names in the Markdown.** They are snapshot keys and so untrusted. Each goes through
+  `_escape`, which now also turns control characters, invisible format characters (Unicode
+  category Cf, a bidirectional override among them, which could make one name read as
+  another), the line separators U+2028 and U+2029, and lone surrogates into spaces. UTF-8 cannot write a lone surrogate, and one in a snapshot
+  key would have ended `ncv diff` with exit 2 and an empty `report.md`. In the section a name
+  also goes through `_name`, because the first text of a list item can open a block of its
+  own. A blank name reads `(blank name)`: left empty, the bare `-` turned the line above it
+  into a heading and the bullet was gone. A leading `-`, `+`, or `~`, or a number with `.` or
+  `)`, is escaped: it started a nested list, a rule, or a code fence, and `~~~` hid the
+  device's counts. Spaces around a name are dropped, since four started a code block. The
+  code review found these by rendering the section with pandoc's `gfm` reader and with
+  markdown-it; the tests hold the escaped text, since they cannot render Markdown.
 - **What did not change.** The exit code, what `ncv diff` prints, the findings, and both
   charts. CI's demo check and `scripts/lab/check_findings.py` read findings by key and pass on
   the new reports.
@@ -1759,12 +1770,14 @@ R1 counts 1 added line in five runs (the `shutdown`), 0 in 2026-09-18 bgp (a rul
 device and every restored comparison counts 0. The demo counts 0: rules name both of its
 changed lines. A test holds every one of these numbers.
 
-Not verified: a config from any platform but IOS XE and IOS, as the "Open" bullet says. A
-device name that looks like a URL can still render as a link on GitHub.
+Not verified: a config from any platform but IOS XE and IOS, as the "Open" bullet says. How
+GitHub itself renders a hostile name: the two renderers above are not GitHub's. Inside its one
+sub-bullet a name can still render as more than text: one that looks like a URL as a link, and
+with pandoc `:smile:` as an emoji and `$x$` as math.
 
 ## Test count
 
-**1533 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1568 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1985,22 +1998,26 @@ every intent device in all nine runs, and that no recorded or prepared intent na
 and no expect file predicts `V_OPER`. In `tests/test_artifacts.py`, 3, the demo's documents. One
 existing test was renamed for five classes and one selects its `V_ERR` finding. That made 1414.
 
-PR #30 adds 119. In `tests/test_unchecked.py`, a new file, 57: unlisted devices from either
-snapshot, sorted and named once; the count as a multiset with order and indentation ignored (8
-cases); the three skipped kinds (6) and five lines that only look like one; a named line left
-out when it appears or vanishes, counted on a device no rule names it for, and counted as a
-second copy; a device with no running-config, or one that is not text, not compared; intent
+PR #30 adds 154. In `tests/test_unchecked.py`, a new file, 64: unlisted devices from either
+snapshot, sorted and named once, and an unlisted device's config in no count; the count as a
+multiset with order and indentation ignored (8 cases); the three skipped kinds (6) and five
+lines that only look like one; a named line left out when it appears or vanishes, counted on a
+device no rule names it for, and counted as a second copy; a device with no running-config, one
+that is not text, or a config section that is missing or not an object (6), not compared; intent
 order; and two laws over the demo and the nine runs, that a snapshot against itself counts
-nothing and that swapping the snapshots swaps added and removed. In `tests/test_report.py`, 29:
-the pinned JSON keys, the JSON and Markdown forms, `none` twice, the section's place, hostile
-device names (6), control characters and line separators (10), four odd names that must still
-read as one device, the cut at 20, and that every line of the section has a fixed shape. In
-`tests/test_cli.py`, 3: `ncv diff` writes the section with its exit code and output unchanged,
-and a changed config line that holds a made-up secret reaches no output. In
+nothing and that swapping the snapshots swaps added and removed. In `tests/test_report.py`, 56:
+the pinned JSON keys, the JSON and Markdown forms in an intent order that is not the sorted
+one, a device that only gained or only lost lines (2), `none` twice, the section's place,
+hostile device names in both lists (6), names that would open a block of their own (11) and
+six plain names left as written, control characters and line separators (10), invisible
+format characters (5), a lone surrogate, six odd names that must still read as one device, the cut at 20, and that every line
+of the section has a fixed shape. In `tests/test_cli.py`, 4: `ncv diff` writes the section with
+its exit code and output unchanged, a changed config line that holds a made-up secret reaches
+no output, and a device key UTF-8 cannot write does not stop the report. In
 `tests/test_lab_evidence.py`, 30: every published run's counts and unlisted devices, post and
 restored; that each R1 count is the change the operator made; that every line the count skips in
 the 60 published configs is one of the three kinds; and the second copy of a named line in
-2026-11-21 bgp-vrf. That made 1533.
+2026-11-21 bgp-vrf. That made 1568.
 
 ## Verify
 
@@ -2008,8 +2025,8 @@ the 60 published configs is one of the three kinds; and the second copy of a nam
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1433 passed, 100 skipped (on Windows: 1343 passed, 190 skipped;
-                                       # with the lab extra installed: 1533 passed)
+python3 -m pytest                      # 1468 passed, 100 skipped (on Windows: 1378 passed, 190 skipped;
+                                       # with the lab extra installed: 1568 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2328,4 +2345,15 @@ read 5 in post and 0 in restored and would have shown R1 Ethernet0/3 with no rul
 colors are held to the demo report, which works only while the demo fires every policy (about
 10 lines); and the admin state (Genie's `enabled`) stored beside `oper_status`, so a finding
 can tell an interface an operator shut from one that is down, which needs a new snapshot field
-that old captures lack and a lab run to capture it.
+that old captures lack and a lab run to capture it. From PR #30's reviews: device names
+written as code spans in the report's Markdown, so that a name that looks like a URL, an emoji
+code, or math renders as plain text (about 10 lines, and every report line with a name
+changes); a test that renders the section with a Markdown library and checks its list
+structure, since the tests hold only the escaped text (one dev dependency, about 20 lines);
+`report.json` and `report.md` written together through temporary files, so a failure cannot
+leave a new one beside an old or empty other (about 10 lines); a recount script in the repo
+that imports nothing from ncv, with a test that holds the pinned count table to it (about 60
+lines); one shared reader of running-config lines for `policy.py` and `unchecked.py`, so their
+split and trim rules cannot drift (about 10 lines); and the unlisted devices printed in a lab
+session's log after its findings check, so the operator sees R2 during the run (about 5
+lines).
