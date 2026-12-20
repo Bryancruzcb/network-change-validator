@@ -147,6 +147,26 @@ def test_a_tagged_bgp_keepalive_names_its_vlan(link_pcap):
     ]
 
 
+def test_a_repacketized_bgp_retransmission_on_a_vlan_is_marked(link_pcap):
+    """Two KEEPALIVEs on VLAN 100, then one segment resending both. An untagged segment with the
+    same ports and sequence number in between is another flow, and is not marked."""
+    tagged = "vlan 100  1.1.1.2:179 -> 1.1.1.1:41395  [PSH,ACK]"
+    capture = _pcap(
+        [
+            (1.0, _frame(R2, 179, R1, 41395, 1000, PSH_ACK, KEEPALIVE, vlan=100)),
+            (2.0, _frame(R2, 179, R1, 41395, 1019, PSH_ACK, KEEPALIVE, vlan=100)),
+            (2.5, _frame(R2, 179, R1, 41395, 1000, PSH_ACK, KEEPALIVE)),
+            (3.0, _frame(R2, 179, R1, 41395, 1000, PSH_ACK, KEEPALIVE * 2, vlan=100)),
+        ]
+    )
+    assert link_pcap.summarize(capture) == [
+        f"   0.000  {tagged}  KEEPALIVE",
+        f"   1.000  {tagged}  KEEPALIVE",
+        "   1.500  1.1.1.2:179 -> 1.1.1.1:41395  [PSH,ACK]  KEEPALIVE",
+        f"   2.000  {tagged}  KEEPALIVE, KEEPALIVE  (retransmission)",
+    ]
+
+
 def test_ospf_and_bgp_interleave_in_capture_order_on_one_clock(link_pcap):
     capture = _pcap(
         [

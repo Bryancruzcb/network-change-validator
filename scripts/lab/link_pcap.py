@@ -10,6 +10,15 @@ a Link State Update shows how many LSAs it carries. A BGP line is exactly what b
 prints for that segment. A frame tagged with 802.1Q is prefixed with its VLAN id, so a
 session that rides a VLAN on the same link can be told apart.
 
+A BGP line's retransmission mark is bgp_pcap.py's. It compares sequence positions, not
+content, on one flow: the same VLAN, addresses, and ports, in one direction. `(retransmission)`
+means every payload byte was seen before on that flow in this capture, also when TCP resent
+the bytes in a larger segment; `(retransmission of N of M bytes)` means N of the M were, and
+does not say which message is the new one. The mark speaks for the payload only, not for a SYN
+or FIN flag on the same segment. A capture that starts mid-flow shows a full resend of bytes
+sent before it began as a partial mark, and a resend whose original never reached the capture
+point gets no mark.
+
 Every OSPF body ends at the packet length in the OSPF header, not at the end of the IPv4
 payload. IOS XE runs link-local signaling (RFC 5613) and appends an LLS block after the OSPF
 packet on every Hello and Database Description, as the 2026-11-21 captures of IOS XE 17.15

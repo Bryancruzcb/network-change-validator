@@ -133,15 +133,27 @@ def _bgp_pcap(root, monkeypatch):
 
 def test_holdtimer_pcap_shows_r1s_hold_timer_expiring(root, monkeypatch):
     """The second 2026-11-20 run captured the R1-R2 link: R1, which stopped hearing R2, sent
-    NOTIFICATION 4/0 (and retransmitted it, since R2's ACKs were dropped too); R2 sent none;
-    the reconnect after the ACL came off opened with a 9 s hold time on both sides."""
+    NOTIFICATION 4/0 at 13.314 s and retransmitted it at 21.190 s, since R2's ACKs were dropped
+    too; R2 sent none; the reconnect after the ACL came off opened with a 9 s hold time on both
+    sides. Each side's retransmissions are marked, the repacketized ones at 13.166, 13.668, and
+    21.190 s included, and every one resends only bytes seen before."""
     pcap_dir = root / "fixtures" / "lab-2026-11-20" / "bgp-holdtimer-pcap"
     lines = _bgp_pcap(root, monkeypatch).summarize((pcap_dir / "link.pcap").read_bytes())
     assert lines == (pcap_dir / "summary.txt").read_text(encoding="utf-8").splitlines()
     notifications = [line for line in lines if "NOTIFICATION" in line]
-    assert len(notifications) == 2
-    assert all("1.1.1.1:179 -> 1.1.1.2:" in line for line in notifications)
-    assert all(line.endswith("NOTIFICATION 4/0 Hold Timer Expired") for line in notifications)
+    assert [_at(line) for line in notifications] == [13.314, 21.190]
+    assert all("  1.1.1.1:179 -> 1.1.1.2:63953  " in line for line in notifications)
+    assert notifications[0].endswith("NOTIFICATION 4/0 Hold Timer Expired")
+    assert notifications[1].endswith("NOTIFICATION 4/0 Hold Timer Expired  (retransmission)")
+    marked = {
+        flow: [_at(line) for line in lines if f"  {flow}  " in line and "(retransmission" in line]
+        for flow in ("1.1.1.1:179 -> 1.1.1.2:63953", "1.1.1.2:63953 -> 1.1.1.1:179")
+    }
+    assert marked == {
+        "1.1.1.1:179 -> 1.1.1.2:63953": [7.149, 9.154, 13.166, 21.190],
+        "1.1.1.2:63953 -> 1.1.1.1:179": [7.650, 9.657, 13.668],
+    }
+    assert not any("(retransmission of " in line for line in lines)
     assert not any("Cease" in line for line in lines)
     opens = sorted(line.split("  OPEN ")[-1] for line in lines if "  OPEN " in line)
     assert opens == ["AS 65001 hold 9 id 1.1.1.1", "AS 65002 hold 9 id 2.2.2.2"]
@@ -438,10 +450,12 @@ def _at(line):
 
 @pytest.mark.parametrize("run", PCAP_RUNS_1121)
 def test_each_2026_11_21_link_summary_is_what_link_pcap_reads_from_the_capture(root, monkeypatch, run):
-    """summary.txt is link_pcap.py's output as the run wrote it. The decoder must still read the
-    capture the same way, line for line, or the facts pinned below would describe a stale text."""
+    """summary.txt is the current link_pcap.py's reading of link.pcap. The decoder must read the
+    capture the same way, line for line, or the facts pinned below would describe a stale text.
+    No published line carries a partial retransmission mark."""
     lines = _link_pcap(root, monkeypatch).summarize((_pcap_dir(root, run) / "link.pcap").read_bytes())
     assert lines == _summary(root, run)
+    assert not any("(retransmission of " in line for line in lines)
 
 
 def test_ospf_deadtimer_pcap_shows_r1s_hellos_drop_r2_while_r2s_still_list_r1(root):
@@ -514,13 +528,15 @@ def test_bgp_vrf_pcap_shows_r2s_notification_on_vlan_100_while_the_untagged_sess
     """On the wire: the vrf NCV session rides 802.1Q VLAN 100 and the default-VRF session is
     untagged, between the same two addresses. R1 sends nothing on VLAN 100 from 3.709 s until it
     opens a new connection at 117.336 s, and both new VLAN-100 OPENs carry hold 9. R2 sends
-    NOTIFICATION 4/0 Hold Timer Expired on VLAN 100 at 13.312 s. The summary shows a second
-    NOTIFICATION line at 21.189 s, but that segment starts at the TCP sequence number of R2's
-    unanswered keepalive at 6.144 s and ends with the 13.312 s NOTIFICATION's bytes: it is a
-    retransmission the decoder does not mark, because it was repacketized. R2 sent one
-    NOTIFICATION. Through the whole capture the untagged session carries only keepalives and
-    ACKs, never more than 3.1 s apart either way. Inferred, not on the wire: R1 ended the VRF
-    session when its subinterface went down; the capture cannot show what R1 never sent."""
+    NOTIFICATION 4/0 Hold Timer Expired on VLAN 100 at 13.312 s. The NOTIFICATION shows again at
+    21.189 s, marked as a retransmission: that segment starts at the TCP sequence number of R2's
+    unanswered keepalive at 6.144 s and ends with the 13.312 s NOTIFICATION's bytes, so TCP
+    resent them in one larger segment. R2 sent one NOTIFICATION. The decoder marks it by
+    sequence position; this test also rebuilds the flow's earlier bytes from the capture and
+    checks that the 13.164 s and 21.189 s segments carry exactly those bytes. Through the whole
+    capture the untagged session carries only keepalives and ACKs, never more than 3.1 s apart
+    either way. Inferred, not on the wire: R1 ended the VRF session when its subinterface went
+    down; the capture cannot show what R1 never sent."""
     lines = _summary(root, "bgp-vrf")
     tagged = [line for line in lines if line.split()[1:3] == ["vlan", "100"]]
     untagged = [line for line in lines if "vlan" not in line]
@@ -528,7 +544,10 @@ def test_bgp_vrf_pcap_shows_r2s_notification_on_vlan_100_while_the_untagged_sess
     notifications = [line for line in lines if "NOTIFICATION" in line]
     assert [_at(line) for line in notifications] == [13.312, 21.189]
     assert all(line in tagged and "  1.1.1.2:179 -> 1.1.1.1:41395  " in line for line in notifications)
-    assert all(line.endswith("NOTIFICATION 4/0 Hold Timer Expired") for line in notifications)
+    assert notifications[0].endswith("NOTIFICATION 4/0 Hold Timer Expired")
+    assert notifications[1].endswith("NOTIFICATION 4/0 Hold Timer Expired  (retransmission)")
+    r2_flow = [line for line in tagged if "  1.1.1.2:179 -> 1.1.1.1:41395  " in line]
+    assert [_at(line) for line in r2_flow if "(retransmission" in line] == [7.147, 9.153, 13.164, 21.189]
     assert all(line.endswith(("[PSH,ACK]  KEEPALIVE", "[ACK]")) for line in untagged)
     for source in ("1.1.1.1:12085", "1.1.1.2:179"):
         keepalives = [
@@ -567,6 +586,17 @@ def test_bgp_vrf_pcap_shows_r2s_notification_on_vlan_100_while_the_untagged_sess
     assert again.seq == keepalive.seq
     assert again.payload.endswith(notification.payload)
     assert notification.seq == again.seq + len(again.payload) - len(notification.payload)
+
+    # The content check: each resend carries the very bytes the flow sent earlier at those
+    # sequence numbers, rebuilt here from every earlier segment of the flow.
+    for resend in (sent_at(13.164), again):
+        earlier: dict[int, int] = {}
+        for segment in r2_data:
+            if segment.time < resend.time:
+                for offset, byte in enumerate(segment.payload):
+                    assert earlier.setdefault((segment.seq + offset) % 2**32, byte) == byte
+        rebuilt = bytes(earlier[(resend.seq + offset) % 2**32] for offset in range(len(resend.payload)))
+        assert resend.payload == rebuilt
 
 
 NUMBERS = {"Two": 2, "Three": 3, "Four": 4, "Five": 5, "Six": 6, "Seven": 7, "Eight": 8, "Nine": 9}

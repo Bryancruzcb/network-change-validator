@@ -4,8 +4,16 @@ Reads a classic libpcap file of Ethernet frames (what Wireshark calls "pcap", no
 convert one with `editcap -F pcap in.pcapng out.pcap`, which ships with Wireshark) and prints
 one line per TCP segment to or from port 179: seconds since the first such segment, the
 endpoints, the TCP flags, and the BGP messages the segment carries. A NOTIFICATION shows its
-error code and subcode by name, an OPEN its AS, hold time, and router ID, and a segment already
-seen on the same flow is marked as a retransmission.
+error code and subcode by name, and an OPEN its AS, hold time, and router ID.
+
+A segment whose payload sits at sequence positions seen before in this capture on its flow (the
+same VLAN, addresses, and ports, one direction) is marked `(retransmission)`, also when TCP
+resent the bytes in one larger segment. One that resends some of its bytes and adds new ones
+is marked `(retransmission of N of M bytes)`, without saying which message is the new one. The
+mark compares sequence positions, not content, and speaks for the payload only, not for a SYN
+or FIN flag on the same segment. A capture that starts mid-flow shows a full resend of bytes
+sent before it began as a partial mark, and a resend whose original never reached the capture
+point gets no mark. A SYN or FIN without payload is marked when the same one came before.
 
 The decoding walks the layers the way Wireshark's packet pane does: Ethernet II (with an
 optional 802.1Q tag), IPv4, TCP, then BGP. It reads only what that walk needs. IPv4 options
@@ -22,7 +30,8 @@ from __future__ import annotations
 import socket
 import struct
 import sys
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 BGP_PORT = 179
@@ -194,24 +203,98 @@ def flag_names(flags: int) -> str:
     return ",".join(name for name, bit in TCP_FLAGS if flags & bit)
 
 
+Range = tuple[int, int]  # sequence positions start <= n < end
+
+
+def with_range(ranges: Sequence[Range], new: Range) -> list[Range]:
+    """A new sorted list of the positions in `ranges` (sorted, not overlapping) and in `new`.
+    Ranges that overlap or touch merge, so a flow sent in order stays one range."""
+    start, end = new
+    if start >= end:
+        return list(ranges)
+    kept = []
+    for low, high in ranges:
+        if high < start or low > end:
+            kept.append((low, high))
+        else:
+            start, end = min(start, low), max(end, high)
+    return sorted([*kept, (start, end)])
+
+
+def count_covered(ranges: Sequence[Range], new: Range) -> int:
+    """How many positions of `new` lie in `ranges` (sorted, not overlapping)."""
+    start, end = new
+    return sum(max(0, min(end, high) - max(start, low)) for low, high in ranges)
+
+
+def relative_seq(seq: int, base: int) -> int:
+    """seq's position from base, modulo 2**32 and read as signed, so a sequence number just
+    below base is negative and one past the 2**32 wrap still counts up from base."""
+    offset = (seq - base) % 2**32
+    return offset - 2**32 if offset >= 2**31 else offset
+
+
+@dataclass(frozen=True)
+class Flow:
+    """What one direction of one TCP connection has sent so far in the capture."""
+
+    base: int  # the first sequence number seen; positions count from it
+    syn: int | None  # the sequence number of the connection's SYN, if one was seen
+    seen: tuple[Range, ...] = ()  # payload positions already sent
+    flag_keys: frozenset[tuple[int, int]] = frozenset()  # (seq, SYN|FIN bits) of payload-free ones
+
+
+def payload_mark(old: int, size: int) -> str:
+    """The mark for a payload of `size` bytes of which `old` were sent before."""
+    if old == size:
+        return "  (retransmission)"
+    return f"  (retransmission of {old} of {size} bytes)" if old else ""
+
+
+def next_flow(flow: Flow | None, seg: Segment) -> tuple[str, Flow]:
+    """The retransmission mark for seg, and its flow with seg added.
+
+    A segment with payload is marked by how many of its payload positions the flow sent
+    before. A SYN or FIN without payload is marked when the same one came before. A bare ACK
+    uses no sequence space, so it is never marked. A SYN whose number differs from the flow's
+    SYN starts a new connection on the same ports, which starts the flow over."""
+    if flow is None or (seg.flags & SYN and seg.seq != flow.syn):
+        flow = Flow(base=seg.seq, syn=seg.seq if seg.flags & SYN else None)
+    if seg.payload:
+        start = relative_seq(seg.seq, flow.base)
+        span = (start, start + len(seg.payload))
+        mark = payload_mark(count_covered(flow.seen, span), len(seg.payload))
+        return mark, replace(flow, seen=tuple(with_range(flow.seen, span)))
+    if seg.flags & (SYN | FIN):
+        key = (seg.seq, seg.flags & (SYN | FIN))
+        mark = "  (retransmission)" if key in flow.flag_keys else ""
+        return mark, replace(flow, flag_keys=flow.flag_keys | {key})
+    return "", flow
+
+
 def describe_segments(segments: list[Segment]) -> list[str]:
     """Each segment in words, in the order given and without a time: endpoints, TCP flags, the
     BGP messages, and a retransmission mark. The whole list is needed at once, because a
-    segment is a retransmission only against the ones before it."""
-    seen, lines = set(), []
+    segment is a retransmission only against the ones before it.
+
+    A flow is one direction of one connection: the same VLAN, addresses, and ports. The mark
+    compares sequence positions, not content. `(retransmission)` means every payload byte's
+    position was seen before on this flow in this capture, in one segment or several;
+    `(retransmission of N of M bytes)` means N of the M were. A partial mark does not say
+    which message in the segment is the new one, and the mark speaks for the payload only, not
+    for a SYN or FIN flag riding on the same segment. A capture that starts mid-flow shows a
+    full resend of bytes sent before it began as a partial mark, and a resend whose original
+    never reached the capture point gets no mark."""
+    flows: dict[tuple[int | None, str, int, str, int], Flow] = {}
+    lines = []
     for seg in segments:
         endpoints = f"{seg.src}:{seg.sport} -> {seg.dst}:{seg.dport}"
         line = f"{endpoints}  [{flag_names(seg.flags)}]"
         if seg.payload:
             line += "  " + bgp_messages(seg.payload)
-        # A segment that carries data, SYN, or FIN uses sequence space; the same one again on
-        # the same flow is a retransmission. A bare ACK does not, so repeats of it are normal.
-        if seg.payload or seg.flags & (SYN | FIN):
-            key = (seg.src, seg.sport, seg.dst, seg.dport, seg.seq, len(seg.payload), seg.flags & (SYN | FIN))
-            if key in seen:
-                line += "  (retransmission)"
-            seen.add(key)
-        lines.append(line)
+        key = (seg.vlan, seg.src, seg.sport, seg.dst, seg.dport)
+        mark, flows[key] = next_flow(flows.get(key), seg)
+        lines.append(line + mark)
     return lines
 
 

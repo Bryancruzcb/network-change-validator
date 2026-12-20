@@ -114,13 +114,184 @@ def test_a_message_split_across_segments(bgp_pcap):
         [
             (1.0, _frame(R2, 179, R1, 11000, 1, PSH_ACK, KEEPALIVE + update[:30])),
             (1.1, _frame(R2, 179, R1, 11000, 50, PSH_ACK, update[30:])),
-            (1.2, _frame(R2, 179, R1, 11000, 69, PSH_ACK, KEEPALIVE + b"\xff" * 5)),
+            (1.2, _frame(R2, 179, R1, 11000, 79, PSH_ACK, KEEPALIVE + b"\xff" * 5)),
         ]
     )
     assert [line.split("]  ", 1)[1] for line in bgp_pcap.summarize(capture)] == [
         "KEEPALIVE, UPDATE (59 bytes) (continues in the next segment)",
         "continuation of an earlier message",
         "KEEPALIVE, partial message",
+    ]
+
+
+R2_TO_R1 = "1.1.1.2:179 -> 1.1.1.1:11000  [PSH,ACK]"
+
+
+def _r2_sends(bgp_pcap, sends, vlan=None):
+    """The summary of R2 sending each (seq, payload) on one flow, one second apart."""
+    capture = _pcap(
+        [
+            (float(n), _frame(R2, 179, R1, 11000, seq, PSH_ACK, payload, vlan))
+            for n, (seq, payload) in enumerate(sends)
+        ]
+    )
+    return bgp_pcap.summarize(capture)
+
+
+def test_a_repacketized_retransmission_is_marked_by_the_bytes_it_resends(bgp_pcap):
+    """Three KEEPALIVEs go out one by one and are not ACKed. TCP then resends all three in one
+    segment, then those three plus a new NOTIFICATION, then all four again. No segment after the
+    third repeats an earlier one exactly, so the mark has to come from the bytes they cover."""
+    three = KEEPALIVE * 3
+    assert _r2_sends(
+        bgp_pcap,
+        [
+            (1000, KEEPALIVE),
+            (1019, KEEPALIVE),
+            (1038, KEEPALIVE),
+            (1000, three),
+            (1000, three + HOLD_TIMER_EXPIRED),
+            (1000, three + HOLD_TIMER_EXPIRED),
+        ],
+    ) == [
+        f"   0.000  {R2_TO_R1}  KEEPALIVE",
+        f"   1.000  {R2_TO_R1}  KEEPALIVE",
+        f"   2.000  {R2_TO_R1}  KEEPALIVE",
+        f"   3.000  {R2_TO_R1}  KEEPALIVE, KEEPALIVE, KEEPALIVE  (retransmission)",
+        f"   4.000  {R2_TO_R1}  KEEPALIVE, KEEPALIVE, KEEPALIVE, NOTIFICATION 4/0 Hold Timer Expired"
+        "  (retransmission of 57 of 78 bytes)",
+        f"   5.000  {R2_TO_R1}  KEEPALIVE, KEEPALIVE, KEEPALIVE, NOTIFICATION 4/0 Hold Timer Expired"
+        "  (retransmission)",
+    ]
+
+
+def test_ranges_that_touch_or_overlap_merge_into_one(bgp_pcap):
+    assert bgp_pcap.with_range([], (0, 19)) == [(0, 19)]
+    assert bgp_pcap.with_range([(0, 19)], (19, 38)) == [(0, 38)]
+    assert bgp_pcap.with_range([(0, 10), (20, 30)], (5, 25)) == [(0, 30)]
+    assert bgp_pcap.with_range([(0, 10), (20, 30)], (10, 20)) == [(0, 30)]
+    assert bgp_pcap.with_range([(20, 30)], (0, 10)) == [(0, 10), (20, 30)]
+    assert bgp_pcap.with_range([(0, 10), (40, 50)], (20, 30)) == [(0, 10), (20, 30), (40, 50)]
+    assert bgp_pcap.with_range([(0, 10)], (3, 3)) == [(0, 10)]
+
+
+def test_coverage_is_summed_across_ranges_and_skips_the_gaps(bgp_pcap):
+    ranges = [(0, 10), (20, 30)]
+    assert bgp_pcap.count_covered(ranges, (0, 10)) == 10
+    assert bgp_pcap.count_covered(ranges, (0, 30)) == 20  # spans the gap
+    assert bgp_pcap.count_covered(ranges, (5, 25)) == 10
+    assert bgp_pcap.count_covered(ranges, (12, 18)) == 0  # inside the gap
+    assert bgp_pcap.count_covered(ranges, (-5, 2)) == 2
+    assert bgp_pcap.count_covered(ranges, (28, 40)) == 2
+    assert bgp_pcap.count_covered([], (0, 19)) == 0
+
+
+def test_the_range_helpers_do_not_change_their_input(bgp_pcap):
+    ranges = [(0, 10), (20, 30)]
+    merged = bgp_pcap.with_range(ranges, (5, 25))
+    bgp_pcap.count_covered(ranges, (0, 30))
+    assert ranges == [(0, 10), (20, 30)]
+    assert merged is not ranges
+
+
+def test_a_hole_filled_later_is_not_a_retransmission(bgp_pcap):
+    """The segment at 1019 was never captured before 1038 was. When it comes, its bytes are new,
+    though it starts below the highest byte seen so far."""
+    assert _r2_sends(
+        bgp_pcap, [(1000, KEEPALIVE), (1038, KEEPALIVE), (1019, KEEPALIVE), (1000, KEEPALIVE * 3)]
+    ) == [
+        f"   0.000  {R2_TO_R1}  KEEPALIVE",
+        f"   1.000  {R2_TO_R1}  KEEPALIVE",
+        f"   2.000  {R2_TO_R1}  KEEPALIVE",
+        f"   3.000  {R2_TO_R1}  KEEPALIVE, KEEPALIVE, KEEPALIVE  (retransmission)",
+    ]
+
+
+def test_a_resend_that_starts_below_the_first_sequence_number_seen(bgp_pcap):
+    """The capture starts after the first KEEPALIVE went out. Its resend is half new to the
+    capture, so the first one is a partial mark; once both are seen, the next is a full one."""
+    assert _r2_sends(bgp_pcap, [(1019, KEEPALIVE), (1000, KEEPALIVE * 2), (1000, KEEPALIVE * 2)]) == [
+        f"   0.000  {R2_TO_R1}  KEEPALIVE",
+        f"   1.000  {R2_TO_R1}  KEEPALIVE, KEEPALIVE  (retransmission of 19 of 38 bytes)",
+        f"   2.000  {R2_TO_R1}  KEEPALIVE, KEEPALIVE  (retransmission)",
+    ]
+
+
+def test_a_resend_across_the_sequence_number_wrap_is_marked(bgp_pcap):
+    near_top = 2**32 - 19
+    assert _r2_sends(bgp_pcap, [(near_top, KEEPALIVE), (0, KEEPALIVE), (near_top, KEEPALIVE * 2)]) == [
+        f"   0.000  {R2_TO_R1}  KEEPALIVE",
+        f"   1.000  {R2_TO_R1}  KEEPALIVE",
+        f"   2.000  {R2_TO_R1}  KEEPALIVE, KEEPALIVE  (retransmission)",
+    ]
+
+
+def test_the_same_sequence_numbers_the_other_way_are_not_a_retransmission(bgp_pcap):
+    capture = _pcap(
+        [
+            (1.0, _frame(R2, 179, R1, 11000, 1000, PSH_ACK, KEEPALIVE)),
+            (2.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {R2_TO_R1}  KEEPALIVE",
+        "   1.000  1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE",
+    ]
+
+
+def test_the_same_flow_on_another_vlan_is_not_a_retransmission(bgp_pcap):
+    capture = _pcap(
+        [
+            (1.0, _frame(R2, 179, R1, 11000, 1000, PSH_ACK, KEEPALIVE)),
+            (2.0, _frame(R2, 179, R1, 11000, 1000, PSH_ACK, KEEPALIVE, vlan=100)),
+            (3.0, _frame(R2, 179, R1, 11000, 1000, PSH_ACK, KEEPALIVE, vlan=100)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {R2_TO_R1}  KEEPALIVE",
+        f"   1.000  {R2_TO_R1}  KEEPALIVE",
+        f"   2.000  {R2_TO_R1}  KEEPALIVE  (retransmission)",
+    ]
+
+
+def test_a_new_syn_on_the_same_port_pair_starts_the_flow_over(bgp_pcap):
+    """A second connection from the same port picks a new initial sequence number, here one just
+    below the old one, so its first data overlaps the old connection's sequence numbers. Those
+    are new bytes. A SYN sent again with the same number is still a retransmission."""
+    flow = "1.1.1.1:11000 -> 1.1.1.2:179"
+    capture = _pcap(
+        [
+            (1.0, _frame(R1, 11000, R2, 179, 5000, SYN)),
+            (2.0, _frame(R1, 11000, R2, 179, 5001, PSH_ACK, KEEPALIVE)),
+            (3.0, _frame(R1, 11000, R2, 179, 4990, SYN)),
+            (4.0, _frame(R1, 11000, R2, 179, 4990, SYN)),
+            (5.0, _frame(R1, 11000, R2, 179, 4991, PSH_ACK, KEEPALIVE * 2)),
+            (6.0, _frame(R1, 11000, R2, 179, 4991, PSH_ACK, KEEPALIVE * 2)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {flow}  [SYN]",
+        f"   1.000  {flow}  [PSH,ACK]  KEEPALIVE",
+        f"   2.000  {flow}  [SYN]",
+        f"   3.000  {flow}  [SYN]  (retransmission)",
+        f"   4.000  {flow}  [PSH,ACK]  KEEPALIVE, KEEPALIVE",
+        f"   5.000  {flow}  [PSH,ACK]  KEEPALIVE, KEEPALIVE  (retransmission)",
+    ]
+
+
+def test_a_one_byte_tcp_keepalive_reads_as_a_continuation_and_a_retransmission(bgp_pcap):
+    """A TCP keep-alive probe resends the last byte already sent (sequence number one below the
+    next), so the decoder, which does not reassemble, shows it as the middle of a message, and
+    its byte was seen before. This pins that reading; it is not a BGP message."""
+    capture = _pcap(
+        [
+            (1.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)),
+            (2.0, _frame(R1, 11000, R2, 179, 1018, ACK, b"\x00")),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        "   0.000  1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE",
+        "   1.000  1.1.1.1:11000 -> 1.1.1.2:179  [ACK]  continuation of an earlier message  (retransmission)",
     ]
 
 
