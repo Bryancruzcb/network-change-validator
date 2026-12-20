@@ -1,0 +1,438 @@
+"""ncv's report against a second reading written apart from ncv (tests/second_reading.py).
+
+The second reading works out the not_checked notes, the V_OPER findings, and the report.md section
+from an intent and two snapshots by its own code. Three kinds of test hold ncv to it: seeded random
+cases in memory, seeded random cases through `ncv diff` with files, and a recount of every
+published run against its checked-in report and the tables pinned in tests/test_lab_evidence.py.
+
+The random snapshots are ones the loader accepts. Their config text is made up, and no assertion
+here prints a config line: each one compares counts, names, statuses, or a case number.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import random
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import pytest
+import second_reading as second
+import yaml
+from test_lab_evidence import SECOND_PLATFORM, UNNAMED_CONFIG_CHANGES, UNNAMED_STATUS_CHANGES
+
+from ncv.cli import main
+from ncv.intent import ConfigRule, Intent, InterfaceRule
+from ncv.policy import evaluate
+from ncv.report import _not_checked_json
+from ncv.schema import SECTIONS, validate_section
+from ncv.unchecked import not_checked
+
+ROOT = Path(__file__).resolve().parents[1]
+ART = ROOT / "docs" / "artifacts"
+
+MEMORY_CASES = 2000
+FILE_CASES = 40
+
+DEVICES = ["R1", "R2", "R3", "r 4", "none", "1. R5", "- R6", "R|7", "\u00e98", "~R9"]
+NAMES = [
+    "Ethernet0/1",
+    "Ethernet0/1.100",
+    "Ethernet0/3",
+    "Loopback0",
+    " Ethernet0/3",
+    "ethernet0/3",
+    "Eth\ud800",
+    "- x",
+    "1. x",
+    "",
+    " ",
+    "none",
+    "a|b",
+    "x\ny",
+    "\u202eevil",
+    "<b>",
+    "~~~",
+    "\\",
+    "(blank name)",
+    "\u00e9",
+    "\u200b",
+    "and 3 more (all in report.json)",
+    "# h",
+    "[x](y)",
+]
+STATUSES = [
+    "up",
+    "down",
+    " UP ",
+    "Down",
+    None,
+    "",
+    "  ",
+    "testing",
+    "admin-down",
+    "up\u200b",
+    "\u200b",
+    "u\udc00p",
+    "not reported",
+    "- x",
+    "x\n    - Fake0: was up, is down",
+    "UP\t",
+    "dOwN",
+    "\u00a0up",
+    "\uff55\uff50",
+    "\u0130",
+    "\u00df",
+    "#1 *x*",
+]
+# Made-up config lines: the kinds the count skips, the kinds it counts, and near misses of the size line.
+LINES = [
+    "hostname R1",
+    "interface Ethernet0/1",
+    " shutdown",
+    "shutdown",
+    "  shutdown  ",
+    "no shutdown",
+    "!",
+    " !",
+    "! Last configuration change at 10:00:00 UTC Mon Dec 1 2026",
+    "",
+    "   ",
+    "Current configuration : 1234 bytes",
+    "Current configuration : \u0661\u0662 bytes",
+    "Current configuration :  bytes",
+    "current configuration : 12 bytes",
+    "Current configuration : 12 bytes!",
+    "ntp server 192.0.2.1",
+    "ip access-list extended NCV-BLOCK",
+    " 10 deny ospf any any",
+    "logging host 192.0.2.9",
+    "\tdescription uplink",
+]
+RULE_LINES = sorted({line.strip() for line in LINES if line.strip()} | {"ntp server 192.0.2.2"})
+SEPARATORS = ["\n", "\r\n", "\r", "\x0c", "\u2028", "\x85"]
+
+
+def _records(rng: random.Random) -> dict[str, Any]:
+    records = {}
+    for name in rng.sample(NAMES, rng.randint(0, 6)):
+        record: dict[str, Any] = {}
+        if rng.random() < 0.85:
+            record["oper_status"] = rng.choice(STATUSES)
+        if rng.random() < 0.4:
+            record["in_errors"] = rng.randint(0, 2)
+            record["crc"] = rng.choice([0, 1, None])
+        records[name] = record
+    return records
+
+
+def _changed_records(rng: random.Random, records: dict[str, Any]) -> dict[str, Any]:
+    changed = {}
+    for name, record in records.items():
+        roll = rng.random()
+        if roll < 0.1:
+            continue
+        record = dict(record)
+        if roll < 0.4:
+            record["oper_status"] = rng.choice(STATUSES)
+        elif roll < 0.45:
+            record.pop("oper_status", None)
+        changed[name] = record
+    return {**changed, **_records(rng)} if rng.random() < 0.3 else changed
+
+
+def _changed_lines(rng: random.Random, lines: list[str]) -> list[str]:
+    changed = [line for line in lines if rng.random() > 0.15]
+    for _ in range(rng.choice([0, 0, 1, 2])):
+        changed.insert(rng.randint(0, len(changed)), rng.choice(LINES))
+    return changed
+
+
+def _wide(pre: dict[str, Any], post: dict[str, Any], device: str) -> list[str]:
+    """More than 20 of everything report.md cuts short: unlisted devices, and listed interfaces."""
+    for index in range(1, 24):
+        name = f"GigabitEthernet0/0/{index}"
+        pre["interface"][device]["interfaces"][name] = {"oper_status": "up"}
+        post["interface"][device]["interfaces"][name] = {"oper_status": "down"}
+    return [f"X{index:02}" for index in range(1, 23)]
+
+
+def _case(rng: random.Random, *, raw: bool, wide: bool = False) -> tuple[dict, dict, dict]:
+    """A loader-valid intent (as its YAML mapping) and two snapshots. With raw, the intent also
+    holds what only the loader trims or lowercases: spaces around names and lines, and ` UP `."""
+    devices = rng.sample(DEVICES, rng.randint(1, 4))
+    everything = devices + rng.sample([name for name in DEVICES if name not in devices], rng.randint(0, 2))
+    pre, post = ({name: {} for name in SECTIONS} for _ in range(2))
+    for device in everything:
+        for snap in (pre, post):
+            if rng.random() < 0.9:
+                snap["ospf"][device] = {}
+        before = _records(rng)
+        sides = ((pre, before), (post, _changed_records(rng, before)))
+        for snap, records in sides:
+            roll = rng.random()
+            if roll < 0.06:
+                continue
+            snap["interface"][device] = {} if roll < 0.12 else {"interfaces": records}
+        lines = rng.choices(LINES, k=rng.randint(0, 10))
+        for snap, these in ((pre, lines), (post, _changed_lines(rng, lines))):
+            roll = rng.random()
+            if roll < 0.05:
+                continue
+            if roll < 0.09:
+                snap["config"][device] = {}
+            elif roll < 0.12:
+                snap["config"][device] = {"running": None}
+            else:
+                text = rng.choice(SEPARATORS).join(these) + rng.choice(["", "\n"])
+                snap["config"][device] = {"running": text}
+    for snap in (pre, post):
+        for name in ("interface", "config"):
+            if rng.random() < 0.04:
+                snap[name] = {}
+        snap["ospf"].setdefault(everything[0], {})  # the loader refuses a snapshot with no device data
+    if wide:
+        device = devices[0]
+        for snap in (pre, post):
+            snap["interface"][device] = {"interfaces": {}}
+        for extra in _wide(pre, post, device):
+            pre["ospf"][extra] = {}
+    return _intent(rng, devices, pre, post, raw=raw), pre, post
+
+
+def _intent(rng: random.Random, devices: list[str], pre: dict, post: dict, *, raw: bool) -> dict[str, Any]:
+    seen = sorted(
+        {
+            name.strip()
+            for snap in (pre, post)
+            for device in devices
+            for name in (snap["interface"].get(device) or {}).get("interfaces", {})
+            if name.strip()
+        }
+        | {"Ethernet0/9"}
+    )
+    spaced = (lambda text: rng.choice(["", " ", "  "]) + text + rng.choice(["", " "])) if raw else str
+    rules = []
+    for _ in range(rng.randint(0, 4)):
+        rule: dict[str, Any] = {"device": spaced(rng.choice(devices)), "name": spaced(rng.choice(seen))}
+        roll = rng.random()
+        if roll < 0.65:
+            wanted = rng.choice(["up", "down"])
+            rule["oper_status"] = (
+                rng.choice([wanted, f" {wanted.upper()} ", wanted.title()]) if raw else wanted
+            )
+        if 0.45 <= roll < 0.85:
+            rule["max_crc" if rng.random() < 0.5 else "max_in_errors"] = rng.randint(0, 2)
+        rules.append(rule)
+    config = {
+        kind: [
+            {
+                "device": spaced(rng.choice(devices)),
+                "lines": [spaced(line) for line in rng.sample(RULE_LINES, rng.randint(1, 3))],
+            }
+            for _ in range(rng.choice([0, 0, 1, 2]))
+        ]
+        for kind in ("must_include", "must_absent")
+    }
+    return {
+        "intent_id": "random",
+        "version": 1,
+        "devices": [spaced(device) for device in devices],
+        "interfaces": rules,
+        "config": config,
+    }
+
+
+def _built(intent: dict[str, Any]) -> Intent:
+    """The Intent the loader makes from a mapping that holds nothing it would trim or lowercase."""
+    return Intent(
+        intent["intent_id"],
+        intent["version"],
+        tuple(intent["devices"]),
+        interfaces=tuple(
+            InterfaceRule(
+                rule["device"],
+                rule["name"],
+                max_in_errors=rule.get("max_in_errors"),
+                max_crc=rule.get("max_crc"),
+                oper_status=rule.get("oper_status"),
+            )
+            for rule in intent["interfaces"]
+        ),
+        must_include=tuple(
+            ConfigRule(rule["device"], tuple(rule["lines"])) for rule in intent["config"]["must_include"]
+        ),
+        must_absent=tuple(
+            ConfigRule(rule["device"], tuple(rule["lines"])) for rule in intent["config"]["must_absent"]
+        ),
+    )
+
+
+def _ordered(value: Any) -> Any:
+    """A JSON value with each object as a list of pairs, so that equality also holds the key order."""
+    if isinstance(value, dict):
+        return [[key, _ordered(item)] for key, item in value.items()]
+    if isinstance(value, list):
+        return [_ordered(item) for item in value]
+    return value
+
+
+def _section(markdown: str) -> list[str]:
+    start = markdown.index(second.HEADING)
+    return markdown[start : markdown.index("\n_ncv ", start)].rstrip("\n").split("\n")
+
+
+def _v_oper(findings: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    return [(f["device"], f["path"], f["why"]) for f in findings if f["policy_id"] == "V_OPER"]
+
+
+SHAPES = (
+    "unlisted device",
+    "config not compared",
+    "config lines counted",
+    "interfaces not compared",
+    "interface listed",
+    "no record on one side",
+    "V_OPER",
+)
+
+
+def _shapes(note: dict[str, Any], v_oper: list) -> set[str]:
+    """What one case exercised, so that a test can show its cases are not all alike."""
+    config, status = list(note["config_lines"].values()), list(note["interface_status"].values())
+    listed = [change for changes in status if changes for change in changes.values()]
+    found = {
+        "unlisted device": bool(note["devices"]),
+        "config not compared": None in config,
+        "config lines counted": any(counts and (counts["added"] or counts["removed"]) for counts in config),
+        "interfaces not compared": None in status,
+        "interface listed": bool(listed),
+        "no record on one side": any(not (change["in_pre"] and change["in_post"]) for change in listed),
+        "V_OPER": bool(v_oper),
+    }
+    return {kind for kind, seen in found.items() if seen}
+
+
+def test_the_second_reading_imports_nothing_from_ncv_and_reads_ncvs_sections():
+    tree = ast.parse((ROOT / "tests" / "second_reading.py").read_text(encoding="utf-8"))
+    imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert sorted(name for name in imported if name.split(".")[0] == "ncv") == []
+    assert second.SECTIONS == SECTIONS
+
+
+def test_ncvs_notes_and_v_oper_findings_are_the_second_readings_on_random_snapshots_in_memory():
+    """Each case is seeded by its number, so a failure names a case that reruns alone."""
+    shapes: Counter = Counter()
+    for case in range(MEMORY_CASES):
+        intent, pre, post = _case(random.Random(f"memory {case}"), raw=False, wide=case % 100 == 0)
+        for snap in (pre, post):
+            for name, section in snap.items():
+                validate_section(name, section, name)
+        built = _built(intent)
+        want = second.reading(intent, pre, post)
+        got = _not_checked_json(not_checked(built, pre, post))
+        assert _ordered(got) == _ordered(want["not_checked"]), f"case {case}"
+        oper = [(f.device, f.path, f.why) for f in evaluate(built, pre, post) if f.policy_id == "V_OPER"]
+        assert oper == want["v_oper"], f"case {case}"
+        shapes.update(_shapes(want["not_checked"], want["v_oper"]))
+    assert {kind: shapes[kind] for kind in SHAPES if shapes[kind] < 100} == {}, shapes
+
+
+def _write_case(folder: Path, rng: random.Random, intent: dict, pre: dict, post: dict) -> Path:
+    """Writes the two snapshots and the intent. An empty section's file is left out half the time."""
+    for side, snap in (("pre", pre), ("post", post)):
+        (folder / side).mkdir()
+        for name, section in snap.items():
+            if section or rng.random() < 0.5:
+                (folder / side / f"{name}.json").write_text(json.dumps(section), encoding="utf-8")
+    text = yaml.safe_dump(intent, allow_unicode=True)
+    assert yaml.safe_load(text) == intent  # the case itself is sound
+    (folder / "intent.yaml").write_text(text, encoding="utf-8")
+    return folder / "intent.yaml"
+
+
+@pytest.mark.parametrize("case", range(FILE_CASES))
+def test_ncv_diffs_report_is_the_second_readings_on_random_snapshot_files(tmp_path, capsys, case):
+    """Through `ncv diff`, with what only the loader sees: names and lines with spaces around them,
+    a status rule that asks for ` UP `, and section files left out. The exit code is 1 exactly when
+    there are findings, and nothing is printed to stderr."""
+    rng = random.Random(f"files {case}")
+    intent, pre, post = _case(rng, raw=True, wide=case % 10 == 0)
+    intent_path = _write_case(tmp_path, rng, intent, pre, post)
+    report = tmp_path / "report"
+    args = ["diff", str(tmp_path / "pre"), str(tmp_path / "post"), "--intent", str(intent_path)]
+    code = main([*args, "--report", str(report)])
+    printed = capsys.readouterr()
+    payload = json.loads((report / "report.json").read_text(encoding="utf-8"))
+    assert (code, printed.err) == (1 if payload["finding_count"] else 0, "")
+    assert json.loads(printed.out)["finding_count"] == payload["finding_count"]
+    want = second.read(intent_path, tmp_path / "pre", tmp_path / "post")
+    assert _ordered(payload["not_checked"]) == _ordered(want["not_checked"])
+    assert _v_oper(payload["findings"]) == want["v_oper"]
+    markdown = (report / "report.md").read_text(encoding="utf-8")
+    assert _section(markdown) == second.markdown(want["not_checked"])
+    rows = [row for row in markdown.split("\n") if row.startswith("| V\\_OPER |")]
+    assert rows == second.v_oper_rows(want["v_oper"])
+
+
+PUBLISHED = list(UNNAMED_CONFIG_CHANGES)
+
+
+def _published(lab: str, run: str, after: str) -> dict[str, Any]:
+    folder = ROOT / "fixtures" / lab
+    return second.read(folder / f"intent-{run}.yaml", folder / run / "pre", folder / run / after)
+
+
+def _checked_in(name: str) -> tuple[dict[str, Any], str]:
+    report = json.loads((ART / f"{name}.json").read_text(encoding="utf-8"))
+    return report, (ART / f"{name}.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("lab,run", PUBLISHED, ids=[run for _, run in PUBLISHED])
+def test_the_second_reading_of_each_published_run_is_its_checked_in_report_and_the_pinned_tables(lab, run):
+    want = _published(lab, run, "post")
+    report, markdown = _checked_in(f"{lab}-{run}-post")
+    assert _ordered(report["not_checked"]) == _ordered(want["not_checked"])
+    assert _v_oper(report["findings"]) == want["v_oper"]
+    assert _section(markdown) == second.markdown(want["not_checked"])
+    note = want["not_checked"]
+    assert note["devices"] == (["R2"] if (lab, run) in SECOND_PLATFORM else [])
+    assert note["config_lines"] == {
+        device: {"added": added, "removed": removed}
+        for device, (added, removed) in UNNAMED_CONFIG_CHANGES[(lab, run)].items()
+    }
+    statuses = {
+        device: {name: (change["before"], change["after"]) for name, change in changes.items()}
+        for device, changes in note["interface_status"].items()
+    }
+    assert statuses == UNNAMED_STATUS_CHANGES[(lab, run)]
+    assert all(
+        change["in_pre"] and change["in_post"]
+        for changes in note["interface_status"].values()
+        for change in changes.values()
+    )
+
+
+@pytest.mark.parametrize("lab,run", PUBLISHED, ids=[run for _, run in PUBLISHED])
+def test_the_second_reading_of_each_published_run_against_restored_counts_and_lists_nothing(lab, run):
+    want = _published(lab, run, "restored")
+    note = want["not_checked"]
+    assert note["devices"] == (["R2"] if (lab, run) in SECOND_PLATFORM else [])
+    assert note["config_lines"] == {
+        device: {"added": 0, "removed": 0} for device in UNNAMED_CONFIG_CHANGES[(lab, run)]
+    }
+    assert note["interface_status"] == {device: {} for device in UNNAMED_STATUS_CHANGES[(lab, run)]}
+    assert want["v_oper"] == []
+
+
+def test_the_second_reading_of_the_demo_is_its_checked_in_report_with_its_one_v_oper():
+    want = second.read(ROOT / "intents" / "demo.yaml", ROOT / "fixtures" / "pre", ROOT / "fixtures" / "post")
+    report, markdown = _checked_in("demo-report")
+    assert _ordered(report["not_checked"]) == _ordered(want["not_checked"])
+    assert _v_oper(report["findings"]) == want["v_oper"] != []
+    assert _section(markdown) == second.markdown(want["not_checked"])
+    rows = [row for row in markdown.split("\n") if row.startswith("| V\\_OPER |")]
+    assert rows == second.v_oper_rows(want["v_oper"])
