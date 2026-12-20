@@ -2965,7 +2965,9 @@ def test_the_notes_a_run_prints_are_the_reports_own_section_from_its_heading_to_
     sets unexpected, so the notes are not part of the prediction."""
     body = _lib_function(root, "lab_report_notes")
     start, end = NOTES_START.pattern, NOTES_END.pattern
-    assert f"awk '/{start}/ {{ on = 1 }} /{end}/ {{ on = 0 }} on && NF'" in body
+    # to the terminal and the log: the person running the session reads the notes as they come
+    assert f'awk \'/{start}/ {{ on = 1 }} /{end}/ {{ on = 0 }} on && NF\' "$md" | tee -a "$log"\n' in body
+    assert body.count('| tee -a "$log"') == 3  # the two one-line messages go to both as well
     assert f"grep -q '{start}'" in body
     assert "unexpected" not in body and "step " not in body
     assert _lib_function(root, "expect_findings").endswith('  lab_report_notes "$report"\n}\n')
@@ -3004,6 +3006,9 @@ def test_one_function_warns_of_a_password_in_the_log_and_the_exit_trap_calls_it_
     warn = _lib_function(root, "lab_warn_if_log_holds_a_password")
     (message,) = re.findall(r'step "(a password value appears in [^"]+)"', warn)
     cleanup = _lib_function(root, "lab_cleanup")
+    # the trap is lab_cleanup alone: anything after it, an `exit` above all, could change a run's exit
+    assert _lib_function(root, "lab_init").endswith("\n  trap lab_cleanup EXIT\n}\n")
+    assert "exit" not in cleanup and "return" not in cleanup
     assert cleanup.endswith("\n  lab_warn_if_log_holds_a_password\n}\n")
     assert cleanup.index("cap_stop") < cleanup.index("lab_warn_if_log_holds_a_password")
     assert "password" not in _lib_function(root, "lab_finish")
@@ -3012,6 +3017,9 @@ def test_one_function_warns_of_a_password_in_the_log_and_the_exit_trap_calls_it_
     assert sorted(name for name, text in texts.items() if words in text) == ["_lib.sh", "run-session.sh"]
     assert texts["_lib.sh"].count(words) == 1 and texts["run-session.sh"].count(words) == 1  # stopped_at
     assert [name for name, text in texts.items() if "lab_log_holds_a_password" in text] == ["_lib.sh"]
+    # no run script and no probe calls the warning itself: its exit trap already does, once
+    callers = sorted(name for name, text in texts.items() if "lab_warn_if_log_holds_a_password" in text)
+    assert callers == ["_lib.sh", "run-session.sh"]
     assert texts["run-session.sh"].count("\n      lab_warn_if_log_holds_a_password\n") == 1
     assert texts["run-session.sh"].count("\n  lab_warn_if_log_holds_a_password\n") == 1
     assert "trap lab_cleanup" not in texts["run-session.sh"]
@@ -3063,3 +3071,42 @@ def test_the_readme_sweep_step_lists_the_phrases_sweep_sh_searches_for(root):
     assert "git grep -n -i -I --untracked -E " in script
     assert "-- . ':!HANDOFF.md' ':!docs/artifacts/*.svg'" in script
     assert "_lib.sh" not in script
+
+
+# Where the repository says the status rule, the report's interface note, or the next run's
+# V_OPER prediction has been checked by replay and not in the lab. The next second-platform run
+# makes each of these false.
+REPLAY_ONLY_CAVEATS = {
+    "README.md": [
+        "No lab session has run with it",
+        "The status rule has never run in a lab session",
+        "That run has not happened",
+    ],
+    "docs/EXPLAIN.md": ["It is checked by replaying published captures", "It has run only by replay"],
+    "scripts/lab/README.md": ["and has not run on a device"],
+    "scripts/lab/run-second-platform.sh": ["not on a device"],
+    "scripts/lab/intent-second-platform-cat8000v.yaml": ["It has not run on a device"],
+    "scripts/lab/intent-second-platform-iosv.yaml": ["It has not run on a device"],
+    "scripts/lab/intent-second-platform-nxosv9000.yaml": ["never on a device"],
+    "scripts/lab/expect-second-platform-cat8000v.txt": [
+        "not on a device",
+        "no run on a device has checked it",
+    ],
+    "scripts/lab/expect-second-platform-iosv.txt": ["no run on a device has checked it"],
+    "scripts/lab/expect-second-platform-nxosv9000.txt": ["no run on a device has"],
+}
+
+
+@pytest.mark.parametrize("name", sorted(REPLAY_ONLY_CAVEATS))
+def test_the_sweep_finds_each_caveat_the_next_second_platform_run_makes_false(root, name):
+    """Publishing a run, step 11, is how these sentences get found once a run has checked the
+    status prediction in the lab. So each line that holds one must match the pattern sweep.sh
+    searches for, as `git grep -i -E` reads it: line by line, in any case. A caveat reworded
+    past the phrase list fails here. When a run is published and a caveat is rewritten, its
+    entry here goes with it."""
+    pattern = re.compile("|".join(_sweep_phrases(root)), re.IGNORECASE)
+    lines = (root / name).read_text(encoding="utf-8").splitlines()
+    for caveat in REPLAY_ONLY_CAVEATS[name]:
+        holding = [line for line in lines if caveat in line]
+        assert holding, caveat
+        assert all(pattern.search(line) for line in holding), caveat

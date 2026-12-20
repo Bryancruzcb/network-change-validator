@@ -86,8 +86,9 @@
 # lab_report_notes <report dir>
 #   Prints the "Not checked by this intent" section of <report dir>/report.md to the terminal
 #   and the log, unchanged and without its blank lines: from its heading to the line before the
-#   report's footer (_ncv <version>, report format <n>._). It holds counts and names only, never
-#   a config line. A report.md that is missing or has no such section gives one line saying so.
+#   report's footer (_ncv <version>, report format <n>._). It holds counts, device and interface
+#   names, and interface statuses, never a config line. A report.md that is missing or has no
+#   such section gives one line saying so.
 #   It never sets unexpected: the notes are not part of the prediction.
 # lab_finish
 #   Logs where the captures and reports are. Then exits 0 when every expect_exit and

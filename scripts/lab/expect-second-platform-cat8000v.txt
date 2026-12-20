@@ -2,9 +2,9 @@
 # cat8000v, for the next run of run-second-platform.sh cat8000v. A prediction file is written
 # before any capture exists. This one was first written before the 2026-12-19 run (PR #16, its
 # OSPF lines in PR #25), which gave exactly its first nine findings. The tenth, R1's V_OPER, was
-# added for the next run. It has been checked by replaying the 2026-12-19 captures only, not on
-# a device. One finding per line: <policy> <device> <path>. Blank lines and everything after a
-# # are ignored.
+# added for the next run. It has been checked on synthetic snapshots and by replaying the
+# 2026-12-19 captures, not on a device. One finding per line: <policy> <device> <path>. Blank
+# lines and everything after a # are ignored.
 #
 # The recorded run's prediction is its copy beside the evidence,
 # fixtures/lab-2026-12-19/expect-second-platform-cat8000v.txt, and it stays as made. These are

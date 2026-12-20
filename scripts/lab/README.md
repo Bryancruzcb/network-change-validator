@@ -1276,7 +1276,10 @@ The session exits 0 only when every named run exited 0, 3 when it ran every name
 not, 1 when it stopped before the last name, 2 when it could not start, and 130 on Ctrl-C. No
 log line holds a password, and the script never traces itself. `tests/test_lab_lib.py` runs it
 with stand-in run scripts, and it drove the three sessions of 2026-11-21 and the session of
-2026-12-19.
+2026-12-19. Two tests there also run `probe second-platform:cat8000v remove-r3` with the real
+`probe.sh` and `run-second-platform.sh` and only the lab replaced: the tools that reach it log
+their calls, and `ncv snapshot` copies the 2026-12-19 capture. That is a rehearsal of the
+scripts, not a lab run.
 
 ## Publishing a run
 
@@ -1284,7 +1287,7 @@ Publish a run in these steps. The 2026-11-21 runs were published this way, excep
 expect files were moved next to the evidence, not copied. The 2026-12-19 run was published this
 way, except that its intent was moved, and steps 5, 10, and 11 are what it had to find by hand.
 Since then the second-platform run keeps its next intent in `scripts/lab`, so its intent is
-copied, as step 4 says, and step 5 does not apply to it.
+copied, as step 4 says, and step 5's repointing does not apply to it.
 
 1. Sanitize each run's stages into a directory named after the run (with the platform added for
    the second-platform run, whose report name is the same for every platform):
@@ -1303,11 +1306,11 @@ copied, as step 4 says, and step 5 does not apply to it.
 4. Keep the run's intent and expect file next to its evidence, their rules and findings
    unchanged; only the header comments change, to say which run used them. For the
    second-platform run, copy both: `scripts/lab` holds the next run's intent and prediction,
-   the run script keeps reading both there, and nothing is repointed after a run. For the other
-   runs (`ospf-deadtimer`, `ibgp`, `bgp-vrf`), move the intent with `git mv` and copy the expect
-   file. Those runs then read the recorded intent, since their next prediction names no rule the
-   recorded intent lacks, and keep checking the prediction in `scripts/lab`, which stays as the
-   next run's.
+   the run script keeps reading both there, and nothing is repointed after a run. For a run
+   whose intent is still in `scripts/lab`, and whose next prediction names no rule that intent
+   lacks, move the intent with `git mv` and copy the expect file. Its run script then reads the
+   recorded intent and keeps checking the prediction in `scripts/lab`, which stays as the next
+   run's, as `run-ospf-deadtimer.sh` and `run-ibgp.sh` do.
 5. For a run whose intent moved, point every place that reads it by path at its new directory:
    the run script's `intent=` line and the intent's path in `tests/test_lab_scripts.py`. Name the
    recorded intent and prediction in the headers of the files that stay in `scripts/lab`.
@@ -1346,8 +1349,10 @@ copied, as step 4 says, and step 5 does not apply to it.
     `height` or `weight`; no suffix rule could stand in for the ordinal, since `ninth` is not
     `nine` plus a suffix. It also searches for each of these phrases, in any case:
 
-        has not (run|been tried)|was not tried|not been tried|no recorded run|still untried|no capture holds|have no capture|No capture has|no capture has held|flat shape|keep the flat shape|the same day|that evening|three sessions|UNVERIFIED|no .?add-r3.? has|do not answer|no answer on ports
+        has not (run|been tried)|was not tried|not been tried|no recorded run|still untried|no capture holds|have no capture|No capture has|no capture has held|flat shape|keep the flat shape|the same day|that evening|three sessions|UNVERIFIED|no .?add-r3.? has|do not answer|no answer on ports|on a device|has not happened|never run|only by replay|replay only|by replaying|no lab session
 
+    The last seven are how this repository says a rule or a prediction has been checked by
+    replay and not in the lab, as it says of the `V_OPER` prediction until a run checks it.
     `tests/test_lab_scripts.py` holds that list to the one in `sweep.sh`. With no hits it prints
     `no hits` and exits 0. A failed search, for example outside a repository, exits with
     `git grep`'s own status, never as a clean sweep.

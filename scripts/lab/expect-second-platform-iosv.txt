@@ -7,8 +7,9 @@
 # stays as made. These are its findings, with each OSPF path at the interface the intent
 # (scripts/lab/intent-second-platform-iosv.yaml) names, because new captures key OSPF neighbors
 # by interface, plus the V_OPER of that intent's status rule. The recorded captures store OSPF in
-# the flat shape, so replaying them checks the V_OPER and the seven lines that are not OSPF; the
-# two OSPF findings come out in the flat shape. No run has been checked against this file yet.
+# the flat shape, so replaying them checks the V_OPER and the seven other lines that are not
+# OSPF; the two OSPF findings come out in the flat shape. No run has been checked against this
+# file yet.
 # The three platforms' files predict the same findings except R3's OSPF line, which names R3's
 # interface on that platform.
 #

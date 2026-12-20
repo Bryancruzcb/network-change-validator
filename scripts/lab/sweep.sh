@@ -49,6 +49,13 @@ phrases=(
   'no .?add-r3.? has'
   'do not answer'
   'no answer on ports'
+  'on a device'
+  'has not happened'
+  'never run'
+  'only by replay'
+  'replay only'
+  'by replaying'
+  'no lab session'
 )
 
 pattern=

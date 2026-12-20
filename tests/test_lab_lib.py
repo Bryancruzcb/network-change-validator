@@ -10,8 +10,11 @@ before asking for any login. Others run run-session.sh from a copy of scripts/la
 scripts are stand-ins that log how they were called and exit as a test tells them, with an
 interpreter stand-in for labctl.py and cml_lab.py (only `platform-os` reaches the real
 cml_lab.py, which reads its platform table without a login or a call). The probe runs from a
-copy with the same interpreter stand-in, and sweep.sh in a new repository of its own. The
-module is skipped on Windows, which has no dependable bash on PATH; the Ubuntu CI jobs run it.
+copy with the same interpreter stand-in, and sweep.sh in a new repository of its own. Two tests
+run a whole session, `run-session.sh probe second-platform:cat8000v remove-r3`, with every
+script the real one and only the lab replaced: the tools that reach it log their calls, and
+`ncv snapshot` copies a published capture. The module is skipped on Windows, which has no
+dependable bash on PATH; the Ubuntu CI jobs run it.
 """
 
 from __future__ import annotations
@@ -178,6 +181,12 @@ def test_the_next_cat8000v_run_rehearsed_on_its_recorded_captures_exits_0_with_i
     assert _in_order(lines, ["baseline exit=0", "change exit=1", verdict, *NOTES, "restored exit=0"])
     assert lines[lines.index(verdict) + 1 : lines.index(verdict) + 1 + len(NOTES)] == NOTES
     assert lines.count(NOTES[0]) == 1
+    # the person at the terminal sees the notes too, not only whoever reads the log later
+    shown = result.stdout.splitlines()
+    assert shown[shown.index(verdict) + 1 : shown.index(verdict) + 1 + len(NOTES)] == NOTES
+    assert shown.count(NOTES[0]) == 1
+    # the notes stop before the report's footer, in the log and on the terminal
+    assert not any(line.startswith("_ncv ") for line in (*lines, *shown))
     run = "fixtures/lab-2026-12-19/second-platform-cat8000v"
     assert lines[-1].endswith(f"done: captures in {run}, reports and log in output/lab/")
     assert "password" not in result.stdout
@@ -249,6 +258,7 @@ def test_lab_finish_says_nothing_about_passwords_the_log_does_not_hold(root, tmp
         ("lab_finish", 0),
         ("exit 2", 2),
         (': "${T_UNSET:?stopped by an unset variable}"', None),  # bash's own status, 127 in 5.3
+        ("kill -INT $$; sleep 1", None),  # Ctrl-C: bash runs its exit trap, then dies of the signal
     ],
 )
 def test_a_run_that_stops_anywhere_scans_its_log_once_and_keeps_its_exit(root, tmp_path, stop, code):
@@ -966,6 +976,20 @@ def test_a_failed_enable_check_still_warns_when_a_password_reached_the_log(root,
     assert logged.index("do not publish it") < logged.index("the enable check failed")
 
 
+def test_the_session_warns_once_under_its_table_when_a_password_reached_its_own_log(root, tmp_path):
+    """run-session.sh has no exit trap. Its closing scan is what reads the session log, where the
+    two login checks, reset, and remove-r3 write: here the enable check passes but prints the
+    password."""
+    result, calls, logged = _session(
+        root, tmp_path, ["reset"], testbeds=_lab_testbed(root), extra_env={"T_LEAK": "1"}
+    )
+    assert result.returncode == 0
+    warning = "a password value appears in output/lab/session-t.log; do not publish it"
+    assert logged.count(warning) == 1
+    assert logged.index("session t: 1 of 1 named runs ran") < logged.index(warning)
+    assert logged.splitlines()[-1].endswith(warning)
+
+
 def test_the_enable_check_runs_before_the_probe_through_the_console_testbed(root, tmp_path):
     result, calls, logged = _session(root, tmp_path, ["probe"], testbeds=_lab_testbed(root))
     assert result.returncode == 0
@@ -1127,9 +1151,174 @@ def test_the_probe_scans_its_log_once_through_its_exit_trap(root, tmp_path, leak
     assert log.count(warning) == (1 if leak else 0)
 
 
-def _sweep(root, tmp_path, *words, repo=True):
+# The interpreter of the session below: the lab replaced, and nothing else. labctl.py and
+# cml_lab.py log the call to $T_CALLS and exit 0, or with the code in $T_CODES/<command>, first
+# printing the enable password when T_LEAK is set, as a tool's error text might. `ncv snapshot`
+# copies that stage of the published 2026-12-19 capture. What needs no lab runs for real:
+# cml_lab.py platform-os, ncv diff, and check_findings.py.
+LAB_PYTHON = """#!/usr/bin/env bash
+if [ "$1" = -m ]; then
+  [ "$3" = snapshot ] || exec "$T_REAL_PY" "$@"
+  while [ $# -gt 1 ]; do [ "$1" != --output ] || stage=$2; shift; done
+  echo "ncv snapshot $stage" >> "$T_CALLS"
+  mkdir -p "$stage" && cp -r "$T_CAPTURES/${stage##*/}/." "$stage"
+  exit
+fi
+tool=${1##*/}
+case "$tool $2" in
+  "cml_lab.py platform-os" | "check_findings.py "*) exec "$T_REAL_PY" "$@" ;;
+esac
+shift
+echo "$tool $*" >> "$T_CALLS"
+[ "$tool $1" != "cml_lab.py inspect" ] || echo "answer: R1 Ethernet0/3 is free"
+if [ -f "$T_CODES/$1" ]; then
+  [ -z "${T_LEAK:-}" ] || echo "R1: could not connect: the console said $NCV_LAB_PASS"
+  exit "$(cat "$T_CODES/$1")"
+fi
+exit 0
+"""
+LIVE_NAMES = ["probe", "second-platform:cat8000v", "remove-r3"]
+# Every call the session and its runs make to the lab, in order: the two login checks, the probe,
+# the eleven steps of run-second-platform.sh cat8000v, and remove-r3.
+LIVE_CALLS = [
+    "cml_lab.py check-login",
+    "labctl.py enable-check",
+    "cml_lab.py inspect output/lab/probe-t-1-cml",
+    "labctl.py probe",
+    "labctl.py reset",
+    "cml_lab.py add-r3 cat8000v",
+    "labctl.py setup-ospf",
+    "labctl.py setup-bgp",
+    "labctl.py setup-r3-link",
+    "labctl.py wait-r3-up 600",
+    "ncv snapshot captures/second-platform-t-2/pre",
+    "labctl.py r3-shut",
+    "labctl.py wait-r3-down 60",
+    "ncv snapshot captures/second-platform-t-2/post",
+    "labctl.py r3-noshut",
+    "labctl.py wait-r3-up 300",
+    "ncv snapshot captures/second-platform-t-2/restored",
+    "cml_lab.py remove-r3",
+]
+
+
+def _live_session(root, tmp_path, codes=None, leak=False):
+    """`bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3`, the 2026-12-19
+    session's command, from a copy of scripts/lab with the logins typed in. Every script is the
+    real one: run-session.sh, probe.sh, run-second-platform.sh, and _lib.sh with lab_init and
+    the exit trap it installs. Only the lab is a stand-in (LAB_PYTHON, and `ip`, `ping`,
+    `timeout`, and `sleep` on PATH). Returns (process, calls, session log, the run's log)."""
+    clone = tmp_path / "clone"
+    shutil.copytree(root / "scripts" / "lab", clone / "scripts" / "lab")
+    (clone / "testbeds").mkdir()
+    testbeds = {**_lab_testbed(root), "lab-r3.yaml": _testbeds(root, r3_os="iosxe")["lab-r3.yaml"]}
+    for name, text in testbeds.items():
+        (clone / "testbeds" / name).write_text(text, encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stand_ins = {
+        "ip": "#!/bin/sh\nexit 0\n",
+        "ping": '#!/bin/sh\necho "ping $*"\n',
+        "timeout": "#!/bin/sh\nexit 124\n",
+        "sleep": "#!/bin/sh\nexit 0\n",  # step 8's fixed 15 s
+        "python": LAB_PYTHON,
+    }
+    for name, text in stand_ins.items():
+        (bin_dir / name).write_text(text, encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    (tmp_path / "codes").mkdir()
+    for name, code in (codes or {}).items():
+        (tmp_path / "codes" / name).write_text(str(code), encoding="utf-8")
+    unset = (*LOGINS, "NCV_TESTBED", "NCV_PCAP")
+    env = {key: value for key, value in os.environ.items() if key not in unset}
+    env.update(
+        PATH=f"{bin_dir}{os.pathsep}{env['PATH']}",
+        PYTHONPATH=os.pathsep.join(filter(None, [str(root / "src"), env.get("PYTHONPATH")])),
+        NCV_PYTHON=str(bin_dir / "python"),
+        NCV_STAMP="t",
+        T_CALLS=str(tmp_path / "calls.txt"),
+        T_CODES=str(tmp_path / "codes"),
+        T_REAL_PY=sys.executable,
+        T_CAPTURES=str(root / "fixtures" / "lab-2026-12-19" / "second-platform-cat8000v"),
+        **({"T_LEAK": "1"} if leak else {}),
+    )
+    command = ["bash", str(clone / "scripts" / "lab" / "run-session.sh"), *LIVE_NAMES]
+    result = subprocess.run(command, input=TYPED, capture_output=True, text=True, env=env, timeout=120)
+    calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
+    logs = clone / "output" / "lab"
+    session_log = (logs / "session-t.log").read_text(encoding="utf-8")
+    return result, calls, session_log, (logs / "second-platform-t-2.log").read_text(encoding="utf-8")
+
+
+def test_the_whole_session_minus_the_lab_runs_the_next_cat8000v_run_as_predicted(root, tmp_path):
+    """The next session's command, end to end on the published captures: the checks before the
+    prompts pass, the run makes its eleven steps' calls in order, the change comparison gives the
+    ten predicted findings, the report's notes follow the verdict once on the terminal and in the
+    run's log, no password warning is printed, and the table says the prediction held."""
+    result, calls, session_log, run_log = _live_session(root, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == LIVE_CALLS
+    verdict = f"10 findings, as {NEXT_CAT8000V_EXPECT} predicts"
+    for lines in (result.stdout.splitlines(), run_log.splitlines()):
+        at = lines.index(verdict)
+        assert lines[at - 1] == "change exit=1"
+        assert lines[at + 1 : at + 1 + len(NOTES)] == NOTES
+        assert lines.count(NOTES[0]) == 1
+        assert _in_order(lines, ["baseline exit=0", verdict, "restored exit=0"])
+    done = "done: captures in captures/second-platform-t-2, reports and log in output/lab/"
+    assert run_log.splitlines()[-1].endswith(done)
+    assert "session t: 3 of 3 named runs ran" in session_log
+    assert _row(session_log, "second-platform:cat8000v", 0).endswith(PREDICTED_EXITS_AND_FINDINGS)
+    assert "where it stopped" not in session_log
+    everything = result.stdout + result.stderr + session_log + run_log
+    assert "a password value appears" not in everything
+    for secret in SECRETS:
+        assert secret not in everything
+
+
+def test_the_whole_session_minus_the_lab_shows_where_a_run_stopped_and_warns_once(root, tmp_path):
+    """Step 10's undo fails, and the tool's error text holds the enable password. The run exits 1
+    through the exit trap lab_init installed, which scans the run's log: one warning, its last
+    line. The table names the step that failed, not the warning, and the session goes on to
+    remove-r3 and exits 3. The session log holds no password, so the session adds no warning."""
+    result, calls, session_log, run_log = _live_session(root, tmp_path, codes={"r3-noshut": 1}, leak=True)
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert calls == [*LIVE_CALLS[: LIVE_CALLS.index("labctl.py r3-noshut") + 1], "cml_lab.py remove-r3"]
+    lines = run_log.splitlines()
+    assert f"10 findings, as {NEXT_CAT8000V_EXPECT} predicts" in lines  # it stopped after the change
+    warning = "a password value appears in output/lab/second-platform-t-2.log; do not publish it"
+    assert lines[-1].endswith(warning)
+    assert [warning in line for line in lines].count(True) == 1
+    assert result.stdout.count("a password value appears in ") == 1
+    row = _row(session_log, "second-platform:cat8000v", 1)
+    assert row.endswith("stopped early")
+    stopped = _after(session_log, row)
+    assert stopped.startswith("where it stopped: ")
+    undo_hint = "run scripts/lab/change.sh r3-undo, or let the next run's labctl.py reset remove it"
+    assert stopped.endswith(f"undo failed; {undo_hint}")
+    assert "session t: 3 of 3 named runs ran" in session_log
+
+
+def test_the_whole_session_minus_the_lab_warns_once_after_a_run_that_finished(root, tmp_path):
+    """A tool prints the enable password at step 3 and still exits 0, so the run goes on to its
+    end. Its exit stays 0, the prediction's verdict is unchanged, and the exit trap warns once,
+    under the run's last line."""
+    result, calls, session_log, run_log = _live_session(root, tmp_path, codes={"setup-bgp": 0}, leak=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == LIVE_CALLS
+    lines = run_log.splitlines()
+    warning = "a password value appears in output/lab/second-platform-t-2.log; do not publish it"
+    done = "done: captures in captures/second-platform-t-2, reports and log in output/lab/"
+    assert lines[-2].endswith(done) and lines[-1].endswith(warning)
+    assert [warning in line for line in lines].count(True) == 1
+    assert result.stdout.count("a password value appears in ") == 1
+    assert _row(session_log, "second-platform:cat8000v", 0).endswith(PREDICTED_EXITS_AND_FINDINGS)
+    assert "where it stopped" not in session_log
+
+
+def _sweep(root, tmp_path, *words, repo=True, extra=None):
     """scripts/lab/sweep.sh from a copy inside a new repository (or a plain directory), whose
-    files hold the words the sweep should and should not find."""
+    files hold the words the sweep should and should not find. `extra` adds untracked files."""
     work = tmp_path / "work"
     (work / "scripts" / "lab").mkdir(parents=True)
     (work / "docs" / "artifacts").mkdir(parents=True)
@@ -1140,6 +1329,7 @@ def _sweep(root, tmp_path, *words, repo=True):
         "other.txt": "height and weight\n",
         "HANDOFF.md": "eight\n",
         "docs/artifacts/x.svg": "<svg>eight</svg>\n",
+        **(extra or {}),
     }
     for name, text in files.items():
         (work / name).write_text(text, encoding="utf-8")
@@ -1171,6 +1361,18 @@ def test_the_sweep_matches_each_word_whole_in_any_case_tracked_or_not(root, tmp_
 def test_the_sweep_does_not_match_a_word_inside_a_longer_one(root, tmp_path):
     result = _sweep(root, tmp_path, "eight")
     assert (result.returncode, _hits(result)) == (0, ["tracked.md"])
+
+
+def test_the_sweep_finds_the_phrases_of_its_list_in_any_case_whatever_the_words(root, tmp_path):
+    """The count words are the smaller half of the sweep. The phrase list is how it finds a
+    sentence such as the status prediction's caveat once a run has made it false."""
+    notes = "NX-OS HAS NOT been tried\nit is true as written\nV_OPER was checked by replay, not on a device\n"
+    result = _sweep(root, tmp_path, "zebra", extra={"notes.md": notes})
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout.splitlines() == [
+        "notes.md:1:NX-OS HAS NOT been tried",
+        "notes.md:3:V_OPER was checked by replay, not on a device",
+    ]
 
 
 def test_the_sweep_says_so_when_nothing_matches(root, tmp_path):
