@@ -324,6 +324,17 @@ def test_a_resend_across_the_sequence_number_wrap_is_marked(bgp_pcap):
     ]
 
 
+def test_a_resend_across_the_middle_of_the_sequence_space_is_marked(bgp_pcap):
+    """Positions count from the flow's first sequence number, not from 0, so a flow that crosses
+    2**31 reads like any other."""
+    below = 2**31 - 19
+    assert _r2_sends(bgp_pcap, [(below, KEEPALIVE), (2**31, KEEPALIVE), (below, KEEPALIVE * 2)]) == [
+        f"   0.000  {R2_TO_R1}  KEEPALIVE",
+        f"   1.000  {R2_TO_R1}  KEEPALIVE",
+        f"   2.000  {R2_TO_R1}  KEEPALIVE, KEEPALIVE  (retransmission)",
+    ]
+
+
 def test_the_same_sequence_numbers_the_other_way_are_not_a_retransmission(bgp_pcap):
     capture = _pcap(
         [
@@ -410,6 +421,74 @@ def test_flows_that_differ_only_by_address_are_apart(bgp_pcap):
         f"   0.000  {R2_TO_R1}  KEEPALIVE",
         "   1.000  1.1.1.3:179 -> 1.1.1.1:11000  [PSH,ACK]  KEEPALIVE",
         "   2.000  1.1.1.2:179 -> 1.1.1.4:11000  [PSH,ACK]  KEEPALIVE",
+    ]
+
+
+def test_flows_that_differ_only_by_a_port_are_apart(bgp_pcap):
+    """Two sessions from R2's port 179 to two ports of R1, then two from two ports of R2 to R1's
+    port 179, the first of them with the first session's ports the other way round. Each is a
+    flow of its own, so no KEEPALIVE is a resend of another."""
+    capture = _pcap(
+        [
+            (1.0, _frame(R2, 179, R1, 11000, 1000, PSH_ACK, KEEPALIVE)),
+            (2.0, _frame(R2, 179, R1, 11001, 1000, PSH_ACK, KEEPALIVE)),
+            (3.0, _frame(R2, 11000, R1, 179, 1000, PSH_ACK, KEEPALIVE)),
+            (4.0, _frame(R2, 11001, R1, 179, 1000, PSH_ACK, KEEPALIVE)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {R2_TO_R1}  KEEPALIVE",
+        "   1.000  1.1.1.2:179 -> 1.1.1.1:11001  [PSH,ACK]  KEEPALIVE",
+        "   2.000  1.1.1.2:11000 -> 1.1.1.1:179  [PSH,ACK]  KEEPALIVE",
+        "   3.000  1.1.1.2:11001 -> 1.1.1.1:179  [PSH,ACK]  KEEPALIVE",
+    ]
+
+
+def test_the_payload_of_a_syn_counts_from_one_above_the_syns_number(bgp_pcap):
+    """A SYN uses its own sequence number, so the first payload byte of a SYN sits one above it
+    (RFC 9293, section 3.1). The same bytes sent again without the SYN, from that next number,
+    are a resend, and so is the same SYN with its payload again. The byte after them is new."""
+    flow = "1.1.1.1:11000 -> 1.1.1.2:179"
+    capture = _pcap(
+        [
+            (1.0, _frame(R1, 11000, R2, 179, 5000, SYN, KEEPALIVE)),
+            (2.0, _frame(R1, 11000, R2, 179, 5001, PSH_ACK, KEEPALIVE)),
+            (3.0, _frame(R1, 11000, R2, 179, 5000, SYN, KEEPALIVE)),
+            (4.0, _frame(R1, 11000, R2, 179, 5020, PSH_ACK, KEEPALIVE)),
+            (5.0, _frame(R1, 11000, R2, 179, 5001, PSH_ACK, KEEPALIVE * 2)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {flow}  [SYN]  KEEPALIVE",
+        f"   1.000  {flow}  [PSH,ACK]  KEEPALIVE  (retransmission)",
+        f"   2.000  {flow}  [SYN]  KEEPALIVE  (retransmission)",
+        f"   3.000  {flow}  [PSH,ACK]  KEEPALIVE",
+        f"   4.000  {flow}  [PSH,ACK]  KEEPALIVE, KEEPALIVE  (retransmission)",
+    ]
+
+
+def test_a_syn_or_fin_sent_again_is_marked_whatever_other_flags_it_carries(bgp_pcap):
+    """The same SYN or FIN is told by its sequence number and its SYN and FIN bits alone. A SYN
+    sent first with the ECN bits (ECE and CWR, RFC 3168) and again without them is one SYN sent
+    twice, and a FIN with ACK and then without is one FIN. A FIN at a SYN's number is not that
+    SYN again."""
+    flow = "1.1.1.1:11000 -> 1.1.1.2:179"
+    ece_cwr = 0xC0
+    capture = _pcap(
+        [
+            (1.0, _frame(R1, 11000, R2, 179, 5000, SYN | ece_cwr)),
+            (2.0, _frame(R1, 11000, R2, 179, 5000, SYN)),
+            (3.0, _frame(R1, 11000, R2, 179, 5000, FIN)),
+            (4.0, _frame(R1, 11000, R2, 179, 5001, FIN_ACK)),
+            (5.0, _frame(R1, 11000, R2, 179, 5001, FIN)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {flow}  [SYN]",
+        f"   1.000  {flow}  [SYN]  (retransmission)",
+        f"   2.000  {flow}  [FIN]",
+        f"   3.000  {flow}  [FIN,ACK]",
+        f"   4.000  {flow}  [FIN]  (retransmission)",
     ]
 
 
@@ -519,6 +598,20 @@ def test_a_frame_the_capture_cut_short_is_refused(bgp_pcap, tmp_path, capsys, fr
     assert capsys.readouterr().out == f"bgp_pcap.py: {message}\n"
 
 
+def test_a_record_with_an_original_length_below_its_captured_length_is_read(bgp_pcap):
+    """The refusal is for a frame with bytes missing. A record that gives an original length
+    below its captured length, 0 included, is malformed but has every byte it counts, so it
+    reads as the same record with the two lengths equal."""
+    records = [
+        (1.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)),
+        (2.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)),
+    ]
+    whole = bgp_pcap.summarize(_pcap(records))
+    assert whole[1].endswith("KEEPALIVE  (retransmission)")
+    for on_wire in (0, len(records[1][1]) - 1):
+        assert bgp_pcap.summarize(_pcap(records, original={1: on_wire})) == whole
+
+
 def test_cli_prints_the_summary_and_reports_bad_input(bgp_pcap, tmp_path, capsys):
     good, bad = tmp_path / "link.pcap", tmp_path / "link.pcapng"
     good.write_bytes(_pcap([(1.0, _frame(R1, 11000, R2, 179, 1, PSH_ACK, KEEPALIVE))]))
@@ -596,7 +689,8 @@ def _model_marks(segments, seen):
     dict from the absolute sequence number, modulo 2**32, to the byte first seen there, the
     (seq, SYN and FIN bits) of payload-free SYNs and FINs, and the SYN's number: no base, no
     relative position, no ranges. The restart rule is the docstring's: a SYN whose number is not
-    the flow's SYN starts the flow over. `seen` counts the kinds of case met."""
+    the flow's SYN starts the flow over. The first payload byte of a SYN sits one above the
+    SYN's number, as RFC 9293 section 3.1 has it. `seen` counts the kinds of case met."""
     flows, marks = {}, []
     for s in segments:
         key = (s.vlan, s.src, s.sport, s.dst, s.dport)
@@ -613,8 +707,10 @@ def _model_marks(segments, seen):
                 seen["payload on both sides of the 2**32 wrap in one flow"] += bool(flow["sides"] - {side})
                 flow["sides"].add(side)
             old = different = 0
+            first_byte = s.seq + (1 if s.flags & SYN else 0)
+            seen["a SYN with payload"] += bool(s.flags & SYN)
             for offset, byte in enumerate(s.payload):
-                position = (s.seq + offset) % 2**32
+                position = (first_byte + offset) % 2**32
                 if position in flow["bytes"]:
                     old += 1
                     different += flow["bytes"][position] != byte
@@ -656,6 +752,7 @@ MODEL_FLOORS = {
     "overlap, some positions new": 200,
     "overlap, some of those bytes equal": 200,
     "the same SYN or FIN again": 100,
+    "a SYN with payload": 100,
     "a new SYN on a flow that carried data": 50,
     "payload below the flow's first sequence number": 200,
     "payload on both sides of the 2**32 wrap in one flow": 50,

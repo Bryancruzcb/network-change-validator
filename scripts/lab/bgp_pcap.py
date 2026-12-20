@@ -20,20 +20,22 @@ never replaces them.
 `(retransmission)` means the same positions and the same bytes, which is what a resend looks
 like. It is not proof of one: a BGP KEEPALIVE is the same 19 bytes every time, so a new
 KEEPALIVE at old positions would read the same. The mark covers the payload only, not a SYN or
-FIN flag on the same segment. The capture cannot count bytes it never showed: a resend of bytes
-sent before the capture began, or whose original never reached the capture point, gets no mark,
-or a partial mark when the segment also carries bytes the capture did show. A SYN or FIN
-without payload is marked when the same one came before.
+FIN flag on the same segment. A SYN uses one sequence number itself, so the payload of a SYN
+counts from the number above the SYN's (RFC 9293, section 3.1). The capture cannot count bytes
+it never showed: a resend of bytes sent before the capture began, or whose original never
+reached the capture point, gets no mark, or a partial mark when the segment also carries bytes
+the capture did show. A SYN or FIN without payload is marked when the same one came before.
 
 Three more limits. A TCP keep-alive probe uses the sequence number one below the next new byte
 (RFC 9293, section 3.8.4). With no payload it is a bare ACK and gets no mark. With the one
-garbage byte the RFC allows, that byte sits at a position seen before: it reads as
-`continuation of an earlier message` with the overlap mark, or with `(retransmission)` when the
-garbage byte happens to equal the byte first seen there. A port pair reused with no SYN in the
-capture is read as the old connection, because only a SYN with a new sequence number starts a
-flow over, so the new connection's bytes get the overlap mark wherever they land on positions
-the old one showed with other bytes. Positions count as a signed 32-bit distance from a flow's
-first sequence number, so a segment 2**31 or more past it is read as lying before it.
+garbage byte the RFC allows, that byte sits at a position the flow used before. When the
+capture showed that position, the probe reads as `continuation of an earlier message` with the
+overlap mark, or with `(retransmission)` when the garbage byte happens to equal the byte first
+seen there. A port pair reused with no SYN in the capture is read as the old connection,
+because only a SYN with a new sequence number starts a flow over, so the new connection's
+bytes get the overlap mark wherever they land on positions the old one showed with other
+bytes. Positions count as a signed 32-bit distance from a flow's first sequence number, so a
+segment 2**31 or more past it is read as lying before it.
 
 A frame the capture cut short is refused: when a record holds fewer bytes than the frame had
 on the wire, the tool stops with exit 2 and one line that names the frame, counted from 1, and
@@ -121,7 +123,8 @@ def pcap_frames(data: bytes) -> list[tuple[float, bytes]]:
     Each record header holds the bytes captured and the frame's original length. A frame with
     fewer bytes in the file than it had on the wire is refused, whatever it carries, with the
     frame's number counted from 1 as Wireshark counts it. This goes by the record header only:
-    an IPv4 total length larger than the bytes of a whole record is not checked."""
+    an IPv4 total length larger than the bytes of a whole record is not checked. A record that
+    gives an original length below its captured length has no byte missing, so it is read."""
     if data[:4] == PCAPNG_MAGIC:
         raise ValueError("this is pcapng; convert it with `editcap -F pcap in.pcapng out.pcap`")
     if data[:4] not in PCAP_MAGIC or len(data) < 24:
@@ -315,14 +318,16 @@ def next_flow(flow: Flow | None, seg: Segment) -> tuple[str, Flow]:
 
     A segment with payload is marked by how many of its payload positions the flow showed
     before and whether each of those holds the byte first seen there. Its bytes at new
-    positions join the flow's; its bytes at old ones change nothing. A SYN or FIN without
+    positions join the flow's; its bytes at old ones change nothing. The payload of a SYN
+    starts one position above the SYN's number, which the SYN itself uses. A SYN or FIN without
     payload is marked when the same one came before. A bare ACK uses no sequence space, so it is
     never marked. A SYN whose number differs from the flow's SYN starts a new connection on the
     same ports, which starts the flow over."""
     if flow is None or (seg.flags & SYN and seg.seq != flow.syn):
         flow = Flow(base=seg.seq, syn=seg.seq if seg.flags & SYN else None)
     if seg.payload:
-        old, different, fresh = compare_payload(flow.first, relative_seq(seg.seq, flow.base), seg.payload)
+        start = relative_seq(seg.seq, flow.base) + (1 if seg.flags & SYN else 0)
+        old, different, fresh = compare_payload(flow.first, start, seg.payload)
         mark = payload_mark(old, different, len(seg.payload))
         return mark, replace(flow, first=with_pieces(flow.first, fresh)) if fresh else flow
     if seg.flags & (SYN | FIN):

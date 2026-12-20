@@ -1148,6 +1148,13 @@ def test_regen_summaries_lists_every_published_capture_with_the_tool_that_wrote_
         "fixtures/lab-2026-11-21/ibgp-pcap": "link_pcap.py",
         "fixtures/lab-2026-11-21/ospf-deadtimer-pcap": "link_pcap.py",
     }
+    # Each name runs its own script. On a capture of untagged BGP alone the two tools print the
+    # same lines, so --check could not tell them apart.
+    assert {name: tool.__module__ for name, tool in regen.TOOLS.items()} == {
+        "bgp_pcap.py": "bgp_pcap",
+        "link_pcap.py": "link_pcap",
+    }
+    assert regen.unlisted(["b-pcap", "a-pcap", "c-pcap"], {"c-pcap": "link_pcap.py"}) == ["a-pcap", "b-pcap"]
 
 
 def test_every_published_summary_is_what_its_tool_reads_from_its_capture(root, monkeypatch, capsys):
@@ -1201,7 +1208,8 @@ def test_regen_summaries_takes_a_crlf_checkout_but_not_a_lost_newline_or_another
     root, tmp_path, monkeypatch, capsys
 ):
     """git holds each summary with LF line endings, and a Windows checkout may write CRLF, so both
-    pass. A missing last newline, an extra blank line, or UTF-16 does not."""
+    pass. A missing last newline, an extra blank line, two carriage returns before each newline,
+    or UTF-16 does not."""
     regen = _regen_summaries(root, monkeypatch)
     copy = _published_copy(root, tmp_path, regen)
     summary = copy / "fixtures/lab-2026-11-20/bgp-holdtimer-pcap" / "summary.txt"
@@ -1211,11 +1219,106 @@ def test_regen_summaries_takes_a_crlf_checkout_but_not_a_lost_newline_or_another
         (lf.replace(b"\n", b"\r\n"), 0),
         (lf[:-1], 1),
         (lf + b"\n", 1),
+        (lf.replace(b"\n", b"\r\r\n"), 1),
         (lf.decode("utf-8").encode("utf-16"), 1),
     ):
         summary.write_bytes(text)
         assert regen.main(["regen_summaries.py", "--check"], root=copy) == code, text[-40:]
     capsys.readouterr()
+
+
+def test_regen_summaries_counts_a_missing_summary_as_stale_and_names_them_in_table_order(
+    root, tmp_path, monkeypatch, capsys
+):
+    """The table's last summary is gone and its first has one blank line too many. --check names
+    both, in the table's order, and writes neither. Without --check both are written."""
+    regen = _regen_summaries(root, monkeypatch)
+    copy = _published_copy(root, tmp_path, regen)
+    first, last = list(regen.SUMMARIES)[0], list(regen.SUMMARIES)[-1]
+    published = {
+        directory: data.replace(b"\r\n", b"\n") for directory, data in _summaries(copy, regen).items()
+    }
+    (copy / first / "summary.txt").write_bytes(published[first] + b"\n")
+    (copy / last / "summary.txt").unlink()
+    assert regen.main(["regen_summaries.py", "--check"], root=copy) == 1
+    assert capsys.readouterr().out == (
+        f"{first}/summary.txt is not what bgp_pcap.py reads from its link.pcap\n"
+        f"{last}/summary.txt is not what link_pcap.py reads from its link.pcap\n"
+    )
+    assert (copy / first / "summary.txt").read_bytes() == published[first] + b"\n"
+    assert not (copy / last / "summary.txt").exists()
+    assert regen.main(["regen_summaries.py"], root=copy) == 0
+    assert capsys.readouterr().out == f"rewrote {first}/summary.txt\nrewrote {last}/summary.txt\n"
+    assert (copy / first / "summary.txt").read_bytes() == published[first]
+    assert (copy / last / "summary.txt").read_bytes() == published[last]
+
+
+def test_regen_summaries_refuses_a_capture_directory_its_table_does_not_list(
+    root, tmp_path, monkeypatch, capsys
+):
+    """A published capture with no row would go unchecked while the script said every summary
+    was right. So a fixtures/lab-*/*-pcap directory that holds a link.pcap and has no row ends
+    the run with exit 2, before any summary is written. One with no link.pcap is not a capture."""
+    regen = _regen_summaries(root, monkeypatch)
+    copy = _published_copy(root, tmp_path, regen)
+    stale = copy / "fixtures/lab-2026-11-21/ibgp-pcap" / "summary.txt"
+    stale.write_bytes(stale.read_bytes() + b"one more line\n")
+    (copy / "fixtures/lab-2026-11-21/notes-pcap").mkdir()
+    (copy / "fixtures/lab-2026-11-21/notes-pcap" / "summary.txt").write_bytes(b"no capture here\n")
+    before = _summaries(copy, regen)
+    assert regen.main(["regen_summaries.py", "--check"], root=copy) == 1
+    capsys.readouterr()
+    for unlisted in ("fixtures/lab-2026-11-21/zz-new-pcap", "fixtures/lab-2026-11-20/a-new-pcap"):
+        (copy / unlisted).mkdir()
+        shutil.copy(copy / "fixtures/lab-2026-11-21/ibgp-pcap" / "link.pcap", copy / unlisted / "link.pcap")
+    for argv in (["regen_summaries.py", "--check"], ["regen_summaries.py"]):
+        assert regen.main(argv, root=copy) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            f"regen_summaries.py: {unlisted} holds a link.pcap and is not in SUMMARIES"
+            for unlisted in ("fixtures/lab-2026-11-20/a-new-pcap", "fixtures/lab-2026-11-21/zz-new-pcap")
+        ]
+    assert _summaries(copy, regen) == before
+
+
+def test_regen_summaries_exits_2_when_a_capture_or_a_summary_cannot_be_read_or_written(
+    root, tmp_path, monkeypatch, capsys
+):
+    """Exit 1 is for a summary that differs. A file the script cannot read or write is not that,
+    so it ends in exit 2 with one line, not in a traceback, which also exits 1."""
+    regen = _regen_summaries(root, monkeypatch)
+    copy = _published_copy(root, tmp_path, regen)
+    stale = "fixtures/lab-2026-11-20/bgp-holdtimer-pcap"
+    (copy / stale / "summary.txt").write_bytes(b"stale\n")
+    before = _summaries(copy, regen)
+    locked = "fixtures/lab-2026-11-21/ibgp-pcap"
+    read_bytes, write_bytes = regen.Path.read_bytes, regen.Path.write_bytes
+
+    def refuse(name, real):
+        def call(path, *args):
+            if path.name == name and path.parent.name == "ibgp-pcap":
+                raise PermissionError(13, "Permission denied")
+            return real(path, *args)
+
+        return call
+
+    for name, line in (
+        ("link.pcap", f"regen_summaries.py: cannot read {locked}/link.pcap: [Errno 13] Permission denied\n"),
+        ("summary.txt", "regen_summaries.py: cannot read a summary.txt: [Errno 13] Permission denied\n"),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(regen.Path, "read_bytes", refuse(name, read_bytes))
+            for argv in (["regen_summaries.py", "--check"], ["regen_summaries.py"]):
+                assert regen.main(argv, root=copy) == 2
+                assert capsys.readouterr().out == line
+    assert _summaries(copy, regen) == before
+    (copy / locked / "summary.txt").write_bytes(b"stale too\n")
+    with monkeypatch.context() as patch:
+        patch.setattr(regen.Path, "write_bytes", refuse("summary.txt", write_bytes))
+        assert regen.main(["regen_summaries.py"], root=copy) == 2
+    assert capsys.readouterr().out == (
+        f"rewrote {stale}/summary.txt\n"
+        f"regen_summaries.py: cannot write {locked}/summary.txt: [Errno 13] Permission denied\n"
+    )
 
 
 def test_regen_summaries_writes_nothing_when_a_tool_refuses_a_capture_or_a_row_has_none(

@@ -9,9 +9,12 @@ and link_pcap.py for 2026-11-21. After a change to either tool, run
 
 It exits 0 when every summary.txt is what its tool reads from its link.pcap today, and 1 with
 one line naming each summary that is not. Without --check it rewrites only those and exits 0.
-Either way it exits 2, and writes nothing, when a tool refuses a capture or a directory in the
-table has no link.pcap. The tools run in this process, so a refusal shows on the screen and
-never lands in a summary.txt.
+Either way it exits 2, and writes nothing, when a tool refuses a capture, when a directory in
+the table has no link.pcap, or when a fixtures/lab-*/*-pcap directory that holds a link.pcap is
+not in the table. It reads every capture and every summary before it writes one. The tools run
+in this process, so a refusal shows on the screen and never lands in a summary.txt. A file that
+cannot be read or written ends the run with exit 2 as well. A write that fails leaves the
+summaries written before it as they were written.
 
 A summary is written as UTF-8 with LF line endings and a newline after the last line, as git
 holds it. A Windows checkout may write CRLF in its place, so --check also accepts a file whose
@@ -25,7 +28,7 @@ Usage: regen_summaries.py [--check]
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 # The two tools sit next to this file and scripts/lab is not a package, so the script's own
@@ -67,6 +70,11 @@ def stale(expected: Mapping[str, bytes], on_disk: Mapping[str, bytes | None]) ->
     return [directory for directory, data in expected.items() if not is_current(on_disk[directory], data)]
 
 
+def unlisted(found: Iterable[str], table: Iterable[str]) -> list[str]:
+    """The capture directories found under fixtures that the table does not list, sorted."""
+    return sorted(set(found) - set(table))
+
+
 def _read(path: Path) -> bytes | None:
     try:
         return path.read_bytes()
@@ -77,6 +85,14 @@ def _read(path: Path) -> bytes | None:
 def main(argv: list[str], root: Path = ROOT) -> int:
     if argv[1:] not in ([], ["--check"]):
         print(USAGE)
+        return 2
+    found = [
+        path.parent.relative_to(root).as_posix() for path in root.glob("fixtures/lab-*/*-pcap/link.pcap")
+    ]
+    missing = unlisted(found, SUMMARIES)
+    for directory in missing:
+        print(f"regen_summaries.py: {directory} holds a link.pcap and is not in SUMMARIES")
+    if missing:
         return 2
     expected = {}
     for directory, tool in SUMMARIES.items():
@@ -94,7 +110,11 @@ def main(argv: list[str], root: Path = ROOT) -> int:
         except ValueError as err:
             print(f"regen_summaries.py: {tool} refuses {directory}/link.pcap: {err}")
             return 2
-    on_disk = {directory: _read(root / directory / "summary.txt") for directory in expected}
+    try:
+        on_disk = {directory: _read(root / directory / "summary.txt") for directory in expected}
+    except OSError as err:
+        print(f"regen_summaries.py: cannot read a summary.txt: {err}")
+        return 2
     differing = stale(expected, on_disk)
     if argv[1:] == ["--check"]:
         for directory in differing:
@@ -103,7 +123,11 @@ def main(argv: list[str], root: Path = ROOT) -> int:
             return 1
     else:
         for directory in differing:
-            (root / directory / "summary.txt").write_bytes(expected[directory])
+            try:
+                (root / directory / "summary.txt").write_bytes(expected[directory])
+            except OSError as err:
+                print(f"regen_summaries.py: cannot write {directory}/summary.txt: {err}")
+                return 2
             print(f"rewrote {directory}/summary.txt")
     if not differing:
         print(f"all {len(expected)} summaries are what their tools read from their captures")
