@@ -214,8 +214,8 @@ these configs are the sanitizer's fixed point. No packet capture was taken in th
   disabled. That they now accept port 23 is recorded above and was not used.
 - Nothing here is evidence about ncv on NX-OS. ncv has still never talked to an NX-OS device.
 - One R3 reached BOOTED before its node definition's timeout with a boot line in its console
-  log. That is one boot of one image. `add-r3` prints no character count when it finds a boot
-  line, so its 100-character limit for a console with no boot line was not exercised. Nor were
+  log. That is one boot of one image. `add-r3` printed no character count beside a boot line
+  then, so its 100-character limit for a console with no boot line was not exercised. Nor were
   its branches for a missing or unreadable console log.
 - OSPF by interface was captured for one neighbor per link, all in area 0. No router here
   sees the same router id on two links, a multi-area adjacency, a virtual or sham link, or the

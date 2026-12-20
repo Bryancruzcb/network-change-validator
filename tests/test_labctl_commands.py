@@ -33,18 +33,31 @@ from test_lab_scripts import (
 
 
 class FakeDevice:
-    """One router of the fake lab. What it is sent goes onto the log it shares with the other."""
+    """One router of the fake lab. What it is sent goes onto the log it shares with the other.
+    `error` is what it raises where `fail_on` says, and `logfile`, when given, is the path of its
+    console transcript, as a pyATS device names it in its `logfile` attribute."""
 
-    def __init__(self, name, answers, log, fail_on=None):
+    def __init__(self, name, answers, log, fail_on=None, error=None, logfile=None):
         self.name, self.answers, self.log, self.fail_on = name, answers, log, fail_on
+        self.error = error
+        if logfile is not None:
+            self.logfile = str(logfile)
 
     def connect(self, **kwargs):
         if self.fail_on == "connect":
-            raise ConnectionError(f"{self.name} did not answer")
+            raise self.error or ConnectionError(f"{self.name} did not answer")
         self.log.append((self.name, "connect", None))
 
     def disconnect(self):
         self.log.append((self.name, "disconnect", None))
+
+    def disable(self):
+        self.log.append((self.name, "disable", None))
+
+    def enable(self):
+        if self.fail_on == "enable":
+            raise self.error or RuntimeError(f"{self.name} refused enable")
+        self.log.append((self.name, "enable", None))
 
     def configure(self, lines):
         if self.fail_on == "configure":
@@ -87,13 +100,21 @@ def labctl(root, monkeypatch):
     return module
 
 
-def _run(labctl, monkeypatch, argv, answers=None, fail_on=None):
+def _run(labctl, monkeypatch, argv, answers=None, fail_on=None, errors=None, logfiles=None):
     """main(argv) on a fake R1 and R2: the exit code and the shared log. Checks every device
-    connected was disconnected, even when the command raised."""
-    answers = answers or {}
+    connected was disconnected, even when the command raised. `errors` and `logfiles` give a
+    device the exception it raises where `fail_on` says and the path of its transcript."""
+    answers, errors, logfiles = answers or {}, errors or {}, logfiles or {}
     log: list[tuple[str, str, Any]] = []
     devices = {
-        name: FakeDevice(name, answers.get(name, {}), log, fail_on.get(name) if fail_on else None)
+        name: FakeDevice(
+            name,
+            answers.get(name, {}),
+            log,
+            fail_on.get(name) if fail_on else None,
+            errors.get(name),
+            logfiles.get(name),
+        )
         for name in ("R1", "R2")
     }
     loaded = []
@@ -627,11 +648,11 @@ def test_a_command_that_raises_still_disconnects_every_router_it_reached(
 def test_every_command_in_the_table_is_exercised_here(labctl):
     checks = {"check-hold-time", "check-dead-time", "check-ibgp-hold-time", "check-vrf-hold-time", "reset"}
     r3_waits = {"wait-r3-up", "wait-r3-down"}
-    exercised = set(CONFIGURE_COMMANDS) | set(WAIT_COMMANDS) | checks | r3_waits | {"probe"}
+    exercised = set(CONFIGURE_COMMANDS) | set(WAIT_COMMANDS) | checks | r3_waits | {"probe", "enable-check"}
     assert exercised == set(labctl.COMMANDS)
 
 
-def test_usage_is_the_old_text_with_the_dead_timer_ibgp_vrf_and_r3_commands_reset_and_probe_added(labctl):
+def test_usage_is_the_old_text_with_the_later_commands_added(labctl):
     assert labctl.USAGE == (
         "usage: labctl.py setup-ospf | shut | noshut | wait-full [seconds] | wait-gone [seconds]"
         " | setup-bgp | bgp-shut | bgp-noshut | wait-bgp-up [seconds] | wait-bgp-down [seconds]"
@@ -641,7 +662,7 @@ def test_usage_is_the_old_text_with_the_dead_timer_ibgp_vrf_and_r3_commands_rese
         " | wait-vrf-gone [seconds] | setup-vrf | wait-vrf-bgp-up [seconds] | wait-vrf-bgp-down [seconds]"
         " | check-vrf-hold-time | vrf-shut | vrf-noshut"
         " | setup-r3-link | wait-r3-up [seconds] | wait-r3-down [seconds] | r3-shut | r3-noshut"
-        " | reset | probe"
+        " | reset | probe | enable-check"
     )
 
 
@@ -757,3 +778,276 @@ def test_probe_exits_1_when_it_cannot_connect_and_still_probes_the_other_router(
     assert code == 1
     assert log == _probe_log("R2")
     assert capsys.readouterr().out.startswith("R1: could not connect: ConnectionError: R1 did not answer\n")
+
+
+# A refused enable password. On 2026-12-19 three session starts stopped at the probe's router
+# connects with `CredentialsExhaustedError: The following credentials have been tried without
+# success : ['default']`, which reads like a failed CML login. The five console transcripts of
+# those connects (R1 and R2 at 18:16 and 18:30, R2 at 18:48) all have the shape below, between
+# Unicon's own marker lines; the timestamps and paths here are made up, and no password is in it.
+
+
+class CredentialsExhaustedError(Exception):
+    """Named like the exception Unicon raises when every credential it tried was refused."""
+
+
+EXHAUSTED = "The following credentials have been tried without success : ['default']"
+REFUSED_LINE = (
+    "{name}: the router refused the enable password (NCV_LAB_PASS). Its console answered and asked "
+    "for it after `enable`, so the CML login worked."
+)
+_CONNECTED = """\
+2026-12-19 18:16:13,420: %UNICON-INFO: +++ {name} logfile /tmp/{name}-cli-20261219T181613419.log +++
+2026-12-19 18:16:13,420: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+2026-12-19 18:16:13,561: %UNICON-INFO: connection to {name}
+Connecting to console for {name}
+Connected to CML terminalserver.
+Escape character is '^]'.
+"""
+_MARKER = "2026-12-19 18:16:16,754: %UNICON-INFO: +++ {name} with via 'cli': enable +++\n"
+_LEARNED = """\
+2026-12-19 18:16:16,577: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-19 18:16:16,579: %UNICON-INFO: Learned hostname(s): '{name}'.
+"""
+
+
+def _transcript(name, *parts):
+    return "".join(part.format(name=name) for part in parts)
+
+
+def refused_transcript(name):
+    """The real shape: the user prompt, `enable`, and three password prompts, then nothing."""
+    return _transcript(
+        name, _CONNECTED, "{name}>\n", _LEARNED, "{name}>\n", _MARKER, "enable\n", "Password: \n" * 3
+    )
+
+
+# Unicon's iosxe mock device at general_exec, refusing a made-up enable password behind
+# tests/console_tap.py: the tap's pty puts an escape before each device line, and the mock echoes
+# what was typed, so this transcript holds both made-up passwords. A real router echoes nothing.
+TYPED = ("made-up-enable-password", "made-up-default-password")
+MOCK_REFUSAL = (
+    "2026-12-19 21:02:11,101: %UNICON-INFO: +++ Switch(alias=R3) with via 'cli': enable +++\n"
+    "enable\n"
+    "\x1b[6nPassword: \n"
+    f"% Invalid command '{TYPED[0]}'\nValid commands:\n cisco\n"
+    "\x1b[6nPassword: \n"
+    f"% Invalid command '{TYPED[1]}'\nValid commands:\n cisco\n"
+    "\x1b[6nPassword: \n"
+)
+SYSLOG = "*Dec 19 18:16:17.001: %SYS-5-CONFIG_I: Configured from console by console\n"
+
+
+@pytest.mark.parametrize("name", ["R1", "R2"])
+def test_enable_refused_reads_the_real_refusal(labctl, name):
+    assert labctl.enable_refused(refused_transcript(name)) is True
+
+
+def test_enable_refused_reads_the_mock_refusal_with_its_escapes_and_echo(labctl):
+    assert labctl.enable_refused(MOCK_REFUSAL) is True
+
+
+def test_a_console_line_between_the_marker_and_enable_does_not_hide_the_refusal(labctl):
+    text = _transcript("R1", _CONNECTED, "R1>\n", _MARKER, SYSLOG, "enable\n", "Password: \n" * 3)
+    assert labctl.enable_refused(text) is True
+
+
+def test_only_the_last_enable_marker_counts(labctl):
+    """enable-check connects, then sends `disable` and `enable` itself: the refusal follows the
+    last marker. A connect that refused once and passed later does not count either."""
+    passed_then_refused = _transcript(
+        "R1", _CONNECTED, "R1#\n", _MARKER, "enable\nR1#\n", _MARKER, "enable\n", "Password: \n" * 3
+    )
+    refused_then_passed = _transcript(
+        "R1", _CONNECTED, "R1>\n", _MARKER, "enable\n", "Password: \n" * 3, _MARKER, "enable\nR1#\n"
+    )
+    assert labctl.enable_refused(passed_then_refused) is True
+    assert labctl.enable_refused(refused_then_passed) is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        # the console was already at R1#: Unicon's `enable` asked for nothing (R1 at 18:48)
+        _transcript("R1", _CONNECTED, "R1#\n", _MARKER, "enable\nR1#\n", _LEARNED, "R1#\n"),
+        # user mode, and `enable` gave the enable prompt with no password prompt
+        _transcript("R3", _CONNECTED, "R3>\n", _MARKER, "enable\nR3#\n"),
+        # asked once, and the password typed was right
+        _transcript("R1", _CONNECTED, "R1>\n", _MARKER, "enable\nPassword: \nR1#\n"),
+        # a password prompt with no enable marker: the console was left at one
+        _transcript("R1", _CONNECTED, "Password: \nPassword: \n"),
+        # a console line after the last prompt: not the shape, so today's line stands
+        refused_transcript("R1") + SYSLOG,
+        # the marker, then prompts, but no `enable` before them
+        _transcript("R1", _CONNECTED, _MARKER, "Password: \n"),
+    ],
+    ids=[
+        "empty",
+        "already-enabled",
+        "enabled-without-prompt",
+        "asked-once",
+        "no-marker",
+        "syslog-last",
+        "no-enable-line",
+    ],
+)
+def test_enable_refused_is_false_for_every_other_shape(labctl, text):
+    assert labctl.enable_refused(text) is False
+
+
+def test_connect_failure_says_the_router_refused_the_enable_password(labctl):
+    line = labctl.connect_failure("R2", CredentialsExhaustedError(EXHAUSTED), refused_transcript("R2"))
+    assert line == REFUSED_LINE.format(name="R2")
+
+
+def test_connect_failure_finds_the_error_when_a_later_unicon_wraps_it(labctl):
+    for link in ("__cause__", "__context__"):
+        outer = RuntimeError("connect failed")
+        setattr(outer, link, CredentialsExhaustedError(EXHAUSTED))
+        assert labctl.connect_failure("R1", outer, refused_transcript("R1")) == REFUSED_LINE.format(name="R1")
+
+
+@pytest.mark.parametrize(
+    ("error", "text"),
+    [
+        (ConnectionError("R1 did not answer"), refused_transcript("R1")),
+        (CredentialsExhaustedError(EXHAUSTED), ""),
+        (CredentialsExhaustedError(EXHAUSTED), _transcript("R1", _CONNECTED, "Password: \n")),
+    ],
+    ids=["another-error", "no-transcript", "no-refusal-in-it"],
+)
+def test_connect_failure_keeps_todays_line_for_anything_else(labctl, error, text):
+    assert (
+        labctl.connect_failure("R1", error, text) == f"R1: could not connect: {type(error).__name__}: {error}"
+    )
+
+
+def test_no_typed_password_in_a_transcript_reaches_the_line(labctl):
+    line = labctl.connect_failure("R3", CredentialsExhaustedError(EXHAUSTED), MOCK_REFUSAL)
+    assert line == REFUSED_LINE.format(name="R3")
+    assert not [secret for secret in TYPED if secret in line]
+
+
+class _BrokenLogfile:
+    @property
+    def logfile(self):
+        raise RuntimeError("no connection was ever made")
+
+
+def test_the_transcript_is_the_devices_logfile_or_empty_and_reading_it_never_raises(labctl, tmp_path):
+    path = tmp_path / "R1-cli.log"
+    path.write_bytes(refused_transcript("R1").encode() + b"\xff\n")
+    assert labctl._transcript(SimpleNamespace(logfile=str(path))).startswith(refused_transcript("R1"))
+    assert labctl._transcript(SimpleNamespace()) == ""
+    assert labctl._transcript(SimpleNamespace(logfile=None)) == ""
+    assert labctl._transcript(SimpleNamespace(logfile=str(tmp_path / "gone.log"))) == ""
+    assert labctl._transcript(_BrokenLogfile()) == ""
+
+
+def _refusal_on(tmp_path, *names, text=refused_transcript):
+    """Each named router's transcript, written as its logfile, and the error its connect raises."""
+    logfiles = {}
+    for name in names:
+        logfiles[name] = tmp_path / f"{name}-cli.log"
+        logfiles[name].write_text(text(name), encoding="utf-8")
+    return {name: CredentialsExhaustedError(EXHAUSTED) for name in names}, logfiles
+
+
+def test_probe_says_which_router_refused_the_enable_password_and_goes_on(
+    labctl, monkeypatch, capsys, tmp_path
+):
+    errors, logfiles = _refusal_on(tmp_path, "R1")
+    answers = {"R2": _probe_answers("R2")}
+    code, log = _run(labctl, monkeypatch, ["probe"], answers, {"R1": "connect"}, errors, logfiles)
+    assert code == 1
+    assert log == _probe_log("R2")
+    assert capsys.readouterr().out.startswith(REFUSED_LINE.format(name="R1") + "\n")
+
+
+@pytest.mark.parametrize("logfile", ["none", "missing"])
+def test_probe_keeps_todays_line_when_there_is_no_transcript_to_read(
+    labctl, monkeypatch, capsys, tmp_path, logfile
+):
+    errors = {"R1": CredentialsExhaustedError(EXHAUSTED)}
+    logfiles = {"R1": tmp_path / "never-written.log"} if logfile == "missing" else {}
+    answers = {"R2": _probe_answers("R2")}
+    code, _ = _run(labctl, monkeypatch, ["probe"], answers, {"R1": "connect"}, errors, logfiles)
+    assert code == 1
+    assert capsys.readouterr().out.startswith(
+        f"R1: could not connect: CredentialsExhaustedError: {EXHAUSTED}\n"
+    )
+
+
+def test_reset_ends_with_the_line_and_no_traceback_when_a_router_refuses(
+    labctl, monkeypatch, capsys, tmp_path
+):
+    errors, logfiles = _refusal_on(tmp_path, "R1")
+    code, log = _run(labctl, monkeypatch, ["reset"], {}, {"R1": "connect"}, errors, logfiles)
+    assert (code, log) == (1, [])
+    assert capsys.readouterr().out == REFUSED_LINE.format(name="R1") + "\n"
+
+
+def test_a_wait_ends_with_the_line_when_its_second_router_refuses(labctl, monkeypatch, capsys, tmp_path):
+    errors, logfiles = _refusal_on(tmp_path, "R2")
+    code, log = _run(labctl, monkeypatch, ["wait-full"], {}, {"R2": "connect"}, errors, logfiles)
+    assert (code, log) == (1, [("R1", "connect", None), ("R1", "disconnect", None)])
+    assert capsys.readouterr().out == REFUSED_LINE.format(name="R2") + "\n"
+
+
+ACCEPTED = "{name}: the enable password was accepted"
+
+
+def _enable_checked(name):
+    return _session(name, ("disable", None), ("enable", None))
+
+
+def test_enable_check_asks_each_router_for_the_enable_password_and_configures_nothing(
+    labctl, monkeypatch, capsys
+):
+    code, log = _run(labctl, monkeypatch, ["enable-check"])
+    assert code == 0
+    assert log == _enable_checked("R1") + _enable_checked("R2")
+    assert capsys.readouterr().out == "".join(ACCEPTED.format(name=name) + "\n" for name in ("R1", "R2"))
+
+
+def test_enable_check_fails_when_only_r2_refuses_after_r1_passed(labctl, monkeypatch, capsys, tmp_path):
+    """A console left in enable mode asks nothing at connect, so the check forces the question
+    with `disable` and `enable`; here R2 refuses it."""
+    errors, logfiles = _refusal_on(tmp_path, "R2")
+    code, log = _run(labctl, monkeypatch, ["enable-check"], {}, {"R2": "enable"}, errors, logfiles)
+    assert code == 1
+    assert log == _enable_checked("R1") + _session("R2", ("disable", None))
+    out = capsys.readouterr().out
+    assert out == ACCEPTED.format(name="R1") + "\n" + REFUSED_LINE.format(name="R2") + "\n"
+
+
+def test_enable_check_goes_on_to_r2_when_r1_refuses_at_connect(labctl, monkeypatch, capsys, tmp_path):
+    errors, logfiles = _refusal_on(tmp_path, "R1")
+    code, log = _run(labctl, monkeypatch, ["enable-check"], {}, {"R1": "connect"}, errors, logfiles)
+    assert code == 1
+    assert log == _enable_checked("R2")  # R1, never connected, is not disconnected either
+    out = capsys.readouterr().out
+    assert out == REFUSED_LINE.format(name="R1") + "\n" + ACCEPTED.format(name="R2") + "\n"
+
+
+def test_enable_check_names_only_the_type_of_another_enable_failure(labctl, monkeypatch, capsys, tmp_path):
+    """Unicon's failure messages quote the console's output so far, which can hold what was
+    typed, so a failure that is not the refusal is named by its type alone."""
+    error = RuntimeError(f"buffer: '% Invalid command {TYPED[0]}'")
+    code, _ = _run(labctl, monkeypatch, ["enable-check"], {}, {"R1": "enable"}, {"R1": error})
+    assert code == 1
+    out = capsys.readouterr().out
+    assert out.startswith("R1: disable or enable failed (RuntimeError)\n")
+    assert TYPED[0] not in out
+
+
+def test_enable_check_never_prints_what_a_transcript_holds(labctl, monkeypatch, capsys, tmp_path):
+    errors, logfiles = _refusal_on(tmp_path, "R1", "R2", text=lambda name: MOCK_REFUSAL)
+    code, _ = _run(
+        labctl, monkeypatch, ["enable-check"], {}, {"R1": "enable", "R2": "connect"}, errors, logfiles
+    )
+    assert code == 1
+    out = capsys.readouterr().out
+    assert out == REFUSED_LINE.format(name="R1") + "\n" + REFUSED_LINE.format(name="R2") + "\n"
+    assert not [secret for secret in TYPED if secret in out]

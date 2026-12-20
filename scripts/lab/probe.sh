@@ -25,9 +25,12 @@
 # It sends no configuration to any device and changes nothing in CML; `show running-config` is
 # not among the router commands. Asks for the logins once, unless the NCV_* variables already
 # hold them. Everything goes to the screen and to output/lab/probe-<stamp>.log. Exits 1 when the
-# CML login or the console connection to a router fails (every run needs both), 0 otherwise, and
-# 2 when it cannot start (no VPN, no testbed file, or no answer to a login prompt). Run it from
-# WSL or Linux with the sandbox VPN up.
+# CML login or the console connection to a router fails, or a router refuses the enable password
+# when its connect asks for it (every run needs all three), 0 otherwise, and 2 when it cannot
+# start (no VPN, no testbed file, or no answer to a login prompt). A console already in enable
+# mode is asked for no password, so a probe that passes does not prove the enable password:
+# run-session.sh checks it first with labctl.py enable-check. Run it from WSL or Linux with the
+# sandbox VPN up.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/_lib.sh"
@@ -52,7 +55,7 @@ step "2/4 the CML controller: node definitions, images, and default-lab (read-on
 [ "${PIPESTATUS[0]}" -eq 0 ] || { failed=1; step "cml_lab.py could not log in or find the lab"; }
 
 step "3/4 the routers, through $testbed: read-only commands on R1 and R2"
-ctl probe || { failed=1; step "the probe could not connect to a router"; }
+ctl probe || { failed=1; step "the probe could not connect to a router, or a router refused the enable password (the line above says which)"; }
 
 step "4/4 summary"
 case $open22 in

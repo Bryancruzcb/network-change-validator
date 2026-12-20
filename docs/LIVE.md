@@ -151,7 +151,14 @@ The first real run followed this runbook with a few differences worth knowing:
   - The reservation's **Access Details** list two logins. The VPN user is generated per
     reservation; the CML login, which the console-server path uses, is still `developer`,
     with its own password. Giving the VPN login at the CML prompt fails with
-    `CredentialsExhaustedError ... ['default']` before anything changes.
+    `CredentialsExhaustedError ... ['default']` before anything changes. On 2026-12-19 a
+    refused enable password gave the same error at the probe's router connects (below). For
+    that case `scripts/lab/labctl.py` now prints `R1: the router refused the enable password
+    (NCV_LAB_PASS)`, with the reason it knows the CML login worked, read from the shape of
+    Unicon's console transcript. `run-session.sh` asks R1 and R2 for the enable password once,
+    with `labctl.py enable-check`, before any run. That check has run only against Unicon's
+    mock devices, not yet against the lab. A wrong CML login still prints the generic
+    `could not connect` line.
   - Pasting a password into a hidden prompt in an embedded terminal did not deliver it;
     typing it, or pasting in Windows Terminal, did. Prove the CML login by hand first:
     `ssh -tt developer@10.10.20.161 "open /default-lab/R1/0"` should reach `R1>`. Keep the
@@ -272,7 +279,8 @@ Not every BOOTED comes from the timeout. On 2026-12-19 `add-r3`'s poll read a Ca
 R3 STARTED at 136 s and first saw BOOTED at 151 s, well before the `cat8000v` timeout of 250 s,
 and `add-r3` found the boot line `Press RETURN to get started!` in its console log. The 250 s
 timeout and the boot lines were read that day from the probe's saved copy of the node
-definitions. CML's lab events were not read, so the two poll times are all that dates that
+definitions; `cml_lab.py inspect` now prints both on each node definition's line, so the
+probe's log holds them. CML's lab events were not read, so the two poll times are all that dates that
 BOOTED. That is one boot of one image.
 
 Two GET calls of the CML 2.7.2 API show what a node has done:
@@ -299,7 +307,7 @@ BOOTED and before it starts R3's link. It never prints, saves, or logs the log, 
 configuration lines with passwords. It counts the characters R3 printed, whitespace not counted,
 and looks for the node definition's boot lines (the `boot` section of `/node_definitions/`):
 
-- a boot line in the log: it names the line and goes on;
+- a boot line in the log: it names the line and the count, and goes on;
 - fewer than 100 characters and no boot line: it stops with exit 1, saying that R3 has not
   booted, that its console log holds only that many characters, and that CML sets BOOTED at the
   node definition's boot timeout too, followed by the `remove-r3` hint. The stuck NX-OS R3 would
@@ -316,8 +324,8 @@ It does not make the statistics call, and it does not wait for a boot line. A ne
 ends with `R3 is BOOTED and linked to R1 Ethernet0/3`, BOOTED being CML's state.
 `scripts/lab/README.md` has its exact messages. On 2026-12-19 `add-r3` made the call once, on
 CML 2.7.2, and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's
-console log. It prints only the boot-line message when it finds one, so no character count
-was printed. Still UNVERIFIED on a real CML: the 100-character limit, the 404 case, and the
+console log. It printed no character count beside a boot line then; it prints one now, but no
+run has yet. Still UNVERIFIED on a real CML: the 100-character limit, the 404 case, and the
 branches for a log with no boot line or one that cannot be read. The 100-character limit rests
 on the one stuck node whose console log was read, whose consoles held 12 each, and on an
 assumption that a booting Cisco image prints far more than that.

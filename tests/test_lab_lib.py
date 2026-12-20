@@ -318,11 +318,11 @@ def test_lab_tcp_tells_open_refused_unreachable_and_no_answer_apart(root, tmp_pa
 
 def test_lab_not_reachable_logs_the_result_and_exits_4(root, tmp_path):
     result = _bash(
-        root, tmp_path, 'lab_not_reachable "the management addresses do not answer"; echo not-reached'
+        root, tmp_path, 'lab_not_reachable "the management addresses do not both accept"; echo not-reached'
     )
     assert result.returncode == 4
     assert "not-reached" not in result.stdout
-    assert "the management addresses do not answer" in _log(tmp_path)
+    assert "the management addresses do not both accept" in _log(tmp_path)
 
 
 def _second_platform(root, tmp_path, platform, testbed):
@@ -487,6 +487,10 @@ case "$script $1" in
   "cml_lab.py platform-os") exec "$T_REAL_PY" "$T_REAL_LAB/cml_lab.py" "$@" ;;
   "cml_lab.py check-login") echo "the CML login was accepted"; code check-login ;;
   "labctl.py reset") echo "R1: nothing to reset"; code reset ;;
+  "labctl.py enable-check")
+    echo "enable-check read ${NCV_TESTBED:-no NCV_TESTBED}"
+    [ -z "${T_LEAK:-}" ] || echo "$NCV_LAB_PASS"  # a tool that printed a password by mistake
+    code enable-check ;;
   "cml_lab.py remove-r3") echo "R3 is not in default-lab; nothing to remove"; code remove-r3 ;;
 esac
 exit 99
@@ -498,9 +502,13 @@ PREDICTED_EXITS_AND_FINDINGS = (
 )
 
 
-def _session(root, tmp_path, names, codes=None, stdin=TYPED, trace=False, vpn=True, testbeds=None):
+def _session(
+    root, tmp_path, names, codes=None, stdin=TYPED, trace=False, vpn=True, testbeds=None, extra_env=None
+):
     """Run a copy of run-session.sh with stand-ins; returns (process, calls, session log).
-    `testbeds` maps a file name to the text to put in the copy's testbeds/."""
+    `testbeds` maps a file name to the text to put in the copy's testbeds/; without a
+    `lab.yaml` there, a session whose first run reaches R1 and R2 through it skips the enable
+    check. `extra_env` adds to the environment."""
     lab = tmp_path / "scripts" / "lab"
     lab.mkdir(parents=True)
     (tmp_path / "testbeds").mkdir()
@@ -529,6 +537,7 @@ def _session(root, tmp_path, names, codes=None, stdin=TYPED, trace=False, vpn=Tr
         T_CODES=str(code_dir),
         T_REAL_PY=sys.executable,
         T_REAL_LAB=str(root / "scripts" / "lab"),
+        **(extra_env or {}),
     )
     command = ["bash", *(["-x"] if trace else []), str(lab / "run-session.sh"), *names]
     result = subprocess.run(command, input=stdin, capture_output=True, text=True, env=env, timeout=60)
@@ -555,8 +564,13 @@ def test_the_session_refuses_an_unknown_name_or_platform_before_any_prompt(root,
     assert (calls, logged) == ([], "")
 
 
+def _lab_testbed(root):
+    """The console testbed, as the session copy's testbeds/lab.yaml."""
+    return {"lab.yaml": (root / "testbeds" / "cml-console.yaml.example").read_text(encoding="utf-8")}
+
+
 def test_the_session_asks_once_asks_again_for_an_empty_password_and_runs_the_default_order(root, tmp_path):
-    result, calls, logged = _session(root, tmp_path, [])
+    result, calls, logged = _session(root, tmp_path, [], testbeds=_lab_testbed(root))
     assert result.returncode == 0
     # read shows no prompt when the input is not a terminal, but each hidden answer ends with a
     # newline on stderr: two for the CML password (the empty one, then the real one), one for
@@ -565,6 +579,7 @@ def test_the_session_asks_once_asks_again_for_an_empty_password_and_runs_the_def
     logins = "logins=developer/set/set/"
     assert calls == [
         "py cml_lab.py check-login",
+        "py labctl.py enable-check",
         f"probe  stamp=t-1 {logins}",
         f"ospf-deadtimer  stamp=t-2 {logins}",
         f"ibgp  stamp=t-3 {logins}",
@@ -634,11 +649,15 @@ def test_a_failed_probe_stops_the_session(root, tmp_path):
     result, calls, logged = _session(root, tmp_path, [], {"probe": 1})
     assert result.returncode == 1
     assert [line.split()[0] for line in calls] == ["py", "probe"]
-    assert _row(logged, "probe", 1).endswith("the CML login or a console connection failed: read its log")
+    assert _row(logged, "probe", 1).endswith(
+        "the CML login, a console connection, or the enable password failed: read its log"
+    )
     # the probe ran to its end, so it has no step it stopped at
     assert _after(logged, _row(logged, "probe", 1)) == "log: output/lab/probe-t-1.log"
     assert "where it stopped" not in logged
     assert "bash scripts/lab/run-session.sh probe ospf-deadtimer ibgp bgp-vrf reset" in logged
+    stop = "the probe failed: the runs need the same CML login, console connection, and enable password"
+    assert f"{stop}, so the session stops" in logged
 
 
 def _testbeds(root, r3_os="ios"):
@@ -662,7 +681,7 @@ def test_ssh_path_and_second_platform_get_what_they_need_and_exit_4_is_a_result(
         "second-platform iosv stamp=t-2 logins=developer/set/set/set",
     ]
     assert _row(logged, "ssh-path", 4).endswith(
-        "the management addresses do not answer in this sandbox (a result)"
+        "the management addresses do not both accept TCP port 22 in this sandbox (a result)"
     )
     assert "log: output/lab/second-platform-t-2.log" in logged
     for secret in SECRETS:  # bash -x traced the whole session script
@@ -728,3 +747,122 @@ def test_a_failed_tool_says_which_tool_failed_and_has_no_step_it_stopped_at(root
     failed = "cml_lab.py remove-r3 failed (1): read the lines above in this log"
     assert _row(logged, "remove-r3", 1).endswith(failed)
     assert "where it stopped" not in logged
+
+
+# The enable password, checked once per session. Unicon leaves a console in enable mode, so a
+# connect alone usually asks for no password: on 2026-12-19, 22 of 23 connects found `#`. A wrong
+# one used to fail every run in turn, each at its own labctl.py reset.
+
+
+def test_a_refused_enable_password_stops_the_session_before_any_run(root, tmp_path):
+    result, calls, logged = _session(root, tmp_path, [], {"enable-check": 1}, testbeds=_lab_testbed(root))
+    assert result.returncode == 2
+    assert calls == ["py cml_lab.py check-login", "py labctl.py enable-check"]
+    assert "the enable check failed (see the lines above); nothing ran" in logged
+    assert "do not publish it" not in logged
+
+
+def test_a_failed_enable_check_still_warns_when_a_password_reached_the_log(root, tmp_path):
+    env = {"T_LEAK": "1"}
+    result, calls, logged = _session(
+        root, tmp_path, ["ibgp"], {"enable-check": 1}, testbeds=_lab_testbed(root), extra_env=env
+    )
+    assert result.returncode == 2
+    assert "a password value appears in output/lab/session-t.log; do not publish it" in logged
+    assert logged.index("do not publish it") < logged.index("the enable check failed")
+
+
+def test_the_enable_check_runs_before_the_probe_through_the_console_testbed(root, tmp_path):
+    result, calls, logged = _session(root, tmp_path, ["probe"], testbeds=_lab_testbed(root))
+    assert result.returncode == 0
+    assert calls[:3] == [
+        "py cml_lab.py check-login",
+        "py labctl.py enable-check",
+        "probe  stamp=t-1 logins=developer/set/set/",
+    ]
+    assert "enable-check read testbeds/lab.yaml" in logged
+    assert "checking the enable password once on R1 and R2 through testbeds/lab.yaml" in logged
+
+
+def test_a_session_of_remove_r3_alone_never_checks_the_enable_password(root, tmp_path):
+    result, calls, logged = _session(root, tmp_path, ["remove-r3", "remove-r3"], testbeds=_lab_testbed(root))
+    assert result.returncode == 0
+    assert calls == ["py cml_lab.py check-login", "py cml_lab.py remove-r3", "py cml_lab.py remove-r3"]
+    assert "enable" not in logged
+
+
+def test_the_enable_check_uses_the_r3_testbed_when_a_second_platform_run_reaches_the_routers_first(
+    root, tmp_path
+):
+    names = ["remove-r3", "second-platform:iosv", "reset"]
+    testbeds = {"lab-r3.yaml": _testbeds(root)["lab-r3.yaml"]}  # no testbeds/lab.yaml at all
+    result, calls, logged = _session(root, tmp_path, names, testbeds=testbeds)
+    assert result.returncode == 0
+    assert calls[:2] == ["py cml_lab.py check-login", "py labctl.py enable-check"]
+    assert "enable-check read testbeds/lab-r3.yaml" in logged
+
+
+def test_ncv_testbed_picks_the_enable_checks_testbed(root, tmp_path):
+    testbeds = {**_lab_testbed(root), "other.yaml": "devices: {}\n"}
+    env = {"NCV_TESTBED": "testbeds/other.yaml"}
+    result, calls, logged = _session(root, tmp_path, ["reset"], testbeds=testbeds, extra_env=env)
+    assert result.returncode == 0
+    assert "enable-check read testbeds/other.yaml" in logged
+
+
+def test_the_enable_check_is_skipped_with_a_step_that_says_why_when_its_testbed_is_missing(root, tmp_path):
+    result, calls, logged = _session(root, tmp_path, ["reset"])
+    assert result.returncode == 0
+    assert calls == ["py cml_lab.py check-login", "py labctl.py reset"]
+    assert "no enable check: testbeds/lab.yaml is missing" in logged
+
+
+def _second_platform_copy(root, tmp_path, platform, without):
+    """run-second-platform.sh from a copy of scripts/lab with no fixtures/ beside it and the
+    file `without` (a path under the copy's root) removed, up to lab_init as above."""
+    shutil.copytree(root / "scripts" / "lab", tmp_path / "copy" / "scripts" / "lab")
+    (tmp_path / "copy" / without).unlink(missing_ok=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "ip").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    (bin_dir / "ip").chmod(0o755)
+    env = {key: value for key, value in os.environ.items() if key not in LOGINS}
+    testbed = _r3_testbed(root, tmp_path, {"nxosv9000": None, "cat8000v": "iosxe", "iosv": "ios"}[platform])
+    env.update(
+        NCV_PYTHON=sys.executable, NCV_TESTBED=str(testbed), PATH=f"{bin_dir}{os.pathsep}{env['PATH']}"
+    )
+    script = tmp_path / "copy" / "scripts" / "lab" / "run-second-platform.sh"
+    return subprocess.run(
+        ["bash", str(script), platform],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+        stdin=subprocess.DEVNULL,
+    )
+
+
+@pytest.mark.parametrize(
+    ("platform", "without", "missing"),
+    [
+        # the copy has no fixtures/, where cat8000v's recorded intent is
+        ("cat8000v", "fixtures/none", "fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml"),
+        (
+            "nxosv9000",
+            "scripts/lab/intent-second-platform-nxosv9000.yaml",
+            "scripts/lab/intent-second-platform-nxosv9000.yaml",
+        ),
+        (
+            "nxosv9000",
+            "scripts/lab/expect-second-platform-nxosv9000.txt",
+            "scripts/lab/expect-second-platform-nxosv9000.txt",
+        ),
+    ],
+)
+def test_the_second_platform_run_stops_before_any_login_when_its_intent_or_expect_file_is_missing(
+    root, tmp_path, platform, without, missing
+):
+    result = _second_platform_copy(root, tmp_path, platform, without)
+    assert result.returncode == 2
+    assert result.stderr == f"{missing} is missing, and the {platform} run needs it; nothing was changed.\n"
+    assert "VPN" not in result.stdout

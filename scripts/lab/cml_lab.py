@@ -213,7 +213,9 @@ def _node_definitions(data: dict) -> list[str]:
     lines = []
     for item in _items(data["node_definitions"]):
         if isinstance(item, str):
-            lines.append(f"node definition {item}: RAM {UNKNOWN}, CPUs {UNKNOWN}, interfaces {UNKNOWN}")
+            lines.append(
+                f"node definition {item}: RAM {UNKNOWN}, CPUs {UNKNOWN}, interfaces {UNKNOWN}, boot {UNKNOWN}"
+            )
             continue
         ram, cpus = _dig(item, "sim", "linux_native", "ram"), _dig(item, "sim", "linux_native", "cpus")
         physical = _dig(item, "device", "interfaces", "physical")
@@ -223,8 +225,21 @@ def _node_definitions(data: dict) -> list[str]:
             else UNKNOWN
         )
         ident = _show(item.get("id"))
-        lines.append(f"node definition {ident}: RAM {_show(ram)}, CPUs {_show(cpus)}, interfaces {naming}")
+        sizes = f"RAM {_show(ram)}, CPUs {_show(cpus)}, interfaces {naming}"
+        lines.append(f"node definition {ident}: {sizes}, {_boot_facts(item)}")
     return lines or ["node definitions: none listed"]
+
+
+def _boot_facts(item: dict) -> str:
+    """The node definition's boot timeout and boot lines, from its boot section: what decides when
+    CML calls a node BOOTED. They are CML's own text, not a device's, so they may be printed."""
+    if not isinstance(item.get("boot"), dict):
+        return "no boot section"
+    timeout, completed = _dig(item, "boot", "timeout"), _dig(item, "boot", "completed")
+    said = f"{timeout} s" if _is_number(timeout) else UNKNOWN
+    if isinstance(completed, list) and completed and all(isinstance(line, str) for line in completed):
+        return f"boot timeout {said}, boot lines " + ", ".join(f'"{line}"' for line in completed)
+    return f"boot timeout {said}, boot lines {UNKNOWN}"
 
 
 def _image_node_definition(image: dict):
@@ -417,8 +432,9 @@ CONSOLE = 0
 # on 2026-11-21 the stuck NX-OS R3's console log held 12 characters, `|0000000000|`, 36 minutes
 # after its start. That a Cisco image prints far more than 100 characters while it boots is an
 # assumption no capture has checked. The one log of a just-booted node add-r3 has read, a
-# Catalyst 8000V R3's on 2026-12-19, held a boot line, and add-r3 prints no character count when
-# it finds one. So this limit is UNVERIFIED on a real CML. 0 turns the refusal off.
+# Catalyst 8000V R3's on 2026-12-19, held a boot line, and add-r3 printed no character count
+# beside a boot line then. It prints one now, but no run has. So this limit is UNVERIFIED on a
+# real CML. 0 turns the refusal off.
 SILENT_CHARACTERS = 100
 # Still QUEUED, DEFINED_ON_CORE, or STOPPED this long after the start: R3 will not boot.
 NOT_STARTED_SECONDS = 3 * 60
@@ -637,9 +653,9 @@ def console_report(reading: ConsoleReading, lines: tuple[str, ...] | None) -> tu
     reading of R3's console log and the node definition's boot lines (None when it lists none).
     A boot line found settles it whatever the size: R3 printed a line CML takes as booted.
     Without one, fewer than SILENT_CHARACTERS printed characters means R3 has not booted."""
-    if reading.completed is not None:
-        return f"{R3}'s console log holds CML's boot line \"{reading.completed}\"", False
     held = f"{R3}'s console log holds {reading.printed} characters besides whitespace"
+    if reading.completed is not None:
+        return f'{held}, among them CML\'s boot line "{reading.completed}"', False
     if reading.printed < SILENT_CHARACTERS:
         return (
             f"{R3} has not booted: its console log holds only {reading.printed} characters besides "

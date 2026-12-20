@@ -43,6 +43,7 @@ INVENTORY = {
             "device": {
                 "interfaces": {"physical": ["Ethernet0/0", "Ethernet0/1", "Ethernet0/2", "Ethernet0/3"]}
             },
+            "boot": {"timeout": 30, "completed": ["an invented boot line", "another invented one"]},
         },
         {"id": "cat8000v", "sim": {"linux_native": {"ram": 4096, "cpus": 1}}},
         "iosv",
@@ -82,9 +83,10 @@ REPORT = [
     "licensing: registration COMPLETED, authorization IN_COMPLIANCE",
     "controller memory: 8 used of 32, as the API counts it",
     "controller CPU in use: 12.5 %",
-    "node definition iol-xe: RAM 768, CPUs 1, interfaces Ethernet0/0 to Ethernet0/3 (4)",
-    "node definition cat8000v: RAM 4096, CPUs 1, interfaces unknown",
-    "node definition iosv: RAM unknown, CPUs unknown, interfaces unknown",
+    "node definition iol-xe: RAM 768, CPUs 1, interfaces Ethernet0/0 to Ethernet0/3 (4), boot timeout 30 s, "
+    'boot lines "an invented boot line", "another invented one"',
+    "node definition cat8000v: RAM 4096, CPUs 1, interfaces unknown, no boot section",
+    "node definition iosv: RAM unknown, CPUs unknown, interfaces unknown, boot unknown",
     "image definition iol-xe-17-12-01: node definition iol-xe",
     "image definition cat8000v-17-13-01: node definition cat8000v",
     "lab default-lab: 2 nodes, 1 links",
@@ -175,7 +177,7 @@ def test_missing_fields_print_as_unknown_instead_of_raising(cml_lab):
         "licensing: registration unknown, authorization unknown",
         "controller memory: unknown used of unknown, as the API counts it",
         "controller CPU in use: unknown %",
-        "node definition unknown: RAM unknown, CPUs unknown, interfaces unknown",
+        "node definition unknown: RAM unknown, CPUs unknown, interfaces unknown, no boot section",
         "image definition unknown: node definition unknown",
         "lab default-lab: 1 nodes, unknown links",
         "node unknown: node definition unknown, image unknown, state unknown",
@@ -184,6 +186,28 @@ def test_missing_fields_print_as_unknown_instead_of_raising(cml_lab):
         "answer: nxosv9000 available: no (no node definition nxosv9000; images naming it: none)",
         "answer: cat8000v available: no (no node definition cat8000v; images naming it: none)",
         "answer: iosv available: no (no node definition iosv; images naming it: none)",
+    ]
+
+
+def test_each_node_definition_line_names_its_boot_timeout_and_boot_lines_or_says_what_is_missing(cml_lab):
+    """The probe's log keeps what decides when CML calls a node BOOTED: on 2026-12-19 the 250 s
+    and the boot lines were read by hand from the saved node_definitions.json. They are CML's own
+    text, not a device's, so they may be printed."""
+    definitions = [
+        {"id": "a", "boot": {"timeout": 250, "completed": ["Press RETURN to get started!"]}},
+        {"id": "b", "boot": {"completed": ["only lines"]}},
+        {"id": "c", "boot": {"timeout": 480}},
+        {"id": "d", "boot": {"timeout": "soon", "completed": "not a list"}},
+        {"id": "e", "boot": None},
+    ]
+    lines = cml_lab.describe_inventory({"lab": {"id": LAB}, "node_definitions": definitions})
+    boot = [line.split("interfaces unknown, ")[1] for line in lines if line.startswith("node definition ")]
+    assert boot == [
+        'boot timeout 250 s, boot lines "Press RETURN to get started!"',
+        'boot timeout unknown, boot lines "only lines"',
+        "boot timeout 480 s, boot lines unknown",
+        "boot timeout unknown, boot lines unknown",
+        "no boot section",
     ]
 
 
@@ -361,7 +385,15 @@ SILENT = (
     "R3 has not booted: its console log holds only 12 characters besides whitespace; CML sets "
     "BOOTED when the node definition's boot timeout runs out, not only on a boot line"
 )
-BOOT_LINE_SAID = "R3's console log holds CML's boot line \"User Access Verification\""
+
+
+def _boot_line_said(printed, line="User Access Verification"):
+    held = f"R3's console log holds {printed} characters besides whitespace"
+    return f'{held}, among them CML\'s boot line "{line}"'
+
+
+# HEALTHY_LOG's count: CHATTER's 660, the boot line's 22, and `R3login:`'s 8.
+BOOT_LINE_SAID = _boot_line_said(690)
 TIMEOUT_SAID = (
     "R3's console log holds 660 characters besides whitespace and none of CML's boot lines; CML "
     "also sets BOOTED when the node definition's boot timeout runs out, so R3 may still be starting"
@@ -873,9 +905,9 @@ def test_an_existing_r3_without_its_link_is_refused(r3_env, capsys):
 
 # R3's console once CML says BOOTED. The call, its reply (one JSON string), and the 12-character
 # log are from 2026-11-21, read outside add-r3. On 2026-12-19 add-r3 made this call once on a real
-# CML and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's log; it
-# prints no character count when it finds a boot line, so how much a node that did boot has
-# printed when CML says BOOTED is still not known.
+# CML and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's log. It
+# printed no character count beside a boot line then; it does now, but no run has printed one, so
+# how much a node that did boot has printed when CML says BOOTED is still not known.
 @pytest.mark.parametrize(
     ("log", "printed"),
     [
@@ -916,10 +948,9 @@ def test_each_boot_line_of_each_node_definition_is_found(cml_lab, definition, li
     lines = BOOT_LINES[definition]
     reading = cml_lab.console_reading(f"{CHATTER}{line}\r\n", lines)
     assert reading.completed == line
-    assert cml_lab.console_report(reading, tuple(lines)) == (
-        f"R3's console log holds CML's boot line \"{line}\"",
-        False,
-    )
+    # CHATTER's 660 printed characters, then the line's own
+    printed = 660 + sum(not char.isspace() for char in line)
+    assert cml_lab.console_report(reading, tuple(lines)) == (_boot_line_said(printed, line), False)
 
 
 def test_a_boot_line_in_an_otherwise_short_log_counts_as_booted(cml_lab):
@@ -927,7 +958,7 @@ def test_a_boot_line_in_an_otherwise_short_log_counts_as_booted(cml_lab):
     reading = cml_lab.console_reading("\r\nUser Access Verification\r\n", lines)
     assert reading == (22, "User Access Verification")
     assert reading.printed < cml_lab.SILENT_CHARACTERS
-    assert cml_lab.console_report(reading, lines) == (BOOT_LINE_SAID, False)
+    assert cml_lab.console_report(reading, lines) == (_boot_line_said(22), False)
 
 
 def test_a_boot_line_after_a_timestamp_is_found(cml_lab):
@@ -941,7 +972,7 @@ def test_a_boot_line_after_a_timestamp_is_found(cml_lab):
     reading = cml_lab.console_reading(log, lines)
     assert reading.completed == "%PLATFORM-5-SIGNATURE_VERIFIED:"
     assert cml_lab.console_report(reading, lines) == (
-        "R3's console log holds CML's boot line \"%PLATFORM-5-SIGNATURE_VERIFIED:\"",
+        _boot_line_said(744, "%PLATFORM-5-SIGNATURE_VERIFIED:"),
         False,
     )
 

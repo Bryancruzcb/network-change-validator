@@ -19,16 +19,17 @@
 # after its first boot. The run leaves R3 in the lab: scripts/lab/cml_lab.py remove-r3 takes it
 # out, and `bash scripts/lab/run-session.sh remove-r3` runs it with the CML login asked for.
 #
-# Checks the platform against cml_lab.py's table and that the testbed (NCV_TESTBED, default
+# Checks the platform against cml_lab.py's table, that the testbed (NCV_TESTBED, default
 # testbeds/lab-r3.yaml, copied from testbeds/cml-console-r3.yaml.example) gives R3 that
-# platform's pyATS os, both before asking for any login. Then: returns R1 and R2 to the shipped
-# configuration, adds R3, sets up OSPF and eBGP between R1 and R2 and R1's side of the R3 link,
-# waits until R1 sees R3 as its OSPF neighbor FULL and its BGP peer with a prefix learned, pre
-# capture of all three routers, no-change check against the platform's intent
-# (intent-second-platform-<platform>.yaml), then the change: `shutdown` on R1 Ethernet0/3. R1
-# drops OSPF and BGP at once; R3, judged from R1 only, is given its 4 s dead interval and 9 s
-# hold time as a fixed 15 s wait. Post capture and compare, `no shutdown`, wait for R3 again,
-# restored capture and compare. The intent is beside a recorded run's evidence, in
+# platform's pyATS os, and that the platform's intent and expect file exist, all before asking
+# for any login (under run-session.sh, the session has asked for them already). Then: returns
+# R1 and R2 to the shipped configuration, adds R3, sets up OSPF and eBGP between R1 and R2 and
+# R1's side of the R3 link, waits until R1 sees R3 as its OSPF neighbor FULL and its BGP peer
+# with a prefix learned, pre capture of all three routers, no-change check against the
+# platform's intent (intent-second-platform-<platform>.yaml), then the change: `shutdown` on R1
+# Ethernet0/3. R1 drops OSPF and BGP at once; R3, judged from R1 only, is given its 4 s dead
+# interval and 9 s hold time as a fixed 15 s wait. Post capture and compare, `no shutdown`, wait
+# for R3 again, restored capture and compare. The intent is beside a recorded run's evidence, in
 # fixtures/lab-2026-11-21 for iosv and fixtures/lab-2026-12-19 for cat8000v, and in scripts/lab
 # for nxosv9000. The predicted findings of the change comparison are in
 # scripts/lab/expect-second-platform-<platform>.txt for every platform, with the OSPF paths keyed
@@ -67,10 +68,19 @@ case $platform in
   nxosv9000) intent_dir=scripts/lab ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac
+intent=$intent_dir/intent-second-platform-$platform.yaml
+
+# The intent is first read at step 6 and the prediction at step 9, after R3 has booted, so a
+# missing one stops the run here instead, before lab_init asks for a login and before anything
+# is reset.
+missing=0
+for file in "$intent" "scripts/lab/expect-second-platform-$platform.txt"; do
+  [ -f "$file" ] || { echo "$file is missing, and the $platform run needs it; nothing was changed." >&2; missing=1; }
+done
+[ "$missing" -eq 0 ] || exit 2
 
 lab_init second-platform
 features=ospf,bgp,routing,interface
-intent=$intent_dir/intent-second-platform-$platform.yaml
 undo_hint="run scripts/lab/change.sh r3-undo, or let the next run's labctl.py reset remove it"
 cml() { "$py" "$here/cml_lab.py" "$@" 2>&1 | tee -a "$log"; return "${PIPESTATUS[0]}"; }
 

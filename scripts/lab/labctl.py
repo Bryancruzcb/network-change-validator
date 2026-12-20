@@ -36,11 +36,16 @@ Usage, with the logins in the NCV_* environment (the run-*.sh scripts prompt for
   labctl.py r3-shut | r3-noshut       shutdown / no shutdown on R1 Ethernet0/3, the link to R3
   labctl.py reset                     remove what these scripts add from R1 and R2, back to what ships
   labctl.py probe                     print what a fixed list of read-only commands shows on R1 and R2
+  labctl.py enable-check              exit 1 unless R1 and R2 take the enable password after `disable`
 
 The testbed is the file NCV_TESTBED names (a relative path is read from the repository root),
 or testbeds/lab.yaml under the repository root when NCV_TESTBED is unset or empty, wherever
 this is run from. `probe` changes nothing: it only reads, and it leaves out `show running-config`,
-which holds the passwords. The check-* commands print each show command and the raw text they parsed
+which holds the passwords. `enable-check` sends `disable` and then `enable` to each router, one
+exec command more than a connect sends, and no configuration; it has not yet run against the lab.
+When a router refuses the enable password, every command prints one line that says so instead of
+Unicon's CredentialsExhaustedError, which a wrong CML login also gives, and exits 1 with no
+traceback. The check-* commands print each show command and the raw text they parsed
 before their reading, so a run's log keeps that text. R3, the second platform's router, is
 configured only by the day-0 configuration cml_lab.py gives it when it adds the node; the r3
 commands here touch R1 alone, judge R3 from R1's side, and so never send NX-OS configuration.
@@ -528,9 +533,90 @@ def r3_down(state) -> bool:
     return ospf is not True and prefixes is None
 
 
+# A line of Unicon's console transcript that marks its `enable` service, such as
+# `2026-12-19 18:16:16,754: %UNICON-INFO: +++ R1 with via 'cli': enable +++`, and the terminal
+# escapes a pty puts before each device line (`\x1b[6n` behind tests/console_tap.py).
+_ENABLE_MARKER = ": enable +++"
+_TERMINAL_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+REFUSED_ENABLE = (
+    "{name}: the router refused the enable password (NCV_LAB_PASS). Its console answered and asked "
+    "for it after `enable`, so the CML login worked."
+)
+
+
+def enable_refused(transcript: str) -> bool:
+    """Whether a console transcript ends at a refused enable password: after Unicon's last
+    `enable` marker, `enable` and then password prompts, the last line being one. On 2026-12-19
+    a wrong NCV_LAB_PASS gave `R1>`, `enable`, and three `Password:` prompts, and nothing after.
+    A console line between the marker and `enable` does not matter; one after the last prompt
+    gives False, which only keeps the generic message. Only the prompt and marker lines are read
+    and only a bool comes back, so nothing the transcript holds, a typed password a device echoed
+    included, can reach a message."""
+    lines = [_TERMINAL_ESCAPE.sub("", line).strip() for line in transcript.splitlines()]
+    marks = [i for i, line in enumerate(lines) if line.endswith(_ENABLE_MARKER)]
+    if not marks:
+        return False
+    tail = [line for line in lines[marks[-1] + 1 :] if line]
+    prompts = [i for i, line in enumerate(tail) if line.startswith("Password:")]
+    return bool(prompts) and "enable" in tail[: prompts[0]] and prompts[-1] == len(tail) - 1
+
+
+def _raised(error: BaseException, type_name: str) -> bool:
+    """Whether `error`, or one it was raised from or during, has that type name. By name, so no
+    Unicon import is needed, and along the chain, so a later Unicon that wraps it still counts."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        if type(error).__name__ == type_name:
+            return True
+        seen.add(id(error))
+        error = error.__cause__ or error.__context__
+    return False
+
+
+def _refused(error: BaseException, transcript: str) -> bool:
+    """Unicon's CredentialsExhaustedError lists the credentials it tried (`['default']`), the
+    same for a wrong CML login and a wrong enable password, so the transcript decides."""
+    return _raised(error, "CredentialsExhaustedError") and enable_refused(transcript)
+
+
+def connect_failure(name: str, error: BaseException, transcript: str) -> str:
+    """The one line a failed connect prints: the refused enable password when the transcript
+    shows one, otherwise the type and message of the error, as before."""
+    if _refused(error, transcript):
+        return REFUSED_ENABLE.format(name=name)
+    return f"{name}: could not connect: {type(error).__name__}: {error}"
+
+
+def enable_failure(name: str, error: BaseException, transcript: str) -> str:
+    """The line enable-check prints when `disable` or `enable` fails after a connect that
+    worked. Unicon's failure messages quote the console's output so far, which can hold what was
+    typed, so any failure but the refusal is named by its type only, as reset does."""
+    if _refused(error, transcript):
+        return REFUSED_ENABLE.format(name=name)
+    return f"{name}: disable or enable failed ({type(error).__name__})"
+
+
+def _transcript(dev) -> str:
+    """The device's console transcript (pyATS names its path in `logfile`, also after a connect
+    that failed), or "" when there is none or it cannot be read. It never raises: it runs while
+    a connect's error is being handled."""
+    try:
+        path = getattr(dev, "logfile", None)
+        return Path(path).read_text(encoding="utf-8", errors="replace") if path else ""
+    except Exception:
+        return ""
+
+
+class ConnectError(Exception):
+    """A connect that failed, carrying the one line to print for it (connect_failure)."""
+
+
 def connect(tb, name):
     dev = tb.devices[name]
-    dev.connect(log_stdout=False, init_exec_commands=[], init_config_commands=[])
+    try:
+        dev.connect(log_stdout=False, init_exec_commands=[], init_config_commands=[])
+    except Exception as err:
+        raise ConnectError(connect_failure(name, err, _transcript(dev))) from err
     return dev
 
 
@@ -668,8 +754,8 @@ def probe(tb) -> int:
     for name in ROUTER_IDS:
         try:
             dev = connect(tb, name)
-        except Exception as err:  # whatever Unicon raises, the console path itself is broken
-            print(f"{name}: could not connect: {type(err).__name__}: {err}")
+        except ConnectError as err:  # the console path, or the enable password when it was asked
+            print(err)
             failed.append(name)
             continue
         try:
@@ -680,6 +766,33 @@ def probe(tb) -> int:
                     print(f"{name}# {command}: {type(err).__name__}: {err}")
                     continue
                 print(echoed(name, command, output), end="")
+        finally:
+            dev.disconnect()
+    return 1 if failed else 0
+
+
+def enable_check(tb) -> int:
+    """Ask R1 and then R2 for the enable password: connect, `disable`, `enable`, disconnect.
+    A connect alone usually asks for none, since Unicon leaves a console in enable mode (in the
+    session that worked on 2026-12-19, 22 of 23 connects found `#`), so `disable` is sent first
+    to force the question. That is one exec command more than a connect sends, and no
+    configuration. Both routers are asked, since one being right says nothing about the other. A
+    router whose connect failed is not disconnected: Unicon has no connection to close."""
+    failed = []
+    for name in ROUTER_IDS:
+        try:
+            dev = connect(tb, name)
+        except ConnectError as err:
+            print(err)
+            failed.append(name)
+            continue
+        try:
+            dev.disable()
+            dev.enable()
+            print(f"{name}: the enable password was accepted")
+        except Exception as err:
+            print(enable_failure(name, err, _transcript(dev)))
+            failed.append(name)
         finally:
             dev.disconnect()
     return 1 if failed else 0
@@ -835,6 +948,7 @@ COMMANDS: dict[str, tuple[str, Callable[[Any, int], int]]] = {
     ),
     "reset": ("reset", lambda tb, seconds: reset(tb)),
     "probe": ("probe", lambda tb, seconds: probe(tb)),
+    "enable-check": ("enable-check", lambda tb, seconds: enable_check(tb)),
 }
 USAGE = "usage: labctl.py " + " | ".join(usage for usage, _ in COMMANDS.values())
 
@@ -856,7 +970,12 @@ def main(argv: list[str] | None = None) -> int:
         print(USAGE)
         return 2
     _, run = COMMANDS[argv[1]]
-    return run(load_testbed(testbed_path(os.environ)), seconds)
+    tb = load_testbed(testbed_path(os.environ))
+    try:
+        return run(tb, seconds)
+    except ConnectError as err:  # one line instead of a traceback; the exit stays 1
+        print(err)
+        return 1
 
 
 if __name__ == "__main__":

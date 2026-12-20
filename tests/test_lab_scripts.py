@@ -2614,6 +2614,8 @@ def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the
         'export NCV_TESTBED="${NCV_TESTBED:-testbeds/lab-r3.yaml}"',
         'lab_r3_testbed_fits "$platform" "$r3_os" || exit 2',
         "\ncase $platform in\n",
+        # the intent and the prediction, checked before lab_init asks for a login
+        'for file in "$intent" "scripts/lab/expect-second-platform-$platform.txt"; do',
         "lab_init second-platform",
         "\nlab_reset\n",
         'cml add-r3 "$platform"',
@@ -2726,6 +2728,7 @@ def test_the_session_defaults_to_the_runs_that_need_only_the_three_logins_and_ne
         "\nlab_logins\n",
         "lab_ssh_login",
         '"$here/cml_lab.py" check-login',
+        '"$here/labctl.py" enable-check',
         "trap on_interrupt INT",
         'NCV_STAMP="$stamp-$n" bash "$here/$script"',
     ]

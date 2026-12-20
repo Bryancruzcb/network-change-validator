@@ -11,9 +11,9 @@
 #   1. Check that testbeds/lab-ssh.yaml exists (copy testbeds/cml-ssh.yaml.example), ask for the
 #      logins, including the routers' SSH login, unless the NCV_* variables already hold them.
 #   2. Port check: both management addresses, 10.10.20.171 and .172, must accept TCP port 22.
-#      If not, the script exits 4: the management addresses do not answer in this sandbox. That
-#      is a result about the sandbox, not an error in the script; scripts/lab/probe.sh records
-#      the reasons it can see.
+#      If not, the script exits 4: the management addresses do not both accept TCP port 22 in
+#      this sandbox. That is a result about the sandbox, not an error in the script;
+#      scripts/lab/probe.sh records the reasons it can see.
 #   3. labctl.py reset, through the console testbed, so the routers carry the configuration the
 #      published intent describes.
 #   4. Capture `console` through testbeds/lab.yaml, with routing and interface.
@@ -25,9 +25,9 @@
 #   Then `finish`: where the captures and reports are, and the exit status below.
 #
 # It exits 0 only when both comparisons exit 0, 3 when it ran to the end but one did not, 4 when
-# the management addresses do not answer, 1 when it stopped early, and 2 when it could not
-# start. Captures go to captures/ssh-path-<stamp>/, reports and the log to output/lab/. Run it
-# from WSL or Linux with the sandbox VPN up.
+# the management addresses do not both accept TCP port 22, 1 when it stopped early, and 2 when it
+# could not start. Captures go to captures/ssh-path-<stamp>/, reports and the log to
+# output/lab/. Run it from WSL or Linux with the sandbox VPN up.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/_lib.sh"
@@ -50,7 +50,7 @@ for address in 10.10.20.171 10.10.20.172; do
   lab_tcp "$address" 22 && open22=$((open22 + 1))
 done
 if [ "$open22" -ne 2 ]; then
-  lab_not_reachable "result: the management addresses do not answer in this sandbox, so the console server stays the only path. This is not an error in the script; run scripts/lab/probe.sh to record why."
+  lab_not_reachable "result: the management addresses do not both accept TCP port 22 in this sandbox, so the console server stays the only path. This is not an error in the script; run scripts/lab/probe.sh to record why."
 fi
 step "3/7 reset both routers to the shipped configuration, through $testbed"
 lab_reset

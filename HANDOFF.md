@@ -12,16 +12,18 @@ never loaded NX-OS.
 Read this section first. The rest of the file is the full record.
 
 **Goal.** Close the items under "Open". The work that needed no lab and the one lab session are
-done and published. What is left is four small script fixes, then one decision that is Bryan's.
+done and published, and so are the script fixes that session asked for. What is left is one
+decision that is Bryan's.
 
-**Where things stand.** `main` holds PRs #25, #26, and #27 (2026-12-19): OSPF neighbors keyed by
-interface, retransmission marks in the pcap summaries, and the Catalyst 8000V evidence. There
-are 1305 tests and no open PRs. The lab session ran on 2026-12-19 from 18:52 to 19:04 PT. Its
+**Where things stand.** `main` holds PRs #25 to #28 (2026-12-19): OSPF neighbors keyed by
+interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, and the
+script fixes. There are 1348 tests and no open PRs. The lab session ran on 2026-12-19 from 18:52 to 19:04 PT. Its
 three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited 0, and the run gave
 exactly the nine findings predicted. It was also the first run on real devices of
 `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and of the
 sanitizer's `license udi` rule. The connect guard refused none of the run's nine connects. Its
-refusals are still checked offline only, because no router was at a prompt it refuses.
+refusals are still checked offline only, because no router was at a prompt it refuses. PR #28
+touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock devices only.
 
 **Next steps, in order.**
 
@@ -31,11 +33,8 @@ refusals are still checked offline only, because no router was at a prompt it re
    `testbeds/lab-r3.yaml` gave R3 `os: iosxe`.
 4. *The lab session.* Done on 2026-12-19. See "PR #27, the 2026-12-19 evidence".
 5. *Publish the result.* Done in PR #27.
-6. *Script fixes the session asked for* (no lab). Four small ones, listed under "Open": say
-   that a router refused the enable password when that is what happened, reword
-   `run-ssh-path.sh`'s exit 4, stop before any login when a run's intent file is missing, and
-   print the console's character count when `add-r3` finds a boot line. Done when that PR is on
-   `main`.
+6. *Script fixes the session asked for* (no lab). Done in PR #28. See "PR #28, a refused enable
+   password said plainly".
 7. *Bring Bryan the decision* on what ncv does not compare (end of "Open"): for OSPF DR and BDR
    roles, interface up/down, TCP connections and ports, config lines no rule names, and devices
    the intent does not list, one recommendation each, with its cost. Build only what he picks.
@@ -52,7 +51,7 @@ refusals are still checked offline only, because no router was at a prompt it re
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #27 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #28 went in this way, so their hashes match on `main`.
 
 **Gotchas.**
 
@@ -68,8 +67,11 @@ refusals are still checked offline only, because no router was at a prompt it re
 - A session asks for three things: the CML username, the CML password, and the routers' enable
   password. The last is not the CML or VPN password. On 2026-12-19 three starts stopped at the
   probe because it was typed wrong. Unicon reports that as `CredentialsExhaustedError ...
-  ['default']`, the error a wrong CML login also gives, and the session checks only the CML
-  login up front.
+  ['default']`, the error a wrong CML login also gives. Since PR #28 the scripts print that the
+  router refused the enable password, and a session checks it up front with `labctl.py
+  enable-check`. If a retry right after a refusal fails with `UniconAuthenticationError: Bad
+  Password sent to device`, wait a minute and start again: the console may still sit at its
+  password prompt. That was seen on a mock device only.
 - The by-hand console check needs a terminal: `ssh -tt developer@10.10.20.161 "open
   /default-lab/R1/0"`. Without `-tt` the console server answers `Can't use tty` and disconnects.
 - Unicon writes its console transcripts to `/tmp` in WSL, where a restart can clear them.
@@ -82,7 +84,7 @@ refusals are still checked offline only, because no router was at a prompt it re
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1305. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1348. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** The decision in step 7, and whether to find another lab for NX-OS and the SSH
@@ -169,6 +171,14 @@ model mix after each run.
   Catalyst 8000V. Its sanitized captures are in `fixtures/lab-2026-12-19`, its reports in
   `docs/artifacts`, and its intent beside its evidence. The run gave exactly the nine findings
   predicted. It went in as a fast-forward. See "PR #27, the 2026-12-19 evidence".
+- PR #28 makes the lab scripts say that a router refused the enable password, where they used
+  to print the error a wrong CML login also gives, and makes a session check that password
+  before any run. It also rewords `run-ssh-path.sh`'s exit 4, stops the second-platform run
+  before any login when its intent or expect file is missing, and prints two things the
+  2026-12-19 note had to read by hand: the console's character count beside a boot line, and
+  each node definition's boot timeout and boot lines. Checked offline and on Unicon's mock
+  devices only. It went in as a fast-forward. See "PR #28, a refused enable password said
+  plainly".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -1540,9 +1550,73 @@ Not verified: anything about ncv on NX-OS; the SSH path; any guard refusal on a 
 or a log it cannot read; one router id on two OSPF links, a multi-area adjacency, or a virtual
 or sham link on a device; how either side's sessions ended; and any other Genie release.
 
+### PR #28, a refused enable password said plainly
+
+On 2026-12-19 three session starts stopped at the probe with `R1: could not connect:
+CredentialsExhaustedError: The following credentials have been tried without success :
+['default']`. The enable password typed was not the routers'. A wrong CML login gives the same
+error, so the line read as a failed CML login. This PR changes six things in the lab scripts.
+Nothing under `src/ncv` changed, and nothing here touched a lab.
+
+- **The line.** `labctl.py` now reads Unicon's console transcript when a connect fails. When it
+  ends at a refused enable password, it prints `R1: the router refused the enable password
+  (NCV_LAB_PASS). Its console answered and asked for it after `enable`, so the CML login
+  worked.` Anything else keeps the old line. `enable_refused` is a calculation over the
+  transcript's text: after Unicon's last `enable` marker it wants the line `enable`, then
+  `Password:` prompts, the last line being one. It strips the terminal escapes a pty adds. It
+  returns a bool, so no transcript line can reach a message. A transcript can hold a typed
+  password when the far end echoes it, and Unicon types the CML password at the enable prompt
+  after the enable one fails.
+- **Every command.** `connect()` raises `ConnectError` with that one line. `probe` prints it and
+  goes on to the next router. `main` prints it and returns 1, so `reset`, the setups, and the
+  waits end with the line and no traceback. Exit codes did not change.
+- **The session check.** `labctl.py enable-check` connects to R1 and then R2, sends `disable`
+  and then `enable`, and says `R1: the enable password was accepted` or the refusal line.
+  `run-session.sh` runs it once after the CML login check and exits 2 with "nothing ran" when
+  it fails. A connect alone seldom asks for the password: Unicon leaves a console in enable
+  mode, and in the session that worked 22 of 23 connects found `#`. So the check sends
+  `disable` first, one exec command more than a connect sends, and no configuration. It checks
+  both routers, because at 18:48 that evening R1 was already in enable mode and passed while R2
+  failed. It runs before `probe` too, and is skipped when every name is `remove-r3`. It uses
+  `NCV_TESTBED` when set, else `testbeds/lab-r3.yaml` when the first name that reaches a router
+  is `second-platform:<platform>`, else `testbeds/lab.yaml`.
+- **Exit 4.** `run-ssh-path.sh` and the session table now say the management addresses "do not
+  both accept TCP port 22 in this sandbox". "Do not answer" stopped being true on 2026-12-19,
+  when they answered ping and port 23. The probe's `answer:` line keeps its words: published
+  notes quote it, and the `from:` lines under it give the exact outcome.
+- **The file check.** `run-second-platform.sh` exits 2 before `lab_init` when the platform's
+  intent or its expect file is missing. It used to read the intent first at step 6 of 11,
+  after R3 had booted. Run alone, that is before any login. Under `run-session.sh` the session
+  has already asked for the logins, but nothing has touched the lab.
+- **Two printed facts.** `add-r3` prints the console's character count beside a boot line (`R3's
+  console log holds <n> characters besides whitespace, among them CML's boot line "<line>"`),
+  so the next `add-r3` measures what a healthy console holds. `cml_lab.py inspect` adds each
+  node definition's boot timeout and boot lines to its `node definition` line, so a figure like
+  the Catalyst 8000V's 250 s is in the probe's log.
+
+Checked, all offline:
+
+- `enable_refused` on the shape of the five real transcripts of 2026-12-19, written into the
+  tests as text, and on seven shapes that must give False. Before the build, the plan review
+  ran the rule over the 29 transcript extracts kept from that evening: True for the five
+  connects that failed and False for the other 24.
+- `enable-check` against Unicon 26.8's own `iosxe` mock device, with a made-up wrong password
+  and with the mock's own, behind the pty the other Unicon tests use. The plan review ran
+  fourteen more cases by hand on mocks, among them an `ios` and an `nxos` device, a console
+  already in enable mode, and a login refused before any enable.
+- The session step with a stand-in for `labctl.py`: it runs before the probe, picks each of
+  the three testbeds, stops the session with exit 2, and warns when a password value reached
+  the log.
+
+Not verified: `enable-check` on the lab. No real router has been sent `disable` and `enable`
+by it, and its 28 s or so (two connects, and Unicon's 10 s wait after each disconnect) was
+measured on mocks. How long a real router holds its password prompt after a refusal is not
+known either: on 2026-12-19 the retries came 14 and 18 minutes later and found `R1>` and
+`R2>`. The new console count and the boot facts have not been printed by a real run.
+
 ## Test count
 
-**1305 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1348 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1729,14 +1803,30 @@ findings. In `tests/test_check_findings.py`, 1, the recorded expect file. The ca
 `tests/test_lab_scripts.py` follow the three new config files: 24 became 27 and 52 became 61.
 That made 1305.
 
+PR #28 adds 43. In `tests/test_labctl_commands.py`, 29: `enable_refused` on the real refusal for
+R1 and for R2, on the mock's with its escapes and echo, with a console line before `enable`,
+with two enable markers, and on seven shapes that give False; the line for a refusal, for a
+wrapped error, and for three other failures; that no typed password in a transcript reaches the
+line; that reading the transcript never raises; `probe`, `reset`, and a wait with a router that
+refuses; `probe` keeping the old line when there is no transcript to read (2); and
+`enable-check` passing, failing on R2 alone, going on after R1 fails at connect,
+naming only the type of another failure, and printing nothing a transcript holds. In
+`tests/test_lab_lib.py`, 10, in bash: the session stops before any run on a refusal and still
+warns about a password in the log, the check runs before the probe, a session of `remove-r3`
+alone skips it, the three testbed choices, the skip when the testbed is missing, and the
+second-platform run stopping before any login for a missing recorded intent, a missing draft
+intent, and a missing expect file. In `tests/test_labctl_unicon.py`, a new file, 3, against Unicon's mock: a wrong enable
+password from a user prompt and from an enable prompt, and the right one. In
+`tests/test_cml_lab.py`, 1, the boot facts on each node definition line. That made 1348.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1208 passed, 97 skipped (on Windows: 1128 passed, 177 skipped;
-                                       # with the lab extra installed: 1305 passed)
+python3 -m pytest                      # 1248 passed, 100 skipped (on Windows: 1158 passed, 190 skipped;
+                                       # with the lab extra installed: 1348 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -1834,8 +1924,8 @@ What is open:
   removed its own R3.
 - **`add-r3`'s console check has met one healthy boot.** On 2026-12-19 it made its call once
   on CML 2.7.2 and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's
-  console log. It prints no character count when it finds a boot line, so its 100-character
-  limit was not exercised. The limit still rests on one stuck console (12 characters) and an
+  console log. It printed no character count beside a boot line then, so its 100-character
+  limit was not exercised. Since PR #28 it prints the count, so the next `add-r3` measures it. The limit still rests on one stuck console (12 characters) and an
   assumption, and a slow image that prints less by its boot timeout would be refused wrongly.
   Not exercised either: the 404 case, and the branches for a console with no boot line and for
   a log it cannot read. A console with 100 or more characters and no boot line still passes,
@@ -1910,19 +2000,14 @@ What is open:
   appeared, and R2 lost three routes in the second-platform run. On 2026-12-19 two of them
   happened again with no finding: R1 Ethernet0/3 went down, and R2 lost three routes. Whether
   any of them should become a rule has not been decided.
-- **Four script fixes the 2026-12-19 session asked for** (step 6 of "Start here"):
-  - A refused enable password reads as a failed login. On 2026-12-19 it gave
-    `CredentialsExhaustedError ... ['default']` at the probe's router connects, the error a
-    wrong CML login also gives. `run-session.sh` checks the CML login before any run and
-    nothing checks the enable password, and the probe's exit 1 is described as "the CML login
-    or a console connection failed".
-  - `run-ssh-path.sh`'s exit 4 says the management addresses "do not answer". They now answer
-    ping and telnet and refuse port 22, so the message is no longer exact. `run-session.sh`,
-    `scripts/lab/README.md`, and `tests/test_lab_lib.py` hold the same words.
-  - `run-second-platform.sh` first reads its intent file at step 6 of 11, after R3 has booted.
-    A wrong path should stop the run before any login. Today only a test holds the path.
-  - `console_report` in `cml_lab.py` prints no character count when it finds a boot line. With
-    the count printed, the next `add-r3` measures what a healthy console holds.
+- **`enable-check` has not run on the lab** (`scripts/lab/labctl.py`, `run-session.sh`): it is
+  checked on Unicon 26.8's mock devices and against the text of the 2026-12-19 transcripts. The
+  next session is the check: its first step line after the CML login check should end with
+  `the enable password was accepted` for R1 and for R2. Worth two minutes in that session: type
+  a wrong enable password on purpose and start again at once. On a mock the next connect then
+  failed with `UniconAuthenticationError: Bad Password sent to device`, because the console
+  still sat at its password prompt. How long a real router holds that prompt is not known, and
+  the scripts do not name that case.
 
 What the 2026-11-21 sessions settled among the assumptions PR #16 listed as most likely to differ
 from each prediction:
@@ -2013,9 +2098,7 @@ names no interface. From PR #26's reviews: a byte comparison inside the decoder,
 segment is known to repeat what was sent; a mark per BGP message in place of one per segment;
 a seeded test that holds the decoder to a brute-force model; one script that regenerates every
 published summary and fails when one differs; and a refusal of a pcap whose frames were cut
-short by the capture's length limit. From PR #27's reviews: `cml_lab.py inspect` printing each
-node definition's boot timeout and boot lines, so a figure like the 250 s is in the probe's log
-(about 8 lines); a session step that keeps password-masked extracts of Unicon's transcripts
+short by the capture's length limit. From PR #27's reviews: a session step that keeps password-masked extracts of Unicon's transcripts
 under `output/lab`, since three claims in the 2026-12-19 note rest on files in `/tmp` (about 60
 lines); the chart's sentence on which runs add R3, and its list of images, built from `LAB_RUNS`
 in place of two hand-written lines (about 15 lines); and a `scripts/lab/sweep.sh` that runs the

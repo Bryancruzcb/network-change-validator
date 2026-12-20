@@ -7,11 +7,24 @@
 # hidden prompt in an embedded terminal did not arrive, so each run cost several attempts. This
 # script checks the VPN, asks once for NCV_CML_USER, NCV_CML_PASS, and NCV_LAB_PASS (again until
 # each is not empty), plus NCV_SSH_USER and NCV_SSH_PASS when ssh-path is named, checks the CML
-# login once with `cml_lab.py check-login`, and runs each named run's script with bash. The
-# scripts' own lab_init then finds the logins set and does not ask again. Every name is checked
-# before any prompt: the platform of second-platform:<platform> and the testbed file it needs
-# (R3's os included), and testbeds/lab-ssh.yaml for ssh-path. The logins last only while this
-# script runs, so the follow-up commands that need them are names here too: reset and remove-r3.
+# login once with `cml_lab.py check-login`, checks the enable password once with
+# `labctl.py enable-check`, and runs each named run's script with bash. The scripts' own lab_init
+# then finds the logins set and does not ask again.
+#
+# The enable check asks R1 and R2 for the enable password with `disable` and then `enable`, one
+# exec command more than a connect sends, and no configuration. A connect alone seldom asks:
+# Unicon leaves a console in enable mode, so in the session that worked on 2026-12-19, 22 of 23
+# connects found `#`. Earlier that day a wrong enable password stopped three starts at the probe;
+# with no probe first, each run could fail in turn at its own labctl.py reset. The check runs
+# before probe too, through NCV_TESTBED when it is set, else testbeds/lab-r3.yaml when the first
+# name that reaches a router is second-platform:<platform>, else testbeds/lab.yaml. It is
+# skipped when every name is remove-r3, and, with a step that says so, when that file is
+# missing. It takes about 28 s, and it has not yet run against the lab.
+#
+# Every name is checked before any prompt: the platform of second-platform:<platform> and the
+# testbed file it needs (R3's os included), and testbeds/lab-ssh.yaml for ssh-path. The logins
+# last only while this script runs, so the follow-up commands that need them are names here too:
+# reset and remove-r3.
 # -h prints this header.
 #
 # Names, run in the order given:
@@ -32,8 +45,9 @@
 # A run that fails does not stop the session: every run script starts with labctl.py reset, so
 # the next one starts clean. Two things do stop it, because every later run would fail the same
 # way: a run that could not start (exit 2: the VPN dropped, a testbed file or a login is
-# missing) and a probe that failed (the CML login or a console connection). It then prints the
-# names still to run as a ready command; Ctrl-C prints the table so far and the same command.
+# missing) and a probe that failed (the CML login, a console connection, or the enable
+# password). It then prints the names still to run as a ready command; Ctrl-C prints the table
+# so far and the same command.
 #
 # Each run gets its own NCV_STAMP (<session stamp>-<n>), so its log is
 # output/lab/<run>-<session stamp>-<n>.log. At the end a table goes to the screen and to
@@ -94,7 +108,7 @@ meaning() {
   fi
   case $1:$2 in
     probe:0) echo "the probe finished: read its three answers in its log" ;;
-    probe:1) echo "the CML login or a console connection failed: read its log" ;;
+    probe:1) echo "the CML login, a console connection, or the enable password failed: read its log" ;;
     reset:0) echo "labctl.py reset sent R1 and R2 what they needed to return to the shipped configuration" ;;
     remove-r3:0) echo "R3 and its link are out of the lab, or were not there" ;;
     ssh-path:0) echo "both comparisons gave exit 0: the two paths gave the same data" ;;
@@ -102,7 +116,7 @@ meaning() {
     *:3) echo "ran to the end, but a comparison or the findings differed from the prediction: read the report" ;;
     *:1) echo "stopped early" ;;
     *:2) echo "could not start" ;;
-    *:4) echo "the management addresses do not answer in this sandbox (a result)" ;;
+    *:4) echo "the management addresses do not both accept TCP port 22 in this sandbox (a result)" ;;
     *:interrupted) echo "interrupted by Ctrl-C" ;;
     *) echo "unexpected ($2)" ;;
   esac
@@ -154,6 +168,33 @@ step "checking the CML login once (it is also the console server's login, so a w
 if [ "${PIPESTATUS[0]}" -ne 0 ]; then
   step "the CML login did not work (see the line above); nothing ran"
   exit 2
+fi
+
+# The enable password, once, through the testbed the first run that reaches a router will use.
+check_testbed=
+for name in "${names[@]}"; do
+  case $name in
+    remove-r3) continue ;;
+    second-platform:*) check_testbed=testbeds/lab-r3.yaml ;;
+    *) check_testbed=testbeds/lab.yaml ;;
+  esac
+  break
+done
+if [ -n "$check_testbed" ]; then
+  check_testbed=${NCV_TESTBED:-$check_testbed}
+  if [ ! -f "$check_testbed" ]; then
+    step "no enable check: $check_testbed is missing, so the runs that use it cannot reach the routers either"
+  else
+    step "checking the enable password once on R1 and R2 through $check_testbed (disable, then enable; a wrong one would fail every run)"
+    NCV_TESTBED=$check_testbed "$py" "$here/labctl.py" enable-check 2>&1 | tee -a "$log"
+    if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+      if lab_log_holds_a_password; then
+        step "a password value appears in $log; do not publish it"
+      fi
+      step "the enable check failed (see the lines above); nothing ran"
+      exit 2
+    fi
+  fi
 fi
 
 rows=()  # one "<name>|<exit>|<log>" per run that finished
@@ -229,7 +270,7 @@ for current in "${!names[@]}"; do
     finish 1 "$current"
   fi
   if [ "$name" = probe ] && [ "$status" -ne 0 ]; then
-    step "the probe failed: the runs need the same CML login and console connection, so the session stops"
+    step "the probe failed: the runs need the same CML login, console connection, and enable password, so the session stops"
     finish 1 "$current"
   fi
 done
