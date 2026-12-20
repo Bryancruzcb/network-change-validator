@@ -48,6 +48,9 @@ import yaml
 from ncv.cli import main
 from ncv.intent import load_intent
 from ncv.normalize import normalize_learn
+from ncv.report import _not_checked_markdown
+from ncv.snapshot import load_snapshot
+from ncv.unchecked import not_checked
 
 
 def _load_script(root, name):
@@ -1040,15 +1043,16 @@ def _bgp_diff(root, tmp_path, before, after, label, intent=None):
 # Where a run's intent and predictions live. A recorded run keeps its intent and the prediction
 # it was checked against beside its evidence, as made. The prediction for a run's next attempt
 # is in scripts/lab, so that it can change without touching the recorded one; the 2026-11-21
-# recorded files also name the flat OSPF paths that new captures no longer write. Of the
-# second-platform run's three platforms, iosv (2026-11-21) and cat8000v (2026-12-19) have a
-# recorded run, so only their intents are beside evidence; run-second-platform.sh makes the
-# same choice in its own `case`. RECORDED is 2026-11-21, the day of most recorded runs.
+# recorded files also name the flat OSPF paths that new captures no longer write. The
+# second-platform run reads every platform's intent from scripts/lab too: the next run's intent
+# names R1 Ethernet0/3's status, which no recorded intent does. RECORDED is 2026-11-21, the day
+# of most recorded runs.
 RECORDED = ("fixtures", "lab-2026-11-21")
 RECORDED_1219 = ("fixtures", "lab-2026-12-19")
-UNRECORDED = ("scripts", "lab")
-NEXT = UNRECORDED
-SECOND_PLATFORM_INTENT_DIRS = {"nxosv9000": UNRECORDED, "cat8000v": RECORDED_1219, "iosv": RECORDED}
+NEXT = ("scripts", "lab")
+# The one finding the next second-platform run predicts beyond its recorded run's: R1 Ethernet0/3,
+# shut by the change, is no longer up. It has been checked by replay only.
+NEXT_V_OPER = ("V_OPER", "R1", "interface.Ethernet0/3.oper_status")
 
 
 def _expected(root, *parts):
@@ -2263,14 +2267,17 @@ def test_the_ssh_path_run_checks_the_port_before_it_resets_and_captures_both_pat
 # on R1 Ethernet0/3 as the planned change.
 
 PLATFORMS = ("nxosv9000", "cat8000v", "iosv")
+# The intent each recorded run used, kept beside its evidence as made.
+RECORDED_SECOND_PLATFORM = {"cat8000v": RECORDED_1219, "iosv": RECORDED}
 
 
 def _second_platform_intent(root, platform):
-    return root.joinpath(*SECOND_PLATFORM_INTENT_DIRS[platform], f"intent-second-platform-{platform}.yaml")
+    """The intent the next run on `platform` reads; a recorded run's stays beside its evidence."""
+    return root.joinpath(*NEXT, f"intent-second-platform-{platform}.yaml")
 
 
 def _second_platform_expect(platform):
-    """The prediction the next run on `platform` checks; iosv's recorded one stays beside its
+    """The prediction the next run on `platform` checks; a recorded run's stays beside its
     evidence as made."""
     return (*NEXT, f"expect-second-platform-{platform}.txt")
 
@@ -2321,7 +2328,11 @@ def test_second_platform_nxos_intent_names_both_ends_of_the_link_in_nxos_strings
         ("R3", "default", "1.1.1.0/24", "ospf"),
         ("R3", "default", "10.10.10.0/24", "bgp"),
     ]
-    assert [(i.device, i.name) for i in intent.interfaces] == [("R1", "Ethernet0/3"), ("R3", "Ethernet1/1")]
+    # R1's end of the link wants up; R3's records on NX-OS may carry no status, so R3 names none.
+    assert [(i.device, i.name, i.oper_status, i.counter_limits) for i in intent.interfaces] == [
+        ("R1", "Ethernet0/3", "up", (0, 0)),
+        ("R3", "Ethernet1/1", None, (0, 0)),
+    ]
     required = {rule.device: rule.lines for rule in intent.must_include}
     # IOS writes no `no shutdown` line, so the rules never require one.
     assert required == {
@@ -2341,7 +2352,8 @@ def test_second_platform_nxos_intent_names_both_ends_of_the_link_in_nxos_strings
 
 def test_the_three_platform_intents_differ_only_in_r3s_interface_and_its_connected_route_string(root):
     """One intent per platform, R3's first data interface taken from cml_lab.py's platform table:
-    NX-OS writes a connected route as `direct`, IOS as `connected`."""
+    NX-OS writes a connected route as `direct`, IOS as `connected`. These are the three intents
+    the next runs read, in scripts/lab."""
     table = _load_script(root, "cml_lab.py").PLATFORM_TABLE
     assert tuple(table) == PLATFORMS
     nxos = yaml.safe_load(_second_platform_intent(root, "nxosv9000").read_text(encoding="utf-8"))
@@ -2355,6 +2367,22 @@ def test_the_three_platform_intents_differ_only_in_r3s_interface_and_its_connect
         )
         assert json.loads(as_ios) == other
         load_intent(_second_platform_intent(root, platform))  # and it is a valid intent
+
+
+@pytest.mark.parametrize("platform", sorted(RECORDED_SECOND_PLATFORM))
+def test_each_next_second_platform_intent_is_its_recorded_twin_plus_r1s_status(root, platform):
+    """The next run's intent is the recorded run's, rule for rule, with one field added:
+    `oper_status: up` on R1 Ethernet0/3. Compared as parsed YAML, so a header may differ."""
+    name = f"intent-second-platform-{platform}.yaml"
+    upcoming = yaml.safe_load(root.joinpath(*NEXT, name).read_text(encoding="utf-8"))
+    recorded = yaml.safe_load(
+        root.joinpath(*RECORDED_SECOND_PLATFORM[platform], name).read_text(encoding="utf-8")
+    )
+    (r1,) = [rule for rule in upcoming["interfaces"] if rule["device"] == "R1"]
+    assert r1["name"] == "Ethernet0/3"
+    assert r1.pop("oper_status") == "up"
+    assert upcoming == recorded
+    assert all("oper_status" not in rule for rule in recorded["interfaces"])
 
 
 # How each platform's capture writes R3's records, as the prediction below builds them through
@@ -2460,9 +2488,9 @@ def test_second_platform_run_prediction_on_synthetic_snapshots(root, tmp_path, p
     """One link shut from R1's end, seen from both: R1 drops OSPF and BGP with its interface and
     loses the link's connected route with what it learned from R3; R3, whose interface stays up,
     gives up on R1 on its own timers and loses what it learned from R1, but keeps its connected
-    route. The nine findings in scripts/lab/expect-second-platform-<platform>.txt, the same for
-    every platform except R3's OSPF line, which names that platform's interface; the restored
-    capture is compliant again."""
+    route. R1's status rule sees Ethernet0/3 no longer up. The ten findings in
+    scripts/lab/expect-second-platform-<platform>.txt, the same for every platform except R3's
+    OSPF line, which names that platform's interface; the restored capture is compliant again."""
     intent = _second_platform_intent(root, platform)
     interface = _load_script(root, "cml_lab.py").PLATFORM_TABLE[platform].first_interface
     pre, post, restored = tmp_path / "pre", tmp_path / "post", tmp_path / "restored"
@@ -2470,7 +2498,8 @@ def test_second_platform_run_prediction_on_synthetic_snapshots(root, tmp_path, p
     _write_r3_snapshot(post, platform, interface, linked=False)
     _write_r3_snapshot(restored, platform, interface)
     expected = _expected(root, *_second_platform_expect(platform))
-    assert len(expected) == 9
+    assert len(expected) == 10
+    assert NEXT_V_OPER in expected
     for other in PLATFORMS:
         others = _expected(root, *_second_platform_expect(other))
         assert _without_r3_ospf(others) == _without_r3_ospf(expected)
@@ -2479,6 +2508,7 @@ def test_second_platform_run_prediction_on_synthetic_snapshots(root, tmp_path, p
     assert _bgp_diff(root, tmp_path, pre, post, "change", intent) == (1, expected)
     report = json.loads((tmp_path / "report-change" / "report.json").read_text(encoding="utf-8"))
     after = {(f["device"], f["path"]): f["after"] for f in report["findings"]}
+    assert after[("R1", NEXT_V_OPER[2])] == "administratively down"
     assert after[("R1", "ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3")] is None
     assert after[("R3", f"ospf.interfaces.{interface}.neighbors.1.1.1.1")] is None
     assert after[("R3", "bgp.vrfs.default.neighbors.10.1.3.1")] == {
@@ -2493,14 +2523,15 @@ def test_second_platform_run_prediction_on_synthetic_snapshots(root, tmp_path, p
 
 
 # Each next-run prediction in scripts/lab with an OSPF line, with the recorded prediction it
-# comes from and the intent that names each OSPF rule's interface.
+# comes from, the intent the next run reads, and the findings it predicts beyond its twin's.
 NEXT_PREDICTIONS = {
-    "expect-ospf-deadtimer.txt": ("expect-ospf-deadtimer.txt", (*RECORDED, "intent-ospf-deadtimer.yaml")),
-    "expect-ibgp.txt": ("expect-ibgp.txt", (*RECORDED, "intent-ibgp.yaml")),
+    "expect-ospf-deadtimer.txt": ("expect-ospf-deadtimer.txt", (*RECORDED, "intent-ospf-deadtimer.yaml"), []),
+    "expect-ibgp.txt": ("expect-ibgp.txt", (*RECORDED, "intent-ibgp.yaml"), []),
     **{
         f"expect-second-platform-{platform}.txt": (
             "expect-second-platform-iosv.txt",
-            (*SECOND_PLATFORM_INTENT_DIRS[platform], f"intent-second-platform-{platform}.yaml"),
+            (*NEXT, f"intent-second-platform-{platform}.yaml"),
+            [NEXT_V_OPER],
         )
         for platform in PLATFORMS
     },
@@ -2509,18 +2540,25 @@ NEXT_PREDICTIONS = {
 
 @pytest.mark.parametrize("name", sorted(NEXT_PREDICTIONS))
 def test_each_next_prediction_is_its_recorded_twin_with_the_ospf_paths_keyed_by_interface(root, name):
-    """Every finding but the OSPF ones is the recorded prediction's, and each OSPF line is the
-    recorded `ospf.neighbors.<router id>` rewritten to `ospf.interfaces.<interface>.neighbors.<router
-    id>`, with the interface this file's intent names for that device and neighbor. So an R3
-    interface corrected in a draft intent fails here until R3's OSPF line follows it."""
-    twin_name, intent_parts = NEXT_PREDICTIONS[name]
+    """Every finding but the OSPF ones and the added ones is the recorded prediction's, and each
+    OSPF line is the recorded `ospf.neighbors.<router id>` rewritten to
+    `ospf.interfaces.<interface>.neighbors.<router id>`, with the interface this file's intent
+    names for that device and neighbor. So an R3 interface corrected in a draft intent fails here
+    until R3's OSPF line follows it. The only finding added is a V_OPER for each status rule the
+    intent holds, and the second-platform intents hold exactly one, on R1 Ethernet0/3."""
+    twin_name, intent_parts, added = NEXT_PREDICTIONS[name]
     upcoming = _expected(root, *NEXT, name)
     twin = _expected(root, *RECORDED, twin_name)
-    interfaces = {
-        (a.device, a.neighbor): a.interface
-        for a in load_intent(root.joinpath(*intent_parts)).adjacencies
-        if a.protocol == "ospf"
-    }
+    intent = load_intent(root.joinpath(*intent_parts))
+    interfaces = {(a.device, a.neighbor): a.interface for a in intent.adjacencies if a.protocol == "ospf"}
+    status_rules = [
+        ("V_OPER", rule.device, f"interface.{rule.name}.oper_status")
+        for rule in intent.interfaces
+        if rule.oper_status is not None
+    ]
+    assert status_rules == added
+    assert [f for f in upcoming if f[0] == "V_OPER"] == added
+    upcoming = [f for f in upcoming if f not in added]
     flat = [finding for finding in twin if finding[2].startswith("ospf.neighbors.")]
     assert flat, twin_name
     assert [f for f in upcoming if not f[2].startswith("ospf.")] == [f for f in twin if f not in flat]
@@ -2533,12 +2571,13 @@ def test_each_next_prediction_is_its_recorded_twin_with_the_ospf_paths_keyed_by_
     assert [f for f in upcoming if f[2].startswith("ospf.")] == sorted(rewritten)
 
 
-def test_the_next_cat8000v_prediction_holds_the_recorded_runs_findings(root):
-    """The 2026-12-19 run's prediction was copied beside its evidence unchanged, and the next run's
-    file in scripts/lab keeps the same findings. This test changes when the next prediction is
-    deliberately changed; the recorded copy stays as made."""
+def test_the_next_cat8000v_prediction_holds_the_recorded_runs_findings_and_r1s_status(root):
+    """The 2026-12-19 run's prediction was copied beside its evidence unchanged. The next run's
+    file in scripts/lab keeps its nine findings and adds one, the V_OPER of R1's status rule.
+    This test changes when the next prediction is deliberately changed; the recorded copy stays
+    as made."""
     name = "expect-second-platform-cat8000v.txt"
-    assert _expected(root, *NEXT, name) == _expected(root, *RECORDED_1219, name)
+    assert _expected(root, *NEXT, name) == sorted([*_expected(root, *RECORDED_1219, name), NEXT_V_OPER])
 
 
 def test_the_second_platform_stop_message_names_the_prediction_to_correct_with_the_intent(root):
@@ -2613,9 +2652,8 @@ def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the
         'platform-os "$platform"',
         'export NCV_TESTBED="${NCV_TESTBED:-testbeds/lab-r3.yaml}"',
         'lab_r3_testbed_fits "$platform" "$r3_os" || exit 2',
-        "\ncase $platform in\n",
         # the intent and the prediction, checked before lab_init asks for a login
-        'for file in "$intent" "scripts/lab/expect-second-platform-$platform.txt"; do',
+        'lab_second_platform_files "$platform" || exit 2',
         "lab_init second-platform",
         "\nlab_reset\n",
         'cml add-r3 "$platform"',
@@ -2640,15 +2678,12 @@ def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the
     positions = [text.index(step) for step in steps]
     assert positions == sorted(positions)
     assert "features=ospf,bgp,routing,interface\n" in text
-    assert "intent=$intent_dir/intent-second-platform-$platform.yaml\n" in text
-    # One explicit case picks each platform's intent directory, and it is the choice the tests
-    # make. Every platform's prediction is in scripts/lab.
-    case = text[text.index("\ncase $platform in\n") : text.index("\nesac\n")]
-    chosen = dict(re.findall(r"^  ([\w |]+)\) intent_dir=(\S+) ;;$", case, re.M))
-    dirs = {name.strip(): path for names, path in chosen.items() for name in names.split("|")}
-    assert dirs == {platform: "/".join(SECOND_PLATFORM_INTENT_DIRS[platform]) for platform in PLATFORMS}
-    assert "files_dir" not in text
-    assert '\n  *) echo "$usage" >&2; exit 2 ;;' in case
+    # Every platform's intent and prediction for its next run are in scripts/lab. A recorded run's
+    # stay beside its evidence, and the run script reads neither.
+    assert "\nintent=scripts/lab/intent-second-platform-$platform.yaml\n" in text
+    assert "intent_dir" not in text and "files_dir" not in text
+    code = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    assert [line for line in code if "fixtures/" in line] == []
     assert "compare $intent with $run/pre" in text
     assert "cml_lab.py remove-r3" in text
     assert 'remove-r3"' not in text and "cml remove-r3" not in text  # it leaves R3 in the lab
@@ -2896,3 +2931,135 @@ def test_each_configuration_block_in_the_readme_is_what_its_builder_sends(root):
         assert [line for line in lines if line != "exit"] in stripped, lines[0]
     day0 = cml.redact(cml.day0_config("nxosv9000", "not-a-real-password"), "not-a-real-password")
     assert day0.splitlines() in blocks
+
+
+def _lib_function(root, name):
+    """One function of _lib.sh, from its first line to its closing brace."""
+    text = (root / "scripts" / "lab" / "_lib.sh").read_text(encoding="utf-8")
+    start = text.index(f"\n{name}() {{\n")
+    return text[start : text.index("\n}\n", start) + 3]
+
+
+NOTES_START = re.compile(r"^Not checked by this intent")
+NOTES_END = re.compile(r"^_ncv .*report format")
+
+
+def _awk_notes(lines):
+    """What lab_report_notes's awk prints: from the heading line, up to the footer line, no blank
+    lines. The two patterns are the ones in _lib.sh, which the test below holds to the text."""
+    on, printed = False, []
+    for line in lines:
+        on = on or bool(NOTES_START.search(line))
+        on = on and not NOTES_END.search(line)
+        if on and line.split():
+            printed.append(line)
+    return printed
+
+
+def test_the_notes_a_run_prints_are_the_reports_own_section_from_its_heading_to_its_footer(root, tmp_path):
+    """lab_report_notes prints the "Not checked by this intent" section of report.md, as ncv wrote
+    it. Its two patterns are read here against a report ncv writes, so a heading or footer that
+    report.py rewords fails here and not in a live run. The report is a replay of the 2026-12-19
+    captures with the next cat8000v intent: R2 is listed, R1 has one config line added (the
+    `shutdown`), and no interface is listed, since R1's status rule names Ethernet0/3. It never
+    sets unexpected, so the notes are not part of the prediction."""
+    body = _lib_function(root, "lab_report_notes")
+    start, end = NOTES_START.pattern, NOTES_END.pattern
+    assert f"awk '/{start}/ {{ on = 1 }} /{end}/ {{ on = 0 }} on && NF'" in body
+    assert f"grep -q '{start}'" in body
+    assert "unexpected" not in body and "step " not in body
+    assert _lib_function(root, "expect_findings").endswith('  lab_report_notes "$report"\n}\n')
+    lab = root / "fixtures" / "lab-2026-12-19" / "second-platform-cat8000v"
+    intent = _second_platform_intent(root, "cat8000v")
+    report = tmp_path / "change"
+    code = main(
+        ["diff", str(lab / "pre"), str(lab / "post"), "--intent", str(intent), "--report", str(report)]
+    )
+    assert code == 1
+    lines = (report / "report.md").read_text(encoding="utf-8").splitlines()
+    assert NOTES_END.search(lines[-1])
+    first = _not_checked_markdown(
+        not_checked(load_intent(intent), load_snapshot(lab / "pre"), load_snapshot(lab / "post"))
+    )[0]
+    assert NOTES_START.search(first)
+    notes = _awk_notes(lines)
+    assert notes == [
+        first,
+        "- Devices in the snapshots that the intent does not list: 1",
+        "  - R2",
+        "- Config lines on the intent's devices that differ between the snapshots and that no rule names:",
+        "  - R1: 1 added, 0 removed",
+        "- Interfaces on the intent's devices whose status differs between the snapshots and that no status"
+        " rule names: none",
+    ]
+    assert not any(line.startswith("== ") for line in notes)  # none can pass for a step line
+
+
+def test_one_function_warns_of_a_password_in_the_log_and_the_exit_trap_calls_it_last(root):
+    """So a run that stops early scans its log too. lab_finish no longer scans, and neither does
+    the probe, whose exit trap does it, so neither warns twice. run-session.sh installs no exit
+    trap and calls the same function at its two sites. stopped_at drops the warning, so a
+    session table never names it as the step a run stopped at."""
+    lab = root / "scripts" / "lab"
+    warn = _lib_function(root, "lab_warn_if_log_holds_a_password")
+    (message,) = re.findall(r'step "(a password value appears in [^"]+)"', warn)
+    cleanup = _lib_function(root, "lab_cleanup")
+    assert cleanup.endswith("\n  lab_warn_if_log_holds_a_password\n}\n")
+    assert cleanup.index("cap_stop") < cleanup.index("lab_warn_if_log_holds_a_password")
+    assert "password" not in _lib_function(root, "lab_finish")
+    texts = {path.name: path.read_text(encoding="utf-8") for path in lab.glob("*.sh")}
+    words = "a password value appears in"
+    assert sorted(name for name, text in texts.items() if words in text) == ["_lib.sh", "run-session.sh"]
+    assert texts["_lib.sh"].count(words) == 1 and texts["run-session.sh"].count(words) == 1  # stopped_at
+    assert [name for name, text in texts.items() if "lab_log_holds_a_password" in text] == ["_lib.sh"]
+    assert texts["run-session.sh"].count("\n      lab_warn_if_log_holds_a_password\n") == 1
+    assert texts["run-session.sh"].count("\n  lab_warn_if_log_holds_a_password\n") == 1
+    assert "trap lab_cleanup" not in texts["run-session.sh"]
+    session = texts["run-session.sh"]
+    stopped_at = session[
+        session.index("stopped_at() {") : session.index("\n}\n", session.index("stopped_at() {"))
+    ]
+    (pattern,) = re.findall(r"-e '/(\^== \[0-9:\]\* a password value[^/]*)/d'", stopped_at)
+    assert re.search(pattern, "== 12:00:05 " + message.replace("$log", "output/lab/ibgp-t-3.log"))
+    assert "the run stopped with a packet capture running" in stopped_at
+
+
+def test_both_second_platform_entry_points_check_its_two_files_with_one_helper_before_any_login(root):
+    """run-session.sh asks for the logins before the run script starts, so it makes the run's own
+    check first, through the same helper, and a missing file costs no typed login."""
+    lab = root / "scripts" / "lab"
+    helper = _lib_function(root, "lab_second_platform_files")
+    assert '"scripts/lab/intent-second-platform-$platform.yaml"' in helper
+    assert '"scripts/lab/expect-second-platform-$platform.txt"' in helper
+    assert "is missing, and the $platform run needs it; nothing was changed." in helper
+    run = (lab / "run-second-platform.sh").read_text(encoding="utf-8")
+    session = (lab / "run-session.sh").read_text(encoding="utf-8")
+    call = 'lab_second_platform_files "$platform" || exit 2'
+    for text, before in ((run, "\nlab_init second-platform\n"), (session, "\nlab_vpn_up\n")):
+        assert text.count("lab_second_platform_files") == 1
+        assert text.index('lab_r3_testbed_fits "$platform" "$r3_os"') < text.index(call) < text.index(before)
+    # the helper's two paths are the ones the run reads
+    assert "\nintent=scripts/lab/intent-second-platform-$platform.yaml\n" in run
+    assert 'expect_findings change "$out-change" "scripts/lab/expect-second-platform-$platform.txt"' in run
+
+
+def _sweep_phrases(root):
+    """The phrases sweep.sh searches for besides the count words, one per line of its array."""
+    text = (root / "scripts" / "lab" / "sweep.sh").read_text(encoding="utf-8")
+    body = text[text.index("\nphrases=(\n") + len("\nphrases=(\n") : text.index("\n)\n")]
+    return [re.fullmatch(r"  '([^']+)'", line).group(1) for line in body.splitlines()]
+
+
+def test_the_readme_sweep_step_lists_the_phrases_sweep_sh_searches_for(root):
+    """Publishing a run, step 11: the README shows the list the script holds, so a reader can see
+    what the sweep covers, and the two cannot drift apart."""
+    readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
+    step = readme[readme.index("\n11. Sweep for sentences") : readme.index("\n12. ")]
+    phrases = _sweep_phrases(root)
+    assert len(phrases) == len(set(phrases)) > 10
+    assert "|".join(phrases) in [line.strip() for line in step.splitlines()]
+    assert "bash scripts/lab/sweep.sh" in step
+    script = (root / "scripts" / "lab" / "sweep.sh").read_text(encoding="utf-8")
+    assert "git grep -n -i -I --untracked -E " in script
+    assert "-- . ':!HANDOFF.md' ':!docs/artifacts/*.svg'" in script
+    assert "_lib.sh" not in script

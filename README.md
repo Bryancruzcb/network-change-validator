@@ -406,9 +406,11 @@ Policy details:
   on every interface of every device an intent lists, wanting the status its pre capture
   holds. Those rules give no `V_OPER` in any pre or restored capture. In post they give five,
   one for each time an operator shut an interface down: three interfaces, all on R1, in five
-  runs. No recorded run's intent named `oper_status`, and no prediction with a `V_OPER`
-  finding was made before a run. With no rule naming a status, those same five are what the
-  report's interface note lists.
+  runs. No recorded run's intent named `oper_status`. With no rule naming a status, those same
+  five are what the report's interface note lists. The next second-platform run's intent
+  (`scripts/lab/intent-second-platform-<platform>.yaml`) names it on R1 Ethernet0/3, and that
+  run's prediction holds one `V_OPER` finding. That run has not happened: the prediction is
+  checked on synthetic snapshots and by replaying the published captures only.
 - Config rules compare complete lines after trimming leading/trailing whitespace.
   They do not use substring, regex, or configuration-hierarchy matching.
 - Only explicitly implemented policy fields are inspected; unrelated timers and

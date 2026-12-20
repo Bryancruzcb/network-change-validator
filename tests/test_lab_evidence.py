@@ -670,27 +670,119 @@ def test_a_status_rule_on_every_interface_fires_only_for_the_five_shutdowns(root
     )
 
 
-def test_no_recorded_or_prepared_intent_names_an_oper_status_and_no_expect_file_predicts_one(root):
+def test_no_recorded_intent_names_an_oper_status_and_no_recorded_prediction_holds_one(root):
     """Every rule of every recorded intent names no status and checks its counters, as every
-    interface rule did before the status rule, so the published findings cannot have changed.
-    The same holds for the intent prepared for a next run, and no expect file predicts a V_OPER
-    finding. The README, docs/EXPLAIN.md, and HANDOFF.md say so: when a run first predicts one,
-    this test and those sentences change together."""
+    interface rule did before the status rule, and no prediction kept beside the evidence holds a
+    V_OPER finding: the evidence is unchanged. The README and docs/EXPLAIN.md say no recorded
+    run's intent named a status."""
     recorded = sorted((root / "fixtures").glob("lab-*/intent-*.yaml"))
-    prepared = sorted((root / "scripts" / "lab").glob("intent-*.yaml"))
-    assert (len(recorded), len(prepared)) == (9, 1)
-    for path in (*recorded, *prepared):
+    assert len(recorded) == 9
+    for path in recorded:
         rules = load_intent(path).interfaces
         assert rules, path
         assert all(rule.oper_status is None and rule.counter_limits == (0, 0) for rule in rules), path
-    expects = [
-        *(root / "fixtures").glob("lab-*/expect-*.txt"),
-        *(root / "scripts" / "lab").glob("expect-*.txt"),
-    ]
-    assert len(expects) == 10
+    expects = sorted((root / "fixtures").glob("lab-*/expect-*.txt"))
+    assert len(expects) == 5
     for path in expects:
         predicted = path.read_text(encoding="utf-8")
         assert "V_OPER" not in predicted and "oper_status" not in predicted, path
+
+
+def test_the_next_second_platform_runs_predict_r1s_status_and_no_other_run_predicts_one(root):
+    """The three intents prepared in scripts/lab for the next second-platform runs each hold one
+    status rule, R1 Ethernet0/3 wanting up, on the rule that also checks its counters. R3's rule
+    names no status: R3's records on NX-OS may carry none. Each of their predictions holds that
+    one V_OPER line, and the next OSPF dead-timer and iBGP predictions hold none. No status
+    prediction has run on a device: it is checked by replay only."""
+    lab = root / "scripts" / "lab"
+    prepared = sorted(lab.glob("intent-*.yaml"))
+    assert [path.name for path in prepared] == [
+        f"intent-second-platform-{platform}.yaml" for platform in ("cat8000v", "iosv", "nxosv9000")
+    ]
+    for path in prepared:
+        rules = load_intent(path).interfaces
+        statuses = [(rule.device, rule.name, rule.oper_status, rule.counter_limits) for rule in rules]
+        assert statuses[0] == ("R1", "Ethernet0/3", "up", (0, 0)), path
+        assert [(device, wanted) for device, _, wanted, _ in statuses[1:]] == [("R3", None)], path
+    expects = sorted(lab.glob("expect-*.txt"))
+    assert len(expects) + len(sorted((root / "fixtures").glob("lab-*/expect-*.txt"))) == 10
+    check = _load_script(root, "check_findings.py")
+    for path in expects:
+        predicted = check.parse_expected(path.read_text(encoding="utf-8"), path.name)
+        oper = sorted(finding for finding in predicted if finding[0] == "V_OPER")
+        wanted = [NEXT_V_OPER] if path.name.startswith("expect-second-platform-") else []
+        assert oper == wanted, path.name
+    assert {path.name for path in expects} == {
+        "expect-ospf-deadtimer.txt",
+        "expect-ibgp.txt",
+        *(f"expect-second-platform-{platform}.txt" for platform in ("cat8000v", "iosv", "nxosv9000")),
+    }
+
+
+NEXT_V_OPER = ("V_OPER", "R1", "interface.Ethernet0/3.oper_status")
+
+
+def _next_run_diff(root, tmp_path, lab, run, platform, after):
+    """ncv diff of a recorded run's pre and one of its captures, with the intent the next run on
+    `platform` reads from scripts/lab. Returns the exit, the findings, and report.json's path."""
+    captures = root / "fixtures" / lab / run
+    intent = root / "scripts" / "lab" / f"intent-second-platform-{platform}.yaml"
+    report = tmp_path / f"next-{platform}-{after}"
+    code = main(
+        [
+            "diff",
+            str(captures / "pre"),
+            str(captures / after),
+            "--intent",
+            str(intent),
+            "--report",
+            str(report),
+        ]
+    )
+    payload = json.loads((report / "report.json").read_text(encoding="utf-8"))
+    findings = sorted((f["policy_id"], f["device"], f["path"]) for f in payload["findings"])
+    return code, findings, report / "report.json"
+
+
+def test_the_next_cat8000v_intent_and_prediction_replayed_on_the_2026_12_19_captures(root, tmp_path, capsys):
+    """What the next cat8000v run would check, replayed on the recorded run: no finding against
+    pre or restored, and against post exactly the ten findings of the next run's expect file, as
+    check_findings.py reads them, the run script's own check. The tenth is R1's V_OPER. With a
+    status rule on R1 Ethernet0/3, the report's interface note lists nothing."""
+    check = _load_script(root, "check_findings.py")
+    expect = root / "scripts" / "lab" / "expect-second-platform-cat8000v.txt"
+    predicted = sorted(check.parse_expected(expect.read_text(encoding="utf-8"), expect.name))
+    assert len(predicted) == 10 and NEXT_V_OPER in predicted
+    for after in ("pre", "restored"):
+        code, findings, _ = _next_run_diff(root, tmp_path, LAB_1219, RUN_1219, "cat8000v", after)
+        assert (code, findings) == (0, []), after
+    code, findings, report = _next_run_diff(root, tmp_path, LAB_1219, RUN_1219, "cat8000v", "post")
+    assert (code, findings) == (1, predicted)
+    assert sorted([*FINDINGS_1219, NEXT_V_OPER]) == predicted
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["not_checked"]["interface_status"] == {"R1": {}, "R3": {}}
+    capsys.readouterr()
+    assert check.main(["check_findings.py", str(report), str(expect)]) == 0
+    assert capsys.readouterr().out == f"10 findings, as {expect} predicts\n"
+
+
+def test_the_next_iosv_intent_replayed_on_the_2026_11_21_captures_adds_only_r1s_status(root, tmp_path):
+    """The 2026-11-21 captures store OSPF in the flat shape (`ospf.neighbors.<router id>`), so the
+    next iosv run's expect file, written for the by-interface shape, cannot match them. What
+    they can show: against post, the next intent gives the recorded run's own prediction plus
+    R1's V_OPER, and against pre and restored nothing. The interface note lists nothing."""
+    check = _load_script(root, "check_findings.py")
+    recorded = root / "fixtures" / LAB_1121 / "expect-second-platform-iosv.txt"
+    predicted = sorted(
+        [*check.parse_expected(recorded.read_text(encoding="utf-8"), recorded.name), NEXT_V_OPER]
+    )
+    for after in ("pre", "restored"):
+        code, findings, _ = _next_run_diff(root, tmp_path, LAB_1121, "second-platform-iosv", "iosv", after)
+        assert (code, findings) == (0, []), after
+    code, findings, report = _next_run_diff(root, tmp_path, LAB_1121, "second-platform-iosv", "iosv", "post")
+    assert (code, findings) == (1, predicted)
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["not_checked"]["interface_status"] == {"R1": {}, "R3": {}}
 
 
 # What the report's "Not checked by this intent" section counts on each published run, from a count

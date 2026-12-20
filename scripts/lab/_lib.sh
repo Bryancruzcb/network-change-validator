@@ -7,11 +7,13 @@
 #   features=bgp,routing,interface
 #   intent=scripts/lab/intent-<run>.yaml
 #
-# and ends with lab_finish. Once a run is recorded, its intent moves next to its evidence in
-# fixtures/lab-<day>, as in intent=fixtures/lab-2026-11-21/intent-ibgp.yaml; its prediction for
-# the next run stays here in scripts/lab. The four runs recorded before this file existed (run-lab.sh, run-ospf.sh,
-# run-bgp.sh, run-bgp-holdtimer.sh) keep their own copy of these lines: they reproduce recorded
-# runs.
+# and ends with lab_finish. Once a run is recorded, its intent and its prediction are kept next
+# to its evidence in fixtures/lab-<day>, as made, and the prediction for its next run stays here
+# in scripts/lab. The OSPF dead-timer, iBGP, and BGP VRF runs read their recorded intent, as in
+# intent=fixtures/lab-2026-11-21/intent-ibgp.yaml. The second-platform run reads its next run's
+# intent from here too, because that intent names a status rule the recorded ones do not. The
+# four runs recorded before this file existed (run-lab.sh, run-ospf.sh, run-bgp.sh,
+# run-bgp-holdtimer.sh) keep their own copy of these lines: they reproduce recorded runs.
 #
 # lab_init <run-name>
 #   cd to the repository root, refuse with exit 2 unless the sandbox VPN (tun0) is up and the
@@ -65,20 +67,34 @@
 #   link_pcap.py's reading of it to $out-pcap.txt and the log.
 # lab_cleanup
 #   The EXIT trap: stops a capture that is still running, so a run that stops early never
-#   leaves one running on the link for the next run to trip over.
+#   leaves one running on the link for the next run to trip over. Then, last, because cap_stop
+#   logs too, lab_warn_if_log_holds_a_password. So every exit after lab_init scans the log once,
+#   that of a run that stops early included. A trap that ends normally leaves the exit status
+#   as it was.
+# lab_warn_if_log_holds_a_password
+#   When the value of NCV_CML_PASS, NCV_LAB_PASS, or NCV_SSH_PASS is in the log, logs a step
+#   that says so and not to publish the log, without printing the value; otherwise says
+#   nothing. run-session.sh, which has no exit trap, calls it too.
 # expect_exit <label> <wanted> <got>
 #   Logs "<label> exit=<got>"; when it is not the predicted exit, logs that too and sets
 #   unexpected=1. Call it after each comparison: baseline 0, change 1, restored 0.
 # expect_findings <label> <report dir> <expected file>
 #   Runs check_findings.py on <report dir>/report.json and the expected file, logs what it
 #   prints, and sets unexpected=1 unless the findings are exactly the predicted ones. An exit
-#   code alone cannot say that: a change comparison exits 1 whatever it found.
+#   code alone cannot say that: a change comparison exits 1 whatever it found. Then it calls
+#   lab_report_notes on the same report.
+# lab_report_notes <report dir>
+#   Prints the "Not checked by this intent" section of <report dir>/report.md to the terminal
+#   and the log, unchanged and without its blank lines: from its heading to the line before the
+#   report's footer (_ncv <version>, report format <n>._). It holds counts and names only, never
+#   a config line. A report.md that is missing or has no such section gives one line saying so.
+#   It never sets unexpected: the notes are not part of the prediction.
 # lab_finish
-#   Logs where the captures and reports are and warns, without printing it, when a password
-#   value appears in the log. Then exits 0 when every expect_exit and expect_findings passed,
-#   and 3 when one did not, so run-session.sh can tell a run whose exits and findings came out
-#   as predicted from one that finished but did not. Exit 1 stays "stopped early" and exit 2 "could not
-#   start", as in the existing scripts.
+#   Logs where the captures and reports are. Then exits 0 when every expect_exit and
+#   expect_findings passed, and 3 when one did not, so run-session.sh can tell a run whose exits
+#   and findings came out as predicted from one that finished but did not. Exit 1 stays
+#   "stopped early" and exit 2 "could not start", as in the existing scripts. The exit trap then
+#   scans the log.
 # lab_takes_no_arguments "$@"
 #   For a run script that takes no arguments, called right after this file is sourced: -h or
 #   --help prints the script's header (lab_print_header) and exits 0; any other argument prints
@@ -94,6 +110,12 @@
 #   True when the R3 testbed (NCV_TESTBED, default testbeds/lab-r3.yaml) exists and gives R3
 #   that os; otherwise says which of the two is wrong on stderr and returns 1.
 #   run-second-platform.sh and run-session.sh both call it before any login is asked for.
+# lab_second_platform_files <platform>
+#   True when scripts/lab/intent-second-platform-<platform>.yaml and
+#   scripts/lab/expect-second-platform-<platform>.txt both exist, read from the repository
+#   root; otherwise names each missing one on stderr and returns 1. The run first reads them
+#   after R3 has booted, so run-second-platform.sh and run-session.sh both call it after
+#   lab_r3_testbed_fits, before any login is asked for.
 # lab_not_reachable <text>
 #   Logs the text and exits 4: a run whose devices cannot be reached on the path it tests
 #   (run-ssh-path.sh when the management addresses refuse or ignore port 22). That is a
@@ -236,6 +258,14 @@ lab_r3_testbed_fits() {
   fi
 }
 
+lab_second_platform_files() {
+  local platform=$1 file missing=0
+  for file in "scripts/lab/intent-second-platform-$platform.yaml" "scripts/lab/expect-second-platform-$platform.txt"; do
+    [ -f "$file" ] || { echo "$file is missing, and the $platform run needs it; nothing was changed." >&2; missing=1; }
+  done
+  [ "$missing" -eq 0 ]
+}
+
 lab_not_reachable() {
   step "$*"
   exit 4
@@ -274,6 +304,7 @@ lab_cleanup() {
     step "the run stopped with a packet capture running; stopping it"
     cap_stop
   fi
+  lab_warn_if_log_holds_a_password
 }
 
 expect_exit() {
@@ -293,6 +324,22 @@ expect_findings() {
     echo "$label: findings are not the ones $expected predicts" | tee -a "$log"
     unexpected=1
   fi
+  lab_report_notes "$report"
+}
+
+# Every line of the section starts with "Not", "- ", or spaces, so none can pass for a "== "
+# step line, and report.py turns control characters in a name into spaces, so a name cannot add
+# a line of its own. The section's own wording, cap, and escaping are kept as written.
+lab_report_notes() {
+  local md=$1/report.md
+  if [ ! -f "$md" ]; then
+    echo "no \"Not checked by this intent\" notes: $md is missing" | tee -a "$log"
+  elif ! grep -q '^Not checked by this intent' "$md"; then
+    echo "no \"Not checked by this intent\" notes: $md has no such section" | tee -a "$log"
+  else
+    awk '/^Not checked by this intent/ { on = 1 } /^_ncv .*report format/ { on = 0 } on && NF' "$md" | tee -a "$log"
+  fi
+  return 0
 }
 
 # True when the value of a non-empty password variable appears in the log. Shell builtins
@@ -310,11 +357,14 @@ lab_log_holds_a_password() {
   return 1
 }
 
-lab_finish() {
-  step "done: captures in $run, reports and log in output/lab/"
+lab_warn_if_log_holds_a_password() {
   if lab_log_holds_a_password; then
     step "a password value appears in $log; do not publish it"
   fi
+}
+
+lab_finish() {
+  step "done: captures in $run, reports and log in output/lab/"
   if [ "$unexpected" -ne 0 ]; then
     step "the run finished, but a comparison did not give the predicted exit or findings"
     exit 3

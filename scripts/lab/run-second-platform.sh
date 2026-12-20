@@ -22,23 +22,28 @@
 # Checks the platform against cml_lab.py's table, that the testbed (NCV_TESTBED, default
 # testbeds/lab-r3.yaml, copied from testbeds/cml-console-r3.yaml.example) gives R3 that
 # platform's pyATS os, and that the platform's intent and expect file exist, all before asking
-# for any login (under run-session.sh, the session has asked for them already). Then: returns
+# for any login (run-session.sh makes the same three checks before its own prompts). Then: returns
 # R1 and R2 to the shipped configuration, adds R3, sets up OSPF and eBGP between R1 and R2 and
 # R1's side of the R3 link, waits until R1 sees R3 as its OSPF neighbor FULL and its BGP peer
 # with a prefix learned, pre capture of all three routers, no-change check against the
 # platform's intent (intent-second-platform-<platform>.yaml), then the change: `shutdown` on R1
 # Ethernet0/3. R1 drops OSPF and BGP at once; R3, judged from R1 only, is given its 4 s dead
 # interval and 9 s hold time as a fixed 15 s wait. Post capture and compare, `no shutdown`, wait
-# for R3 again, restored capture and compare. The intent is beside a recorded run's evidence, in
-# fixtures/lab-2026-11-21 for iosv and fixtures/lab-2026-12-19 for cat8000v, and in scripts/lab
-# for nxosv9000. The predicted findings of the change comparison are in
-# scripts/lab/expect-second-platform-<platform>.txt for every platform, with the OSPF paths keyed
-# by interface as new captures are; iosv's and cat8000v's recorded predictions stay beside their
-# evidence as made. scripts/lab/README.md explains them and lists the assumptions the attempts
-# had to check, with what 2026-11-21 and 2026-12-19 showed of each. The script exits 0 only when
-# every comparison exits as predicted and the change comparison finds exactly those findings, 3
-# when it ran to the end but one did not, 1 when it stopped early, and 2 when it could not start.
-# There is no packet capture: cml_capture.py captures the R1-R2 link only.
+# for R3 again, restored capture and compare. Every platform's intent is the next run's, in
+# scripts/lab, and so are the predicted findings of the change comparison, in
+# scripts/lab/expect-second-platform-<platform>.txt, with the OSPF paths keyed by interface as
+# new captures are. Each may be corrected before a run, never after one. Each intent adds one
+# line to the recorded runs' intents: R1 Ethernet0/3's rule wants the interface up, so the
+# change comparison predicts one V_OPER finding beyond the recorded runs' nine. That finding has
+# been checked on synthetic snapshots and by replaying the recorded captures, not on a device.
+# iosv's and cat8000v's recorded intents and predictions stay beside their evidence as made.
+# scripts/lab/README.md explains them and lists the assumptions the attempts had to check, with
+# what 2026-11-21 and 2026-12-19 showed of each. The script exits 0 only when every comparison
+# exits as predicted and the change comparison finds exactly those findings, 3 when it ran to
+# the end but one did not, 1 when it stopped early, and 2 when it could not start. After the
+# change comparison's verdict, the log also shows its report's "Not checked by this intent"
+# notes, which are not part of the prediction. There is no packet capture: cml_capture.py
+# captures the R1-R2 link only.
 #
 # Asks for the logins once, unless the NCV_* variables already hold them, so the passwords stay
 # in this terminal. Captures go to captures/second-platform-<stamp>/, reports and the log to
@@ -60,24 +65,12 @@ if [ "$rc" -eq 2 ]; then echo "$usage" >&2; exit 2; fi
 export NCV_TESTBED="${NCV_TESTBED:-testbeds/lab-r3.yaml}"
 lab_r3_testbed_fits "$platform" "$r3_os" || exit 2
 
-# A platform's intent sits next to its evidence once its run is recorded, and here in
-# scripts/lab until then. Every platform's prediction for its next run is here.
-case $platform in
-  iosv) intent_dir=fixtures/lab-2026-11-21 ;;
-  cat8000v) intent_dir=fixtures/lab-2026-12-19 ;;
-  nxosv9000) intent_dir=scripts/lab ;;
-  *) echo "$usage" >&2; exit 2 ;;
-esac
-intent=$intent_dir/intent-second-platform-$platform.yaml
-
-# The intent is first read at step 6 and the prediction at step 9, after R3 has booted, so a
-# missing one stops the run here instead, before lab_init asks for a login and before anything
-# is reset.
-missing=0
-for file in "$intent" "scripts/lab/expect-second-platform-$platform.txt"; do
-  [ -f "$file" ] || { echo "$file is missing, and the $platform run needs it; nothing was changed." >&2; missing=1; }
-done
-[ "$missing" -eq 0 ] || exit 2
+# Every platform's intent and prediction for its next run are here in scripts/lab; a recorded
+# run's stay beside its evidence as made. The intent is first read at step 6 and the prediction
+# at step 9, after R3 has booted, so a missing one stops the run here instead, before lab_init
+# asks for a login and before anything is reset.
+intent=scripts/lab/intent-second-platform-$platform.yaml
+lab_second_platform_files "$platform" || exit 2
 
 lab_init second-platform
 features=ospf,bgp,routing,interface
@@ -99,7 +92,7 @@ snap pre || { step "pre capture failed, nothing was changed; if R3 failed, check
 step "6/11 no-change check (must exit 0)"
 compare pre pre baseline; rc=$?
 expect_exit baseline 0 "$rc"
-[ "$rc" -eq 0 ] || { step "no-change check exited $rc, stopping before any change: the intent's strings probably differ from what $platform reports; compare $intent with $run/pre, then correct a draft intent and rerun; a corrected R3 interface also goes into R3's OSPF line in scripts/lab/expect-second-platform-$platform.txt, or the rerun exits 3 (for iosv and cat8000v the intent is a recorded run's evidence: leave it as it is)"; exit 1; }
+[ "$rc" -eq 0 ] || { step "no-change check exited $rc, stopping before any change: the intent's strings probably differ from what $platform reports; compare $intent with $run/pre, then correct a draft intent and rerun; a corrected R3 interface also goes into R3's OSPF line in scripts/lab/expect-second-platform-$platform.txt, or the rerun exits 3 (every platform's intent in scripts/lab may be corrected before the rerun; a recorded run's copy under fixtures stays as made)"; exit 1; }
 step "7/11 change: shutdown on R1 Ethernet0/3, the link to R3"
 ctl r3-shut || { step "change failed; $undo_hint"; exit 1; }
 step "8/11 wait until R1 has neither OSPF nor BGP with R3, then 15 s for R3's own 4 s dead interval and 9 s hold time (R3 is judged from R1 only)"

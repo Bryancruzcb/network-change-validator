@@ -5,16 +5,19 @@
 #
 # The recorded run's prediction is fixtures/lab-2026-11-21/expect-second-platform-iosv.txt, and it
 # stays as made. These are its findings, with each OSPF path at the interface the intent
-# (fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml) names, because new captures key OSPF
-# neighbors by interface. The three platforms' files predict the same findings except R3's OSPF
-# line, which names R3's interface on that platform.
+# (scripts/lab/intent-second-platform-iosv.yaml) names, because new captures key OSPF neighbors
+# by interface, plus the V_OPER of that intent's status rule. The recorded captures store OSPF in
+# the flat shape, so replaying them checks the V_OPER and the seven lines that are not OSPF; the
+# two OSPF findings come out in the flat shape. No run has been checked against this file yet.
+# The three platforms' files predict the same findings except R3's OSPF line, which names R3's
+# interface on that platform.
 #
 # run-second-platform.sh iosv checks its change report against this file with check_findings.py,
 # and tests/test_lab_scripts.py reads it to pin the prediction on synthetic snapshots.
 #
-# Nine findings, on the assumption that R3's interface stays up when R1 shuts its own end (CML
+# Ten findings, on the assumption that R3's interface stays up when R1 shuts its own end (CML
 # does not pass carrier across a link). If it goes down too, R3 also loses its connected
-# 10.1.3.0/24 and the run gives ten: add
+# 10.1.3.0/24 and the run gives eleven: add
 #   V_ROUTE R3 routing.vrfs.default.routes.10.1.3.0/24
 # only after a capture shows it.
 
@@ -34,3 +37,7 @@ V_ROUTE R1 routing.vrfs.default.routes.172.16.3.0/24
 # R3 loses what it learned from R1.
 V_ROUTE R3 routing.vrfs.default.routes.1.1.1.0/24
 V_ROUTE R3 routing.vrfs.default.routes.10.10.10.0/24
+
+# R1's status rule: the change shuts Ethernet0/3, so it is no longer up. Predicted for the next
+# run and checked by replay only; no run on a device has checked it.
+V_OPER R1 interface.Ethernet0/3.oper_status

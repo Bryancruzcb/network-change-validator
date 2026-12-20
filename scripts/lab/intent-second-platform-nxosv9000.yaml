@@ -1,15 +1,19 @@
 # Draft intent for the second-platform run (scripts/lab/run-second-platform.sh nxosv9000), with
-# R3 an NX-OS 9000v. It was written before any capture of this platform exists, and it moves
-# next to its evidence under fixtures/ once a run is recorded.
+# R3 an NX-OS 9000v. It was written before any capture of this platform exists. Once a run is
+# recorded, a copy goes beside its evidence under fixtures/, and this file stays as the next
+# run's intent.
 #
 # docs/LIVE.md's rule is to write an intent from the pre capture. This one could not be: R3's
 # strings are taken from Genie's NX-OS test data and parsers, not from a device. Expect to
 # correct them after the first pre capture; the no-change check is what will say so, naming the
 # rule whose string the capture does not hold. The strings are NX-OS's own, copied as Genie
 # writes them: R3's connected route is `direct`, not `connected`, and its first data port is
-# Ethernet1/1. fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml and
-# fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml differ from it only in those two
-# strings.
+# Ethernet1/1. scripts/lab/intent-second-platform-cat8000v.yaml and
+# scripts/lab/intent-second-platform-iosv.yaml, the next runs' intents on the other two
+# platforms, differ from it only in those two strings. The recorded intents,
+# fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml and
+# fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml, were written when this file named no
+# status. They differ from it in those two strings and in the `oper_status` line.
 #
 # R1 peers with R3 over the link on R1 Ethernet0/3 (10.1.3.0/24): OSPF in area 0, with R3's
 # Loopback0 3.3.3.3/32 learned through it, and eBGP from AS 65001 to AS 65003, with R3's
@@ -17,7 +21,11 @@
 # R1's 10.10.10.0/24 over BGP. R2 is captured too but no rule names it. The required lines on R1
 # prove the link and the session are configured; for R3 only `router bgp 65003` is required,
 # since NX-OS writes its configuration differently and no capture exists to copy lines from.
-# The change (`shutdown` on R1 Ethernet0/3) is deliberately not named here.
+# The change (`shutdown` on R1 Ethernet0/3) is not named as a config line. R1's Ethernet0/3
+# rule wants that interface up (`oper_status: up`), so the change gives one V_OPER finding
+# there. That finding has been checked on synthetic snapshots and by replaying the recorded
+# IOSv and Catalyst 8000V captures, never on a device. R3's rule names no status: R3's records
+# on NX-OS may carry none.
 intent_id: devnet-default-lab-second-platform
 version: 1
 
@@ -76,6 +84,7 @@ interfaces:
     name: Ethernet0/3
     max_in_errors: 0
     max_crc: 0
+    oper_status: up
   - device: R3
     name: Ethernet1/1
     max_in_errors: 0

@@ -584,8 +584,8 @@ def connect_failure(name: str, error: BaseException, transcript: str) -> str:
     shows one, otherwise the type and message of the error, as before. That message is Unicon's
     own text, and unlike the refusal line it can carry console text: on a mock device it ran to
     a second line that quoted a connect-time command's output. The scripts' password scan
-    (lab_log_holds_a_password) is what watches for a password in it, and a run that stops early
-    does not scan its log."""
+    (lab_log_holds_a_password) is what watches for a password in it. A run's exit trap scans its
+    log on every exit, so a run that stops early is scanned too."""
     if _refused(error, transcript):
         return REFUSED_ENABLE.format(name=name)
     return f"{name}: could not connect: {type(error).__name__}: {error}"

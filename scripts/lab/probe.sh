@@ -29,8 +29,9 @@
 # when its connect asks for it (every run needs all three), 0 otherwise, and 2 when it cannot
 # start (no VPN, no testbed file, or no answer to a login prompt). A console already in enable
 # mode is asked for no password, so a probe that passes does not prove the enable password:
-# run-session.sh checks it first with labctl.py enable-check. Run it from WSL or Linux with the
-# sandbox VPN up.
+# run-session.sh checks it first with labctl.py enable-check. Once its log has started, it warns
+# on its way out, whatever the exit, when a password value reached the log, without printing the
+# value. Run it from WSL or Linux with the sandbox VPN up.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/_lib.sh"
@@ -70,7 +71,4 @@ if ! grep '^answer: ' "$out-cml.txt" | tee -a "$log"; then
   echo "answer: R1 Ethernet0/3 free and second-platform images: unknown (cml_lab.py gave no answers; see step 2)" | tee -a "$log"
 fi
 step "done: the log is $log, the CML responses are in $out-cml/"
-if lab_log_holds_a_password; then
-  step "a password value appears in $log; do not publish it"
-fi
-exit "$failed"
+exit "$failed"  # lab_init's exit trap then warns if a password value reached the log

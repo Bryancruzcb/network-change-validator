@@ -23,10 +23,10 @@
 # 29 s, most of it Unicon's 10 s wait after each disconnect, and a router that refused was left
 # in user mode at its password prompt. It has not yet run against the lab.
 #
-# Every name is checked before any prompt: the platform of second-platform:<platform> and the
-# testbed file it needs (R3's os included), and testbeds/lab-ssh.yaml for ssh-path. The logins
-# last only while this script runs, so the follow-up commands that need them are names here too:
-# reset and remove-r3.
+# Every name is checked before any prompt. For second-platform:<platform> that is the platform,
+# the testbed file it needs (R3's os included), and the platform's intent and expect file in
+# scripts/lab; for ssh-path, testbeds/lab-ssh.yaml. The logins last only while this script
+# runs, so the follow-up commands that need them are names here too: reset and remove-r3.
 # -h prints this header.
 #
 # Names, run in the order given:
@@ -54,11 +54,12 @@
 # Each run gets its own NCV_STAMP (<session stamp>-<n>), so its log is
 # output/lab/<run>-<session stamp>-<n>.log. At the end a table goes to the screen and to
 # output/lab/session-<stamp>.log: each name, its exit status and what it means, where it
-# stopped when it stopped early (the last step before any capture cleanup), and where its log
-# is; reset and remove-r3 write into the session log. The passwords never reach a log line, and
-# this script never traces itself. It exits 0 only when every named run exited 0, 3 when it ran
-# every name but one did not exit 0, 1 when it stopped before the last name, 2 when it could not
-# start, and 130 on Ctrl-C. Run it from the WSL clone with the sandbox VPN up.
+# stopped when it stopped early (the last step before what a run's exit trap adds: a capture
+# cleanup and a password warning), and where its log is; reset and remove-r3 write into the
+# session log. The passwords never reach a log line, and this script never traces itself. It
+# exits 0 only when every named run exited 0, 3 when it ran every name but one did not exit 0,
+# 1 when it stopped before the last name, 2 when it could not start, and 130 on Ctrl-C. Run it
+# from the WSL clone with the sandbox VPN up.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/_lib.sh"
@@ -147,7 +148,10 @@ for name in "${names[@]}"; do
       platform=${name#second-platform:}
       r3_os=$("$py" "$here/cml_lab.py" platform-os "$platform" 2>/dev/null)
       case $? in
-        0) lab_r3_testbed_fits "$platform" "$r3_os" || exit 2 ;;
+        0)
+          lab_r3_testbed_fits "$platform" "$r3_os" || exit 2
+          lab_second_platform_files "$platform" || exit 2
+          ;;
         2) echo "run-session.sh: unknown platform in $name" >&2; usage; exit 2 ;;
         *) echo "run-session.sh: could not run scripts/lab/cml_lab.py; is the .venv set up?" >&2; exit 2 ;;
       esac
@@ -190,9 +194,7 @@ if [ -n "$check_testbed" ]; then
     step "checking the enable password once on R1 and R2 through $check_testbed (disable, then enable; a wrong one could fail every run)"
     NCV_TESTBED=$check_testbed "$py" "$here/labctl.py" enable-check 2>&1 | tee -a "$log"
     if [ "${PIPESTATUS[0]}" -ne 0 ]; then
-      if lab_log_holds_a_password; then
-        step "a password value appears in $log; do not publish it"
-      fi
+      lab_warn_if_log_holds_a_password
       step "the enable check failed (see the lines above); nothing ran"
       exit 2
     fi
@@ -206,9 +208,11 @@ row_log() {  # <name> <n>: the run's own log, or this session's log for a tool
 }
 
 # The step a run stopped at: the last "== " line of its log before lab_cleanup's own steps,
-# which a run that stops with a packet capture running writes after the step that failed.
+# which the run's exit trap writes after the step that failed: the capture cleanup when a packet
+# capture was running, then the password warning when a password value reached the log.
 stopped_at() {  # <run log>
-  sed '/^== [0-9:]* the run stopped with a packet capture running/,$d' "$1" | grep '^== ' | tail -n 1
+  sed -e '/^== [0-9:]* the run stopped with a packet capture running/,$d' \
+    -e '/^== [0-9:]* a password value appears in /d' "$1" | grep '^== ' | tail -n 1
 }
 
 print_table() {
@@ -239,9 +243,7 @@ go_on_hint() {  # <index of the first name still to run>
 finish() {  # <session exit> [<index of the first name still to run>]
   print_table | tee -a "$log"
   [ $# -lt 2 ] || go_on_hint "$2" | tee -a "$log"
-  if lab_log_holds_a_password; then
-    step "a password value appears in $log; do not publish it"
-  fi
+  lab_warn_if_log_holds_a_password
   exit "$1"
 }
 
