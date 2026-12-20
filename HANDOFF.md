@@ -13,22 +13,18 @@ Read this section first. The rest of the file is the full record.
 **Goal.** Close the items under "Open": first the work that needs no lab, then one lab session,
 published the way PR #17 published the 2026-11-21 runs.
 
-**Where things stand.** `main` holds PR #25 (2026-12-19), which keys OSPF neighbors by interface.
-There are 1276 tests. Nothing has touched a lab since 2026-11-21. The connect guard (PRs #18,
-#20, #21, #22), the sanitizer rules (PRs #23, #24), and the by-interface OSPF shape (PR #25) are
-checked offline only.
+**Where things stand.** `main` holds PRs #25 and #26 (2026-12-19): OSPF neighbors keyed by
+interface, and retransmission marks in the pcap summaries. There are 1291 tests and no open
+PRs. Nothing has touched a lab since 2026-11-21. The connect guard (PRs #18, #20, #21, #22),
+the sanitizer rules (PRs #23, #24), and the by-interface OSPF shape (PR #25) are checked
+offline only.
 
 **Next steps, in order.**
 
 1. *OSPF neighbors keyed by interface* (no lab). Done in PR #25. See "PR #25, OSPF neighbors
    keyed by interface".
-2. *Mark repacketized retransmissions in `scripts/lab/link_pcap.py`* (no lab). Done when R2's
-   NOTIFICATION in the BGP VRF pcap prints once, with its 21.2 s copy marked as a retransmission;
-   `fixtures/lab-2026-11-21/bgp-vrf-pcap/summary.txt` is rewritten by the tool, never by hand,
-   and any other summary that changes is explained; a test builds a repacketized retransmission
-   byte by byte; and every place that explains the doubled line is updated:
-   `fixtures/lab-2026-11-21/SOURCE.md`, `scripts/lab/README.md`, the comment in
-   `tests/test_lab_evidence.py`, and "PR #17" and "Open" here.
+2. *Mark repacketized retransmissions in the pcap summaries* (no lab). Done in PR #26. See
+   "PR #26, retransmissions that TCP repacketized".
 3. *Prepare the lab session.* Pull the WSL clone to the new `main`. Its gitignored
    `testbeds/lab-r3.yaml` still holds the NX-OS R3 (`os: nxos`, `platform: n9k`); make R3 the
    Catalyst 8000V entry with `os: iosxe`, checked against `testbeds/cml-console-r3.yaml.example`.
@@ -65,7 +61,7 @@ checked offline only.
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #25 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #26 went in this way, so their hashes match on `main`.
 
 **Gotchas.**
 
@@ -84,7 +80,7 @@ checked offline only.
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1276. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1291. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** Reserving the sandbox and connecting its VPN, typing the logins, the decision
@@ -160,6 +156,10 @@ code.
   copy in `scripts/lab` with the new paths. Checked on Genie 26.8's own data only; no capture
   holds the new shape. It went in as a fast-forward. See "PR #25, OSPF neighbors keyed by
   interface".
+- PR #26 makes the pcap summaries mark a retransmission that TCP sent as a larger segment, so
+  R2's one NOTIFICATION in the BGP VRF summary no longer reads as two. Two published summaries
+  changed, by five lines, each gaining only the mark. It went in as a fast-forward. See "PR #26,
+  retransmissions that TCP repacketized".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -365,7 +365,8 @@ a capture that cannot start does not stop the run. A second run on 2026-11-20 us
 `fixtures/lab-2026-11-20/bgp-holdtimer-pcap/link.pcap` shows R1 sending NOTIFICATION 4/0 Hold
 Timer Expired and retransmitting it, R2 sending none, the SYN backoff while the ACL stood, and
 both OPENs carrying a 9 s hold time after it came off. `summary.txt` is `bgp_pcap.py`'s
-reading of it, and `.gitattributes` keeps pcaps binary. 6 more tests: 5 for `cml_capture.py`
+reading of it (rewritten by the tool in PR #26, which marked three resends), and
+`.gitattributes` keeps pcaps binary. 6 more tests: 5 for `cml_capture.py`
 against a fake CML, and 1 that replays the pcap.
 
 ### PR #16, BGP neighbors keyed by VRF
@@ -691,9 +692,9 @@ The three R1-R2 runs captured their link through `cml_capture.py`. What the pcap
   a reset. R1's own NOTIFICATION never appears.
 - **BGP VRF**: the VRF session rode 802.1Q VLAN 100, so a CML link capture keeps the tag. R1 went
   silent on VLAN 100. R2 sent one NOTIFICATION 4/0 Hold Timer Expired at 13.3 s, 9.6 s after R1's
-  last keepalive, and retransmitted it at 21.2 s; `summary.txt` shows two NOTIFICATION lines
-  because `link_pcap.py` does not mark repacketized retransmissions. The untagged global session
-  ran on untouched.
+  last keepalive, and retransmitted it at 21.2 s. `summary.txt` shows two NOTIFICATION lines,
+  and since PR #26 the second is marked `(retransmission)`. The untagged global session ran on
+  untouched.
 
 Not recorded: the SSH path run, never started because the probe showed the management addresses
 do not answer (see "PR #16, a read-only probe and the SSH path run"); the NX-OS attempt that
@@ -1372,9 +1373,72 @@ Kept as they are:
 - The OSPF and BGP helpers in `policy.py` and `schema.py` are near twins. Merging them would
   touch reviewed BGP code to save about ten lines.
 
+### PR #26, retransmissions that TCP repacketized
+
+`bgp_pcap.py` marked a segment `(retransmission)` only when the same segment had come before:
+the same sequence number, length, and SYN or FIN flag. TCP often resends its unacknowledged
+bytes as one larger segment, and that went unmarked. So in the BGP VRF summary R2's one
+NOTIFICATION read as two.
+
+The mark now goes by sequence position. For each flow, one direction of one connection (VLAN,
+addresses, and ports), `describe_segments` keeps the positions whose payload the capture has
+shown:
+
+- A segment whose payload positions were all shown before is marked `(retransmission)`, the
+  same words as before.
+- One with some of them shown before is marked `(retransmission of N of M bytes)`.
+- One with none is not marked.
+- A SYN or FIN with no payload keeps the old rule, the same one again. A bare ACK is never
+  marked.
+- A SYN with a new sequence number is a new connection on the same ports and starts the flow
+  over.
+
+Positions count from the first segment the capture shows on the flow and wrap at 2^32, so a
+segment that starts below that first number, or crosses the wrap, is still counted byte for
+byte. The VLAN is now part of the flow, which it was not before. `link_pcap.py` prints BGP
+through `bgp_pcap.py`, so both tools changed together.
+
+The summaries. Each was rewritten by the tool that wrote it, never by hand:
+
+- `fixtures/lab-2026-11-21/bgp-vrf-pcap/summary.txt`: two lines gained the mark, R2's three
+  keepalives resent in one segment at 13.164, and the same three with the NOTIFICATION at
+  21.189. That second line is the doubled NOTIFICATION.
+- `fixtures/lab-2026-11-20/bgp-holdtimer-pcap/summary.txt`: three lines gained it, R1's resend
+  at 13.166, R2's at 13.668, and R1's keepalives with its NOTIFICATION at 21.190.
+- The OSPF dead-timer and iBGP summaries come out the same. In the iBGP capture R2's late
+  NOTIFICATION at 172.029 stays unmarked, and should: none of its 133 bytes were on the link
+  before.
+
+Nothing else in those files changed. Each `SOURCE.md` says which lines changed and why.
+`scripts/lab/README.md` has a new publishing step: after a change to the decoder, regenerate
+every published `summary.txt` with its tool and explain each changed line.
+
+Checked:
+
+- A test builds a repacketized retransmission byte by byte, and others pin a hole filled
+  later (not a retransmission), the same numbers in the other direction, the same flow on
+  another VLAN, a new SYN, a FIN sent again, and a bare ACK.
+- `tests/test_lab_evidence.py` pins which segments are marked in both captures, and checks
+  that each of the five carries exactly the bytes its flow sent before at those positions. The
+  tool itself does not compare bytes.
+- The code review worked the five lines out again from the pcaps' sequence numbers, compared
+  the tool with a brute-force model on random segments, and ran 35 single edits against the
+  suite. What it found unpinned now has a test: a FIN and a bare ACK, two flows that differ only
+  by an address, and a SYN after data on a flow first seen mid-way.
+
+What the mark cannot say:
+
+- It compares positions, not content. A segment that reuses positions with other bytes would
+  still be marked.
+- A capture cannot count bytes it never showed. A resend of bytes sent before the capture began,
+  or whose first copy never reached the capture point, gets no mark, or a partial one when the
+  segment also holds bytes the capture did show.
+- A partial mark does not say which bytes are new. No published summary has one.
+- The mark is per segment and covers the payload only, not a SYN or FIN on the same segment.
+
 ## Test count
 
-**1276 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1291 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1534,14 +1598,24 @@ In `tests/test_snapshot.py`, 1, a round trip of the new shape. Two older tests i
 `tests/test_normalize.py` were rewritten for the new shape, and the fake lab in
 `tests/conftest.py` gained a Genie-shaped OSPF neighbor. That made 1276.
 
+PR #26 adds 15. In `tests/test_bgp_pcap.py`, 14: a repacketized retransmission built byte by
+byte, 3 on the range helpers, a hole filled later, a resend below the first sequence number
+seen and one across the wrap, the other direction, another VLAN, a new SYN, a FIN and a bare
+ACK, flows that differ only by an address, a SYN after data on a flow first seen mid-way, and a
+one-byte TCP keepalive. In `tests/test_link_pcap.py`, 1: the same retransmission on a VLAN,
+through `link_pcap.py`. The replays in `tests/test_lab_evidence.py` now pin the marked lines and
+compare their bytes; their number did not change. One older test in `tests/test_bgp_pcap.py`
+used a made-up sequence number that overlapped the segment before it, 69 after a segment that
+ended at 79. It is now 79, with the same assertions. That made 1291.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1179 passed, 97 skipped (on Windows: 1099 passed, 177 skipped;
-                                       # with the lab extra installed: 1276 passed)
+python3 -m pytest                      # 1194 passed, 97 skipped (on Windows: 1114 passed, 177 skipped;
+                                       # with the lab extra installed: 1291 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -1700,8 +1774,11 @@ What is open:
   not yet captured write in a form of their own. A rule also replaces free text that follows its
   words, as in a description. Read every new capture's configs before publishing it, line by line
   for a platform no capture has come from yet.
-- **The pcap decoder**: `link_pcap.py` does not mark retransmissions that TCP repacketized. In the
-  BGP VRF summary, R2's one NOTIFICATION appears twice (13.3 s, and its retransmission at 21.2 s).
+- **The pcap summaries' retransmission mark goes by position, not content** (`scripts/lab/
+  bgp_pcap.py`): it cannot mark a resend of bytes the capture never showed, and a segment that
+  reused positions with other bytes would still be marked. The five published marks are checked
+  byte for byte in `tests/test_lab_evidence.py`. A new capture's marks are not, until a test
+  like those is written for it. See "PR #26, retransmissions that TCP repacketized".
 - **What ncv does not compare**: OSPF DR and BDR roles, interface up/down (the interface rules
   check error counters only), TCP connections and ports, config lines no rule names, and devices
   the intent does not list. On 2026-11-21 each of these changed with no finding: the roles swapped
@@ -1774,4 +1851,8 @@ whole session with exit 3 (about 25 lines in `check_findings.py`, a test, and a 
 expect line that can hold a path with a space, for a finding on a virtual link, which would
 loosen the three-field check that catches typos; and a summary of the `{"interfaces": ...}`
 evidence in `render_artifacts.py`, needed only if a published report ever holds a rule that
-names no interface.
+names no interface. From PR #26's reviews: a byte comparison inside the decoder, so a marked
+segment is known to repeat what was sent; a mark per BGP message in place of one per segment;
+a seeded test that holds the decoder to a brute-force model; one script that regenerates every
+published summary and fails when one differs; and a refusal of a pcap whose frames were cut
+short by the capture's length limit.
