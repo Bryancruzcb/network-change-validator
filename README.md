@@ -192,7 +192,7 @@ captured the R1-R2 link:
   the old TCP connection, and R1 answered it with a reset.
 - BGP in vrf NCV ([summary](fixtures/lab-2026-11-21/bgp-vrf-pcap/summary.txt)): R2 sent
   `NOTIFICATION 4/0 Hold Timer Expired` on VLAN 100 at 13.3 s and retransmitted it at 21.2 s.
-  The summary shows both without marking the second as a retransmission. The untagged global
+  The summary marks the second as a retransmission. The untagged global
   session ran on untouched.
 
 The second-platform run has no packet capture. R3's GigabitEthernet0/0 stayed up and R3 kept

@@ -69,22 +69,35 @@ What the link carried, in seconds from the first segment:
    (1.1.1.2:63953 to 1.1.1.1:179).
 2. From about 6 s the ACL was on. The capture point is on the wire, outside R1, so it still
    sees what R2 sends; R1 drops it. R2's ACKs never reach R1, so R1 retransmits its own
-   keepalives (7.1 s, 9.2 s), and R2's keepalives go unanswered, so R2 retransmits too.
+   keepalives (7.1 s, 9.2 s), and R2's keepalives go unanswered, so R2 retransmits too
+   (7.7 s, 9.7 s). Then each router resends its three unacknowledged keepalives in one
+   segment: R1 at 13.166 s and R2 at 13.668 s.
 3. 13.3 s: R1 sends `NOTIFICATION 4/0 Hold Timer Expired` and closes with FIN. The last
    keepalive from R2 that R1 could have received was at 3.6 s, so this is about 9.7 s later
    (an inference from the capture: the 9 s hold time plus timer granularity). R2 never
    sends a NOTIFICATION: it kept hearing R1 the whole time, so its own hold timer never ran
    out.
-4. 21.2 s: R1 retransmits its unacknowledged data, the NOTIFICATION included, and R2 answers
-   with RST.
+4. 21.2 s: R1 retransmits its unacknowledged data in one segment, the NOTIFICATION included,
+   and R2 answers with RST.
 5. From 22.6 s both routers try to reconnect. R2's SYNs to 1.1.1.1:179 are dropped; R1's
    SYNs reach R2, but R2's SYN-ACKs are dropped, so R1 retries at 2, 4, and 8 s intervals,
    TCP's exponential backoff.
 6. 109.7 s, after the ACL came off: R1 opens a new TCP session, both send `OPEN` with hold
    time 9 (AS 65001 id 1.1.1.1, AS 65002 id 2.2.2.2), then UPDATEs and keepalives.
 
-`tests/test_lab_evidence.py` replays the pcap: the summary matches `summary.txt`, both
-NOTIFICATIONs are 4/0 from R1, none is a Cease, and both OPENs carry a 9 s hold time.
+The summary marks a segment `(retransmission)` when all its payload bytes were seen before on
+the same flow in the capture, by sequence position, so the resends at 13.166, 13.668, and
+21.190 s are marked even though TCP put the bytes in larger segments. The summary has two
+NOTIFICATION lines, but R1 sent one NOTIFICATION (13.314 s) and retransmitted it (21.190 s).
+
+`summary.txt` was regenerated on 2026-12-19, after the decoder learned to mark resends that
+TCP repacketized. Three lines gained `(retransmission)`, at 13.166, 13.668, and 21.190, and
+nothing else changed.
+
+`tests/test_lab_evidence.py` replays the pcap: the summary matches `summary.txt`. It has one
+unmarked NOTIFICATION 4/0 from R1 at 13.314 s and one marked as a retransmission at 21.190 s,
+none is a Cease, and both OPENs carry a 9 s hold time. It also pins which segments are marked
+on each side.
 
 ## What was sanitized
 

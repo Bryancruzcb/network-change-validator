@@ -254,7 +254,7 @@ The three R1-R2 runs captured their link; the second-platform run did not. Each 
 restored comparison. The capture runs on CML through its API, on the link between R1
 Ethernet0/1 and R2 Ethernet0/1, with a 900 s limit and a filter per run. Each `link.pcap` is
 CML's file as downloaded: classic pcap, Ethernet link type, no frame truncated. Each
-`summary.txt` is `scripts/lab/link_pcap.py`'s reading of it, as the run wrote it. Times below
+`summary.txt` is the current `scripts/lab/link_pcap.py`'s reading of `link.pcap`. Times below
 are seconds from the first packet. Each capture's first packet came about 4 s after the log's
 capture-start line, but the capture's clock is not tied to the collector's, so lining a
 packet up with a log line carries a few seconds of doubt.
@@ -347,10 +347,10 @@ packet is stamped 13:22:42 PT; the capture spans 225.0 s.
 2. 3.709: R1's last frame on VLAN 100, a KEEPALIVE. From then until 117.336, R1 sends nothing
    on VLAN 100: no NOTIFICATION, no FIN, no RST, and no answer to R2's SYNs.
 3. 6.144: R2's KEEPALIVE gets no ACK. R2 retransmits it at 7.147 and 9.153 and keeps sending
-   keepalives.
+   keepalives. At 13.164 it resends its three unacknowledged keepalives in one segment.
 4. 13.312: R2 sends `NOTIFICATION 4/0 Hold Timer Expired` and closes with FIN. That is 9.6 s
    after R1's last keepalive, against a 9 s hold time.
-5. 21.189: R2 retransmits its unacknowledged data, the NOTIFICATION included.
+5. 21.189: R2 retransmits its unacknowledged data in one segment, the NOTIFICATION included.
 6. From 21.509: R2 tries to reconnect, with SYNs to 1.1.1.1:179 from port 52170 (21.509),
    25851 (63.497), and 13875 (103.438), each retried. None is answered. This fits the
    snapshots' R1 `Idle` and R2 `Active`.
@@ -359,11 +359,17 @@ packet is stamped 13:22:42 PT; the capture spans 225.0 s.
 8. The global session runs untouched for the whole capture: keepalives about every 3 s each
    way, and no SYN, FIN, RST, UPDATE, or NOTIFICATION.
 
-A decoder limit: `summary.txt` does not mark retransmissions that TCP repacketized. The
-segments at 13.164 (three KEEPALIVEs) and 21.189 (three KEEPALIVEs and the NOTIFICATION)
-start at the same sequence number as R2's unanswered keepalive at 6.144, so both are
-retransmissions. The summary shows two NOTIFICATION lines, but R2 sent one NOTIFICATION
-(13.3 s) and retransmitted it (21.2 s).
+The segments at 13.164 (three KEEPALIVEs) and 21.189 (three KEEPALIVEs and the NOTIFICATION)
+start at the same sequence number as R2's unanswered keepalive at 6.144. TCP resent those
+bytes in larger segments. The summary shows two NOTIFICATION lines, but R2 sent one
+NOTIFICATION (13.3 s) and retransmitted it (21.2 s). The summary marks both segments
+`(retransmission)`: `link_pcap.py` marks a segment whose payload bytes were all seen before on
+the same flow in the capture, by sequence position. `tests/test_lab_evidence.py` also checks
+that both segments carry exactly the bytes R2 sent earlier at those positions.
+
+`bgp-vrf-pcap/summary.txt` was regenerated on 2026-12-19, after the decoder learned to mark
+resends that TCP repacketized. Two lines gained `(retransmission)`, at 13.164 and 21.189, and
+nothing else changed.
 
 Not shown: what R1 did inside. The capture shows R1 fall silent on VLAN 100 after the
 shutdown; it does not show R1 tearing the session down or any NOTIFICATION R1 may have logged.
