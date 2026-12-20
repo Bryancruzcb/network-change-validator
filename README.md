@@ -265,7 +265,15 @@ What the interface note cannot see:
   status that holds the note's own words, such as a status of `not reported`, reads like the
   note's text, but it stays inside its own list item. Two names or two statuses that differ
   only in spaces or in an invisible character read the same, so a listed line can read
-  `was up, is up`. A name that looks like a URL renders as a link.
+  `was up, is up`.
+- On GitHub a name or a status can render as more than text, inside its own list item or
+  table cell. In a file view, one that looks like a URL or an email address becomes a link. In
+  a comment-style view, such as a job summary, one that looks like a mention (`@name`), an
+  issue number (`#1`), or a commit hash also becomes a link, `$x$` renders as math, and a name
+  that starts with `[ ]` shows a checkbox. GitHub applies these after it reads the Markdown,
+  so no escape stops them. This was tried with made-up names through GitHub's Markdown API;
+  the list and the table kept their shape every time. `report.json` holds every name as
+  captured.
 
 The section is not a list of everything ncv leaves out. The OSPF DR and BDR roles and the BGP
 TCP ports in the live-lab notes below are two things no part of a report covers.

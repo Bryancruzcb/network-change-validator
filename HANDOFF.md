@@ -17,15 +17,16 @@ things from the list of what ncv does not compare, and both are built: an interf
 (PR #29) and two notes in the report (PR #30). He then asked for a third note, the interfaces
 whose status changed with no status rule naming them, and it is built too (PR #31). He then said
 "do what is left": the next lab run is prepared (PR #32) and waits for him to run it, the
-pcap tools now compare bytes (PR #33), and the other small ideas from the reviews are being
-built in turn. What is left is under "Open", and most
+pcap tools now compare bytes (PR #33), and the report's notes say more (PR #34). The ideas
+that were left are triaged at the end of "Open". What is left is under "Open", and most
 of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #33 (2026-12-19 and 2026-12-20): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #34 (2026-12-19 and 2026-12-20): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
-intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding, and
-packet summaries whose marks compare bytes. There are 1888 tests and no open PRs. The lab
+intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding,
+packet summaries whose marks compare bytes, and notes that say which snapshot lacks a device's
+data. There are 2290 tests and no open PRs. The lab
 session ran on 2026-12-19 from
 18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
 0, and the run gave exactly the nine findings predicted. It was also the first run on real
@@ -38,7 +39,8 @@ captures. Nor did PR #30: its counts are checked on the published captures' conf
 PR #31: its list is checked by replaying the same captures. Nor did PR #32: its
 prediction is checked on synthetic snapshots and by replaying the 2026-12-19 captures, and its
 script changes on stand-ins for the lab. Nor did PR #33: its marks are checked on the four
-published packet captures, whose summaries came out unchanged.
+published packet captures, whose summaries came out unchanged. Nor did PR #34: its notes are
+checked by replaying the published captures and on snapshots built in the tests.
 
 **Next steps, in order.**
 
@@ -72,6 +74,9 @@ published packet captures, whose summaries came out unchanged.
    `labctl.py enable-check`, and of the session's file check and exit-trap scan. Publish it as
    PR #27 published its run, whatever it shows. See "PR #32, the next run predicts a status
    finding".
+10. *The small ideas the reviews left* (no lab). Done in PRs #32, #33, and #34 where they
+    needed no lab and no decision of Bryan's. The rest are triaged at the end of "Open": his
+    call, waiting for a lab, left for a reason, or small and open.
 
 **Decisions already made.** Do not reopen these:
 
@@ -81,7 +86,7 @@ published packet captures, whose summaries came out unchanged.
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #33 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #34 went in this way, so their hashes match on `main`.
 
 **Gotchas.**
 
@@ -118,7 +123,9 @@ published packet captures, whose summaries came out unchanged.
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1888. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 2290. The `dev` extra now holds `markdown-it-py`. In an
+environment made before PR #34, run `pip install -e ".[dev]"` again, or the 221 render tests
+skip. In CI they fail in place of skipping. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** The lab session in step 9, before the reservation ends. Whether to find
@@ -247,6 +254,15 @@ model mix after each run.
   refused with exit 2. `scripts/lab/regen_summaries.py` lists every published capture with the
   tool that wrote its summary, and checks or rewrites them in one command. No published
   summary changed. It went in as a fast-forward. See "PR #33, pcap marks that compare bytes".
+- PR #34 makes the report's notes say more, and keeps two checks in the repo that reviews had
+  run by hand. A listed interface whose counters a rule checks is marked. "Not compared" says
+  which snapshot lacks the data. Interfaces with no status in either snapshot are counted, so
+  `none` cannot hide them. `~` is escaped and quotes stay as typed. `report.json` gains three
+  keys, and the format stays 1. Underneath, `policy.py` and `unchecked.py` read snapshots
+  through one module, policy ids are checked, and the report pair is written through
+  temporary files. A second reading that imports nothing from ncv, and a parse of
+  `report.md` with a Markdown library, are tests now. It went in as a fast-forward. See
+  "PR #34, notes that say more".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -1885,7 +1901,8 @@ hold `up` and `down` only. How GitHub renders a hostile name or status: pandoc's
 `commonmark` readers kept the three-level list for 125 hostile texts in five positions, and
 pandoc is not GitHub. Inside its own list item a name or status can still render as more than
 text: a URL, `www.` text, or an email address as a link, `~~x~~` struck through, `:smile:` as
-an emoji, and `$x$` as math.
+an emoji, and `$x$` as math. PR #34 tried GitHub's own renderer and stopped the strikethrough:
+see "How GitHub renders a name in a report" under "Open".
 
 ### PR #32, the next run predicts a status finding
 
@@ -1993,6 +2010,98 @@ equivalent, and the other 10 have tests now.
 
 Not verified: the overlap mark and the refusal on a real capture. No published capture holds
 either case.
+
+### PR #34, notes that say more
+
+The reviews of PRs #27, #29, #30, and #31 left small ideas about the report and its tests.
+PR #34 builds the ones that needed no lab and no decision of Bryan's. Nothing here touched a
+lab. The report format stays 1: keys are only added.
+
+Tests kept in the repo (first commit, on the reports as they were):
+
+- **A second reading.** `tests/second_reading.py` imports nothing from ncv. From an intent's
+  YAML and two snapshots it works out the three notes and the `V_OPER` findings by its own
+  code. A seeded test holds ncv to it over 2000 cases in memory and 40 through `ncv.cli.main`.
+  A recount holds the nine published runs and the demo to it: each checked-in report's notes,
+  and both pinned tables in `tests/test_lab_evidence.py`.
+- **`report.md` as a renderer reads it.** `tests/test_report_render.py` parses reports with
+  `markdown-it-py`, a new dev dependency, and checks the shape with hostile text in every
+  place a report quotes: one heading, one table row of four cells per finding, three
+  top-level items, one nested item per device and per interface, and nothing else made from
+  captured text.
+
+Internals (second commit, no report byte changed):
+
+- **One reader of the evidence.** `src/ncv/evidence.py` holds `running_lines`,
+  `interface_records`, and `reported_status`. `policy.py` and `unchecked.py` both read through
+  it. For a snapshot the loader accepts, nothing changed. A snapshot built in code with a
+  section that is null or a list used to raise in `policy.py` and now reads as missing
+  evidence.
+- **Policy ids are checked.** `PolicyId` and `POLICY_IDS` in `policy.py`, and a `Finding` with
+  another id raises `ValueError`. The README's table, the chart's colors, and the first field
+  of every expect line are held to `POLICY_IDS`.
+- **The report pair is written together.** `report_texts` builds both texts, a calculation.
+  `write_report` writes `report.md.tmp` and `report.json.tmp`, each created new, then renames
+  `report.md` and then `report.json`. A run that fails while writing leaves the previous pair
+  as it was.
+- **The lab chart's two sentences.** They are constants now, `R3_SENTENCE` and
+  `IMAGES_SENTENCE`, and a test fails until both are reread when `LAB_RUNS` changes. They are
+  not generated: a tenth run that adds R3 would overflow the chart's line.
+
+The notes (third commit):
+
+- **A mark on a listed interface whose counters a rule checks.** `StatusChange.counters_rule`.
+  The line reads `Ethernet0/3: was up, is down (a rule checks its counters, not its status)`,
+  so the reader sees which rule to extend. `report.json` gains `counters_rule` for each listed
+  interface.
+- **Which snapshot lacks the data.** `ConfigNotCompared` and `InterfacesNotCompared` hold a
+  `Missing` value: `PRE`, `POST`, or `BOTH`. A line reads `not compared (its interface records
+  are not in the post snapshot)`, with the same three forms for a running-config.
+  `report.json` gains `not_checked.not_compared`, with `in_pre` and `in_post` for each such
+  device.
+- **One line when nothing was compared.** When the intent lists two or more devices and every
+  one is not compared for the same reason, the note is one line, such as `not compared (the
+  post snapshot holds no interface records for any intent device)`. A capture taken with
+  `--features` and no `interface` reads that way.
+- **Interfaces with no status are counted.** `InterfaceChanges.unreported` is the number of
+  interfaces no status rule names that report no status in either snapshot. A device with any
+  is listed even with no change: `R3: 0 (2 with no status in either snapshot could not be
+  compared)`. `report.json` gains `not_checked.interface_status_unreported`. So `none` no
+  longer hides a device whose records carry no status. Every published comparison counts 0.
+- **Escaping.** `~` is escaped, so `~~x~~` is not struck through. Quotes stay as typed: an
+  apostrophe used to show as the text `&#x27;`, because `_escape` made the entity and then
+  escaped its `#`. The builder of the second commit found that.
+
+On the published runs, by replay: four report lines gained the mark (Ethernet0/1 in 2026-09-12
+routes and ospf, Ethernet0/3 in both second-platform runs), five JSON files hold
+`counters_rule`, and all ten gained the two new keys. Deleting the three added keys from each
+JSON gives the bytes it had before. Both charts are byte for byte.
+
+What changes for a caller of `ncv diff`. On Windows a `report.json` or `report.md` that
+another program holds open with a lock now stops the run with exit 2, where it used to be
+overwritten. A report file that is a symbolic link is replaced by a file, where the link's
+target used to be written. One limit is left and the README states it: if the second rename
+fails, a new `report.md` sits beside the old `report.json`. That happens with a directory
+named `report.json`, or on Windows with a `report.json` that is read-only or held open.
+
+The reviews. The plan review measured each item alone: it found the plan's "no test edit"
+false for one monkeypatched name, a type annotation that checked nothing without a runtime
+check, and that generating the chart's sentences was not worth its grammar. It set the three
+commits, with the kept tests first, so the refactor landed under a test that could catch it.
+The code review proved the second commit changed nothing: 23 artifact files and 38 raw
+`ncv diff` files are byte-identical before and after. It found that a symbolic link left
+under a temporary name was written through, so its target was overwritten, and fixed it. It
+ran 279 hostile texts in 13 positions through the renderer, 3,627 reports, and the shape held.
+Of 86 bugs planted on a copy, 81 were caught and one is equivalent. Two survivors have tests
+now, and two do not matter (`casefold` for `lower`, and a rule's name trimmed at lookup). It
+listed what the second reading shares with ncv: Python's `splitlines`, `strip`, and `lower`,
+exact name matching, the skipped-line rule, what "not compared" means, the cap of 20, and the
+set of escaped characters.
+
+GitHub's own renderer, tried by the orchestrator through GitHub's Markdown API with made-up
+names: see "How GitHub renders a name in a report" under "Open".
+
+Not verified: any note in a lab session. A page GitHub serves, as against its API.
 
 ## Test count
 
@@ -2287,14 +2396,31 @@ published `*-pcap` directories, every published summary is what its tool reads, 
 temporary copies its rewrite, its line endings, a missing summary, a directory not in the
 table, an unreadable file, and a refused capture. That made 1888.
 
+PR #34 adds 402. `tests/test_report_render.py` is new, 221: each hostile text as the intent
+id, a device, an interface, a status, and so in a finding, and as an unlisted device, with the
+report's shape read from the parser's tokens; the mark and the "not compared" lines in that
+shape; and quotes and `~~x~~` as text. `tests/test_second_reading.py` is new, 62: the seeded
+cases in memory and through `main`, a floor for each rare shape the generator must reach,
+the law that listed, unreported, and unchanged interfaces add up, and the recount of the
+nine runs and the demo. `tests/test_evidence.py` is new, 47: each reader over odd shapes, and
+where `running_lines` splits. In `tests/test_report.py`, 40: the pair written together and
+each way a write can fail, the twelve "not compared" wordings, the count of unreported
+interfaces, the mark, and the new keys and their order. In `tests/test_unchecked.py`, 15:
+the mark for a counters rule and for no
+rule, each `Missing` value, and the unreported count. In `tests/test_policy.py`, 14: an
+unknown policy id refused, and missing evidence in place of an exception for odd shapes. In
+`tests/test_artifacts.py`, 3: every policy id in a checked-in report or an expect line is one
+of the five, the guard on the chart's two sentences, and the README's wordings and keys held
+to built reports. That made 2290.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1788 passed, 100 skipped (on Windows: 1658 passed, 230 skipped;
-                                       # with the lab extra installed: 1888 passed)
+python3 -m pytest                      # 2190 passed, 100 skipped (on Windows: 2060 passed, 230 skipped;
+                                       # with the lab extra installed: 2290 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2494,13 +2620,25 @@ What is open:
   those would be counted until a capture shows them.
 - **What the report's interface note cannot see** (`src/ncv/unchecked.py`): it has run by
   replay only, in no lab session. An interface with no status in either snapshot is not listed,
-  also when only one snapshot holds it, because ncv cannot tell whether it changed. The note is
+  also when only one snapshot holds it, because ncv cannot tell whether it changed; since PR #34
+  the report counts those for each device. The note is
   about status, not about which interfaces exist: a new or removed interface is listed only
   when one side reports a status. Names match exactly, so an interface spelled two ways in the
   two snapshots is listed twice. A shut interface and a failed link both read `down`. A device
   the intent does not list is not compared. The published captures hold `up` and `down` only,
   from IOS XE and IOS. And an expect file cannot predict the note, because
   `scripts/lab/check_findings.py` reads findings only.
+- **How GitHub renders a name in a report** (`src/ncv/report.py`): tried on 2026-12-20
+  through GitHub's Markdown API, with made-up names in 282 renders. The list and the table
+  kept their shape every time, and no name became a heading, emphasis, strikethrough, or
+  code. In a file view a name that looks like a URL or an email address becomes a link. In a
+  comment-style view with the repository as context, which is how a job summary is rendered,
+  a mention (`@name`), an issue number (`#1`), or a commit hash also becomes a link, `$x$`
+  renders as math, and a name that starts with `[ ]` shows a checkbox. GitHub applies those
+  after it reads the Markdown, so no escape stops them. `:smile:` stayed text in both views.
+  Names written as code spans would stop all of these, and that changes the look of every
+  report line, so it is Bryan's call. The API is not the site: a page GitHub serves was not
+  looked at.
 - **`V_OPER`'s first prediction is made and has not run** (PR #32): the next second-platform
   run's intent wants R1 `Ethernet0/3` up, and its expect file holds the `V_OPER` line, on every
   platform. It is checked on synthetic snapshots and by replaying the 2026-12-19 captures. The
@@ -2600,73 +2738,81 @@ or PR #17, nor the console check, settled:
 - `lab_finish` warns when a password value appears in a run log; a very short password can
   give a false warning. No 2026-11-21 or 2026-12-19 log has the warning.
 
-Ideas not started: the always-on DevNet sandboxes as a capture-only source of more images. From
-PR #25's review: a check in `run-second-platform.sh`, before any login, that the expect file's
-OSPF lines name the intent's interfaces, so a half-corrected draft stops at once and not after a
-whole session with exit 3 (about 25 lines in `check_findings.py`, a test, and a README row); an
-expect line that can hold a path with a space, for a finding on a virtual link, which would
-loosen the three-field check that catches typos; and a summary of the `{"interfaces": ...}`
-evidence in `render_artifacts.py`, needed only if a published report ever holds a rule that
-names no interface. From PR #26's reviews, of which PR #33 built the other four: a mark per BGP
-message in place of one per segment, left because it rewrites the published summaries and
-answers no question a run has asked. From PR #27's reviews: a session step that keeps
-password-masked extracts of Unicon's transcripts
-under `output/lab`, since three claims in the 2026-12-19 note rest on files in `/tmp` (about 60
-lines); and the chart's sentence on which runs add R3, and its list of images, built from
-`LAB_RUNS` in place of two hand-written lines (about 15 lines). Two more are
-Bryan's call, because one changes the snapshot format and the other publishes more: each
-device's capture start and end in `SOURCE.json`, so that "read about a minute after the
-shutdown" becomes published evidence, and the transcript extracts themselves under
-`fixtures/lab-2026-12-19`. From PR #28's reviews: a shorter generic line, Unicon's first line and
-the chain's type names without the quoted output, which would lose Unicon's own summary (about 6
-lines); a line that names a console still at a password prompt from an earlier refusal, for
-which the only evidence is a mock (about 10 lines); and the other runs' intent and expect
-files checked by `run-session.sh` before its prompts, as PR #32 checks the second-platform
-run's. From PR #29's reviews (its third report note is built, in PR #31): a
-`POLICY_IDS` tuple in
-`policy.py` with `Finding.policy_id` typed from it, since the README's table and the chart's
-colors are held to the demo report, which works only while the demo fires every policy (about
-10 lines); and the admin state (Genie's `enabled`) stored beside `oper_status`, so a finding
-can tell an interface an operator shut from one that is down, which needs a new snapshot field
-that old captures lack and a lab run to capture it. From PR #30's reviews: device names
-written as code spans in the report's Markdown, so that a name that looks like a URL, an emoji
-code, or math renders as plain text (about 10 lines, and every report line with a name
-changes); a test that renders the section with a Markdown library and checks its list
-structure, since the tests hold only the escaped text (one dev dependency, about 20 lines);
-`report.json` and `report.md` written together through temporary files, so a failure cannot
-leave a new one beside an old or empty other (about 10 lines); a recount script in the repo
-that imports nothing from ncv, with a test that holds the pinned count table to it (about 60
-lines); and one shared reader of running-config lines for `policy.py` and `unchecked.py`, so
-their split and trim rules cannot drift (about 10 lines). From PR #31's reviews: a mark on a
-listed interface that a counters rule already names,
-so the reader sees the rule to extend (about 10 lines, and every such report line changes); a
-count in the JSON, per device, of interfaces with no status in either snapshot; one shared
-reader of interface records for `policy.py` and `unchecked.py`, so their lookup cannot drift
-(about 10 lines; a law test holds them together until then); whether a run's prediction should
-cover the report's notes, which is Bryan's call (since PR #32 a run's log prints them);
-statuses written as code spans, with PR #30's idea for names; `~` escaped in `_escape`, so
-`~~x~~` in a name or status is not struck through (no artifact holds a `~`); a "not compared"
-line that says which snapshot lacks the records; one line for the whole note when a snapshot
-has no interface data, in place of one per device; and the random `ncv diff` check with its
-second reading kept in the repo as a test.
+Ideas the reviews left, triaged on 2026-12-20. Bryan said "do what is left", and PRs #32, #33,
+and #34 built the ones that needed no lab and no decision of his. What remains, by what it
+waits for.
 
-Looked at on 2026-12-20 and left, each for its reason. PR #25's check of the expect file's OSPF
-lines before any login: it needs a YAML reader at session start, pytest already holds every
-committed pair together, and its real use is a draft corrected mid-session on a platform with
-no capture, which waits for a lab. From PR #32's reviews: the intent and expect file parsed
-before any prompt, not only found; a row in the session table for a run that an unset variable
-stopped, which bash 5.3 exits with 127; and a way to keep a password that is a common word
-from tripping the log warning on ordinary text. From PR #33's reviews: a SYN or FIN that rides
-on payload recorded, so the same flag sent again alone is marked; a warning from the run
-scripts when a pcap tool exits 2, since `cap_stop` ignores that exit and the refusal line
-lands in the run's `-pcap.txt`; the position of the first byte that differs, in an overlap
-mark; IPv4 fragments after the first left out; and a 2^31 window and two flows that differ
-only by a port in the seeded generator.
+Bryan's call:
 
-Three comment lines in recorded files are out of date by one line since PR #32, and were left
-as made. Line 10 of `fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml` and of
-`fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml` says the file "differs from it only
-in those two strings", and the NX-OS draft it speaks of now also names R1's status. Line 11 of
-`fixtures/lab-2026-12-19/expect-second-platform-cat8000v.txt` says the next prediction "today
-holds the same findings", and it now holds one more. The next-run files' own headers say what
-differs. Whether to correct a comment in a recorded file is Bryan's call.
+- Device names, interface names, and statuses written as code spans in `report.md`. On GitHub
+  it would stop a name from rendering as a link, a mention, math, or a checkbox (see "How
+  GitHub renders a name in a report" above), and it changes the look of every report line.
+  From PR #30's and PR #31's reviews.
+- Whether a run's prediction should cover the report's notes. Since PR #32 a run's log prints
+  them, and `check_findings.py` reads findings only. From PR #31's reviews.
+- Each device's capture start and end in `SOURCE.json`, so that "read about a minute after the
+  shutdown" becomes published evidence. It changes the snapshot format. From PR #27's reviews.
+- The 2026-12-19 transcript extracts published under `fixtures/lab-2026-12-19`. It publishes
+  more. From PR #27's reviews.
+- Three comment lines in recorded files that are out of date by one line since PR #32, and
+  were left as made. Line 10 of `fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml`
+  and of `fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml` says the file "differs from
+  it only in those two strings", and the NX-OS draft it speaks of now also names R1's status.
+  Line 11 of `fixtures/lab-2026-12-19/expect-second-platform-cat8000v.txt` says the next
+  prediction "today holds the same findings", and it now holds one more. The next-run files'
+  own headers say what differs.
+
+Waits for a lab:
+
+- The always-on DevNet sandboxes as a capture-only source of more images.
+- The admin state (Genie's `enabled`) stored beside `oper_status`, so a finding can tell an
+  interface an operator shut from one that is down. It needs a new snapshot field that old
+  captures lack, and a lab run to capture it. From PR #29's reviews.
+- A line that names a console still at a password prompt from an earlier refusal. The only
+  evidence is a mock. From PR #28's reviews.
+- A check before any login that the expect file's OSPF lines name the intent's interfaces. It
+  needs a YAML reader at session start, pytest already holds every committed pair together,
+  and its real use is a draft corrected mid-session on a platform with no capture. From PR
+  #25's review.
+- A session step that keeps password-masked extracts of Unicon's transcripts under
+  `output/lab`, since three claims in the 2026-12-19 note rest on files in `/tmp`. It handles
+  text that can hold passwords, so build it with a session, where its masking can be checked
+  on real transcripts before any extract is kept. From PR #27's reviews.
+- `add-r3`'s link-packet check from CML statistics (step 8 of "Start here").
+
+Looked at and left, each for its reason:
+
+- An expect line that can hold a path with a space, for a finding on a virtual link. It would
+  loosen the three-field check that catches typos, and no run has such a finding. From PR
+  #25's review.
+- A summary of the `{"interfaces": ...}` evidence in `render_artifacts.py`. No published
+  report holds a rule that names no interface. From PR #25's review.
+- A mark per BGP message in place of one per segment. It rewrites the published summaries and
+  answers no question a run has asked. From PR #26's reviews.
+- The lab chart's two sentences built from `LAB_RUNS`. A tenth run that adds R3 overflows the
+  chart's line, so a person rewrites it anyway. PR #34 added a test that fails until both
+  sentences are reread. From PR #27's reviews.
+- A shorter generic line for a refused login, Unicon's first line and the chain's type names
+  without the quoted output. It would lose Unicon's own summary. From PR #28's reviews.
+- The other runs' intent and expect files checked by `run-session.sh` before its prompts.
+  Their paths live in their own scripts, and a copy in `run-session.sh` would be a second
+  place to keep in step. From PR #28's reviews.
+
+Small, with no lab and no decision needed, from the reviews of PRs #32 to #34:
+
+- The intent and expect file parsed before any prompt, not only found (PR #32).
+- A row in the session table for a run that an unset variable stopped, which bash 5.3 exits
+  with 127 (PR #32).
+- A way to keep a password that is a common word from tripping the log warning on ordinary
+  text (PR #32).
+- A SYN or FIN that rides on payload recorded, so the same flag sent again alone is marked
+  (PR #33).
+- A warning from the run scripts when a pcap tool exits 2, since `cap_stop` ignores that exit
+  and the refusal line lands in the run's `-pcap.txt` (PR #33).
+- The position of the first byte that differs, in an overlap mark (PR #33).
+- IPv4 fragments after the first left out (PR #33).
+- A 2^31 window and two flows that differ only by a port in the seeded generator (PR #33).
+- `report.md` rolled back when the second rename fails, so the pair is never mixed (PR #34).
+- The names of the interfaces with no status in `report.json`, not only their count (PR #34).
+- The config size line's rule limited to ASCII digits (PR #34).
+- `markdown-it-py` pinned: 4.2 and 4.4 differ on a heading's trailing no-break space (PR #34).
