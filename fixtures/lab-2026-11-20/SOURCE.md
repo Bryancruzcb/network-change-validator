@@ -86,13 +86,15 @@ What the link carried, in seconds from the first segment:
    time 9 (AS 65001 id 1.1.1.1, AS 65002 id 2.2.2.2), then UPDATEs and keepalives.
 
 The summary marks a segment `(retransmission)` when all its payload bytes were seen before on
-the same flow in the capture, by sequence position, so the resends at 13.166, 13.668, and
-21.190 s are marked even though TCP put the bytes in larger segments. The summary has two
-NOTIFICATION lines, but R1 sent one NOTIFICATION (13.314 s) and retransmitted it (21.190 s).
+the same flow in the capture, by sequence position, and carry the same bytes, so the resends at
+13.166, 13.668, and 21.190 s are marked even though TCP put the bytes in larger segments. The
+summary has two NOTIFICATION lines, but R1 sent one NOTIFICATION (13.314 s) and retransmitted
+it (21.190 s).
 
 `summary.txt` was regenerated on 2026-12-19, after the decoder began marking resends that
 TCP repacketized. Three lines gained `(retransmission)`, at 13.166, 13.668, and 21.190, and
-nothing else changed.
+nothing else changed. On 2026-12-20 the decoder began comparing the bytes at those positions
+too, and `summary.txt` came out unchanged.
 
 `tests/test_lab_evidence.py` replays the pcap: the decoder's reading matches `summary.txt`.
 That reading has one unmarked NOTIFICATION 4/0 from R1 at 13.314 s and one marked as a

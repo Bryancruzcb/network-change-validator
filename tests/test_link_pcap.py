@@ -307,3 +307,15 @@ def test_cli_prints_the_timeline_and_refuses_pcapng_and_non_pcap_input(link_pcap
     assert "not a pcap file" in capsys.readouterr().out
     assert link_pcap.main(["link_pcap.py"]) == 2
     assert capsys.readouterr().out == "usage: link_pcap.py <file.pcap>\n"
+
+
+def test_cli_refuses_a_frame_the_capture_cut_short(link_pcap, tmp_path, capsys):
+    """link_pcap.py reads frames through bgp_pcap.py's reader, so the same refusal stops it, here
+    for an OSPF Hello cut inside its body."""
+    hello = _ospf_frame(R1, ALL_SPF_ROUTERS, _hello("1.1.1.1", R2, R1, ["2.2.2.2"]))
+    path = tmp_path / "link.pcap"
+    path.write_bytes(_pcap([(1.0, hello), (2.0, hello[:40])], original={1: len(hello)}))
+    assert link_pcap.main(["link_pcap.py", str(path)]) == 2
+    assert capsys.readouterr().out == (
+        f"link_pcap.py: frame 2 was cut short by the capture: 40 of its {len(hello)} bytes are in the file\n"
+    )

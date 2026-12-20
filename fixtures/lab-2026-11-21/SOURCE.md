@@ -366,12 +366,14 @@ start at the same sequence number as R2's unanswered keepalive at 6.144. TCP res
 bytes in larger segments. The summary shows two NOTIFICATION lines, but R2 sent one
 NOTIFICATION (13.3 s) and retransmitted it (21.2 s). The summary marks both segments
 `(retransmission)`: `link_pcap.py` marks a segment whose payload bytes were all seen before on
-the same flow in the capture, by sequence position. `tests/test_lab_evidence.py` also checks
-that both segments carry exactly the bytes R2 sent earlier at those positions.
+the same flow in the capture, by sequence position, and carry the same bytes.
+`tests/test_lab_evidence.py` also checks that both segments carry exactly the bytes R2 sent
+earlier at those positions.
 
 `bgp-vrf-pcap/summary.txt` was regenerated on 2026-12-19, after the decoder began marking
 resends that TCP repacketized. Two lines gained `(retransmission)`, at 13.164 and 21.189, and
-nothing else changed.
+nothing else changed. On 2026-12-20 the decoder began comparing the bytes at those positions
+too, and each of this day's three summaries came out unchanged.
 
 Not shown: what R1 did inside. The capture shows R1 fall silent on VLAN 100 after the
 shutdown; it does not show R1 tearing the session down or any NOTIFICATION R1 may have logged.

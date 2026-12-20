@@ -8,14 +8,18 @@ checksums left at zero because the summary does not read them. The real captures
 from __future__ import annotations
 
 import importlib.util
+import random
+import re
 import socket
 import struct
 import sys
+from collections import Counter
 
 import pytest
 
 R1, R2 = "1.1.1.1", "1.1.1.2"
 ACK, PSH_ACK, SYN, FIN_ACK = 0x10, 0x18, 0x02, 0x11
+FIN, RST = 0x01, 0x04
 
 
 @pytest.fixture
@@ -61,11 +65,15 @@ def _frame(src, sport, dst, dport, seq, flags, payload=b"", vlan=None, protocol=
     return frame + b"\x00" * max(0, 60 - len(frame))  # Ethernet pads short frames to 60 bytes
 
 
-def _pcap(records, order="<", magic=0xA1B2C3D4, tick=1_000_000, linktype=1):
+def _pcap(records, order="<", magic=0xA1B2C3D4, tick=1_000_000, linktype=1, original=None):
+    """A classic pcap file of (time, frame) records. Each record header gives the frame's own
+    length as its original length, except where `original` maps the record's index (from 0) to
+    another: a frame the capture cut short."""
     out = struct.pack(order + "IHHiIII", magic, 2, 4, 0, 0, 65535, linktype)
-    for time, frame in records:
-        seconds = int(time)
-        out += struct.pack(order + "IIII", seconds, round((time - seconds) * tick), len(frame), len(frame))
+    for n, (when, frame) in enumerate(records):
+        seconds = int(when)
+        on_wire = (original or {}).get(n, len(frame))
+        out += struct.pack(order + "IIII", seconds, round((when - seconds) * tick), len(frame), on_wire)
         out += frame
     return out
 
@@ -166,33 +174,122 @@ def test_a_repacketized_retransmission_is_marked_by_the_bytes_it_resends(bgp_pca
     ]
 
 
-def test_ranges_that_touch_or_overlap_merge_into_one(bgp_pcap):
-    assert bgp_pcap.with_range([], (0, 19)) == [(0, 19)]
-    assert bgp_pcap.with_range([(0, 19)], (19, 38)) == [(0, 38)]
-    assert bgp_pcap.with_range([(0, 10), (20, 30)], (5, 25)) == [(0, 30)]
-    assert bgp_pcap.with_range([(0, 10), (20, 30)], (10, 20)) == [(0, 30)]
-    assert bgp_pcap.with_range([(20, 30)], (0, 10)) == [(0, 10), (20, 30)]
-    assert bgp_pcap.with_range([(0, 10), (40, 50)], (20, 30)) == [(0, 10), (20, 30), (40, 50)]
-    assert bgp_pcap.with_range([(0, 10)], (3, 3)) == [(0, 10)]
+def test_pieces_that_touch_join_into_one_and_the_rest_stay_apart_in_order(bgp_pcap):
+    assert bgp_pcap.with_pieces((), ((0, KEEPALIVE),)) == ((0, KEEPALIVE),)
+    assert bgp_pcap.with_pieces(((0, b"ab"),), ((2, b"cd"),)) == ((0, b"abcd"),)
+    assert bgp_pcap.with_pieces(((2, b"cd"),), ((0, b"ab"),)) == ((0, b"abcd"),)
+    assert bgp_pcap.with_pieces(((0, b"ab"), (4, b"ef")), ((2, b"cd"),)) == ((0, b"abcdef"),)
+    assert bgp_pcap.with_pieces(((20, b"x"),), ((0, b"y"),)) == ((0, b"y"), (20, b"x"))
+    assert bgp_pcap.with_pieces(((0, b"a"), (40, b"c")), ((20, b"b"),)) == ((0, b"a"), (20, b"b"), (40, b"c"))
+    assert bgp_pcap.with_pieces(((0, b"a"), (5, b"b")), ()) == ((0, b"a"), (5, b"b"))
 
 
-def test_coverage_is_summed_across_ranges_and_skips_the_gaps(bgp_pcap):
-    ranges = [(0, 10), (20, 30)]
-    assert bgp_pcap.count_covered(ranges, (0, 10)) == 10
-    assert bgp_pcap.count_covered(ranges, (0, 30)) == 20  # spans the gap
-    assert bgp_pcap.count_covered(ranges, (5, 25)) == 10
-    assert bgp_pcap.count_covered(ranges, (12, 18)) == 0  # inside the gap
-    assert bgp_pcap.count_covered(ranges, (-5, 2)) == 2
-    assert bgp_pcap.count_covered(ranges, (28, 40)) == 2
-    assert bgp_pcap.count_covered([], (0, 19)) == 0
+# Two pieces a flow has shown, positions 0 to 9 and 20 to 29, with a hole between them.
+SHOWN = ((0, b"0123456789"), (20, b"abcdefghij"))
 
 
-def test_the_range_helpers_do_not_change_their_input(bgp_pcap):
-    ranges = [(0, 10), (20, 30)]
-    merged = bgp_pcap.with_range(ranges, (5, 25))
-    bgp_pcap.count_covered(ranges, (0, 30))
-    assert ranges == [(0, 10), (20, 30)]
-    assert merged is not ranges
+def test_a_payload_is_counted_against_the_bytes_first_shown_across_the_holes(bgp_pcap):
+    compare = bgp_pcap.compare_payload
+    assert compare(SHOWN, 0, b"0123456789") == (10, 0, ())
+    assert compare(SHOWN, 5, b"56789KLMNOPQRSTabcde") == (10, 0, ((10, b"KLMNOPQRST"),))  # spans the hole
+    assert compare(SHOWN, 5, b"56789KLMNOPQRSTabXde") == (10, 1, ((10, b"KLMNOPQRST"),))
+    assert compare(SHOWN, 0, b"0123456789" + b"-" * 10 + b"ABCDEFGHIJ") == (20, 10, ((10, b"-" * 10),))
+    assert compare(SHOWN, 12, b"inside") == (0, 0, ((12, b"inside"),))  # inside the hole
+    assert compare(SHOWN, -5, b"vwxyz01") == (2, 0, ((-5, b"vwxyz"),))  # below the first position
+    assert compare(SHOWN, 28, b"ijKLMNOPQRST") == (2, 0, ((30, b"KLMNOPQRST"),))  # past the last
+    assert compare(SHOWN, -2, b"..0123456789" + b"!" * 10 + b"abcdefghij!!") == (
+        20,
+        0,
+        ((-2, b".."), (10, b"!" * 10), (30, b"!!")),
+    )
+    assert compare((), 7, KEEPALIVE) == (0, 0, ((7, KEEPALIVE),))
+
+
+def test_the_piece_helpers_do_not_change_their_input(bgp_pcap):
+    first, fresh = [(0, b"ab"), (4, b"ef")], [(2, b"cd")]
+    joined = bgp_pcap.with_pieces(first, fresh)
+    bgp_pcap.compare_payload(first, 0, b"abXdef")
+    assert first == [(0, b"ab"), (4, b"ef")] and fresh == [(2, b"cd")]
+    assert joined == ((0, b"abcdef"),)
+
+
+def _mark(line):
+    """The mark at the end of a summary line, or "" when it has none."""
+    last = line.rsplit("  ", 1)[1]
+    return last if last.startswith(("(retransmission", "(overlap")) else ""
+
+
+UPDATE_21 = _bgp(2, bytes(range(1, 22)))  # 40 bytes
+OTHER_21 = bytes(range(100, 121))
+
+
+def _changed(payload, *at):
+    """payload with the byte at each index in `at` changed."""
+    out = bytearray(payload)
+    for index in at:
+        out[index] ^= 0x40
+    return bytes(out)
+
+
+@pytest.mark.parametrize(
+    ("sends", "marks"),
+    [
+        ([(1000, KEEPALIVE)], [""]),
+        ([(1000, UPDATE_21), (1000, UPDATE_21)], ["", "(retransmission)"]),
+        ([(1000, KEEPALIVE), (1000, KEEPALIVE + OTHER_21)], ["", "(retransmission of 19 of 40 bytes)"]),
+        (
+            [(1000, KEEPALIVE), (1000, _changed(KEEPALIVE, 18))],
+            ["", "(overlap: 19 of 19 bytes at positions seen before, 1 of them different)"],
+        ),
+        (
+            [(1000, KEEPALIVE), (1000, _changed(KEEPALIVE, *range(19)))],
+            ["", "(overlap: 19 of 19 bytes at positions seen before, 19 of them different)"],
+        ),
+        (
+            [(1000, KEEPALIVE), (1000, _changed(KEEPALIVE, 3, 17) + OTHER_21)],
+            ["", "(overlap: 19 of 40 bytes at positions seen before, 2 of them different)"],
+        ),
+        (
+            [(1000, KEEPALIVE), (1038, KEEPALIVE), (1000, KEEPALIVE * 2 + _changed(KEEPALIVE, 18))],
+            ["", "", "(overlap: 38 of 57 bytes at positions seen before, 1 of them different)"],
+        ),
+        (
+            [
+                (1000, KEEPALIVE),
+                (1000, _changed(KEEPALIVE, 18)),
+                (1000, KEEPALIVE),
+                (1000, _changed(KEEPALIVE, 18)),
+            ],
+            [
+                "",
+                "(overlap: 19 of 19 bytes at positions seen before, 1 of them different)",
+                "(retransmission)",
+                "(overlap: 19 of 19 bytes at positions seen before, 1 of them different)",
+            ],
+        ),
+        (
+            [(1000, KEEPALIVE), (1019, KEEPALIVE), (1000, KEEPALIVE + _changed(KEEPALIVE, 0, 5))],
+            ["", "", "(overlap: 38 of 38 bytes at positions seen before, 2 of them different)"],
+        ),
+    ],
+    ids=[
+        "no-position-seen",
+        "all-seen-all-equal",
+        "some-seen-those-equal",
+        "all-seen-one-differs",
+        "all-seen-all-differ",
+        "some-seen-two-differ",
+        "two-pieces-around-a-hole-one-differs",
+        "first-bytes-stay-the-reference",
+        "two-bytes-differ-in-one-message",
+    ],
+)
+def test_the_mark_compares_the_bytes_at_positions_seen_before(bgp_pcap, sends, marks):
+    """A resend of the same bytes is a retransmission, in whole or in part. A byte that differs
+    from the one first seen at its position gives the overlap mark instead, with how many of the
+    segment's bytes sit at positions seen before and how many of those differ. The bytes first
+    seen stay the reference: a segment that differs never replaces them."""
+    assert [_mark(line) for line in _r2_sends(bgp_pcap, sends)] == marks
 
 
 def test_a_hole_filled_later_is_not_a_retransmission(bgp_pcap):
@@ -335,19 +432,35 @@ def test_a_syn_after_data_from_a_flow_seen_mid_way_starts_the_flow_over(bgp_pcap
     ]
 
 
-def test_a_one_byte_tcp_keepalive_reads_as_a_continuation_and_a_retransmission(bgp_pcap):
-    """A TCP keep-alive probe resends the last byte already sent (sequence number one below the
-    next), so the decoder, which does not reassemble, shows it as the middle of a message, and
-    its byte was seen before. This pins that reading; it is not a BGP message."""
+@pytest.mark.parametrize(
+    ("garbage", "reads"),
+    [
+        (
+            b"\x00",
+            "  continuation of an earlier message"
+            "  (overlap: 1 of 1 bytes at positions seen before, 1 of them different)",
+        ),
+        (b"\x04", "  continuation of an earlier message  (retransmission)"),
+        (b"", ""),
+    ],
+    ids=["garbage-byte-differs", "garbage-byte-happens-to-match", "no-payload"],
+)
+def test_a_tcp_keepalive_probe_reads_by_the_byte_it_carries(bgp_pcap, garbage, reads):
+    """A TCP keep-alive probe uses the sequence number one below the next new byte (RFC 9293,
+    section 3.8.4), here the position of the KEEPALIVE's last byte, which is 4. It may carry one
+    garbage byte or none. The decoder, which does not reassemble, shows a byte as the middle of
+    a message, marked by whether it equals the byte first seen there. Without one it is a bare
+    ACK and is not marked. This pins those readings; a probe is not a BGP message."""
     capture = _pcap(
         [
             (1.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)),
-            (2.0, _frame(R1, 11000, R2, 179, 1018, ACK, b"\x00")),
+            (2.0, _frame(R1, 11000, R2, 179, 1018, ACK, garbage)),
         ]
     )
+    assert KEEPALIVE[-1] == 4
     assert bgp_pcap.summarize(capture) == [
         "   0.000  1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE",
-        "   1.000  1.1.1.1:11000 -> 1.1.1.2:179  [ACK]  continuation of an earlier message  (retransmission)",
+        f"   1.000  1.1.1.1:11000 -> 1.1.1.2:179  [ACK]{reads}",
     ]
 
 
@@ -372,6 +485,40 @@ def test_refuses_what_it_cannot_read(bgp_pcap):
         bgp_pcap.pcap_frames(_pcap([(1.0, _frame(R1, 11000, R2, 179, 1, ACK))])[:-10])
 
 
+FULL_UPDATE = _bgp(2, b"\x00" * 1441)  # 1460 bytes, which with its three headers fill a 1514-byte frame
+
+
+@pytest.mark.parametrize(
+    ("frame", "kept", "lines_if_read"),
+    [
+        (_frame(R1, 11000, R2, 179, 1038, PSH_ACK, FULL_UPDATE), 60, 3),
+        (_frame(R1, 22, R2, 40000, 1, PSH_ACK, b"s" * 1460), 60, 2),
+        (_frame(R1, 11000, R2, 179, 1038, PSH_ACK, FULL_UPDATE), 34, 2),
+    ],
+    ids=["bgp-cut-in-its-payload", "ssh-which-is-not-decoded", "bgp-cut-before-its-tcp-ports"],
+)
+def test_a_frame_the_capture_cut_short_is_refused(bgp_pcap, tmp_path, capsys, frame, kept, lines_if_read):
+    """A record header holds the bytes captured and the frame's length on the wire. A frame the
+    capture cut short stops the read, whatever it carries: cut in its payload it would shorten
+    the positions the mark counts, and cut before its TCP ports it cannot even be told apart, so
+    without the check it would leave the summary without a word."""
+    assert len(frame) == 1514
+    records = [
+        (1.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)),
+        (1.5, _frame(R1, 11000, R2, 179, 1019, PSH_ACK, KEEPALIVE)),
+        (2.0, frame[:kept]),
+    ]
+    assert len(bgp_pcap.summarize(_pcap(records))) == lines_if_read  # read whole, it passes
+    capture = _pcap(records, original={2: len(frame)})
+    message = f"frame 3 was cut short by the capture: {kept} of its 1514 bytes are in the file"
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        bgp_pcap.summarize(capture)
+    path = tmp_path / "link.pcap"
+    path.write_bytes(capture)
+    assert bgp_pcap.main(["bgp_pcap.py", str(path)]) == 2
+    assert capsys.readouterr().out == f"bgp_pcap.py: {message}\n"
+
+
 def test_cli_prints_the_summary_and_reports_bad_input(bgp_pcap, tmp_path, capsys):
     good, bad = tmp_path / "link.pcap", tmp_path / "link.pcapng"
     good.write_bytes(_pcap([(1.0, _frame(R1, 11000, R2, 179, 1, PSH_ACK, KEEPALIVE))]))
@@ -381,3 +528,168 @@ def test_cli_prints_the_summary_and_reports_bad_input(bgp_pcap, tmp_path, capsys
     assert bgp_pcap.main(["bgp_pcap.py", str(bad)]) == 2
     assert "editcap" in capsys.readouterr().out
     assert bgp_pcap.summarize(_pcap([])) == ["no TCP segments to or from port 179"]
+
+
+# The seeded model test. Every flow of a case draws its sequence numbers from one window this
+# wide, so flows collide unless the flow key holds every field, and resends overlap often.
+WINDOW = 48
+MODEL_SEED = 20261220
+MODEL_CASES = 400
+MODEL_KEYS = (
+    (None, R1, 11000, R2, 179),
+    (100, R1, 11000, R2, 179),  # only the VLAN differs from the first
+    (200, R1, 11000, R2, 179),
+    (None, R2, 179, R1, 11000),  # the first one's other direction
+    (None, "1.1.1.3", 11000, R2, 179),  # only the source address differs
+    (None, R1, 11001, R2, 179),  # only the source port differs
+)
+
+
+def _uniform(rng, low, high):
+    """An integer from low to high, both included, drawn with rng.random() alone: the one draw
+    Python promises to repeat for a seed from version to version."""
+    return low + int(rng.random() * (high - low + 1))
+
+
+def _one_of(rng, options):
+    return options[_uniform(rng, 0, len(options) - 1)]
+
+
+def _model_case(rng, segment):
+    """One random list of segments. Two cases in three put the window on the 2**32 wrap, just
+    below it or at 0, and the third anywhere. Offsets fall on both sides of the first
+    segment's. SYNs reuse two numbers, so the same SYN comes again and a new one comes after
+    data. Some SYNs and FINs carry payload, and bare ACKs and RSTs come in between. Payloads are
+    cut from two fixed streams over three byte values, with a byte flipped now and then, so a
+    resend is often equal, partly different, or wholly different, which random bytes over 256
+    values would almost never give."""
+    centre = _one_of(
+        rng, [2**32 - _uniform(rng, 1, WINDOW), _uniform(rng, 0, WINDOW), _uniform(rng, 0, 2**32 - 1)]
+    )
+    keys = sorted(MODEL_KEYS, key=lambda _: rng.random())[: _uniform(rng, 1, 3)]
+    streams = [bytes(_one_of(rng, b"\x00\x01\xff") for _ in range(2 * WINDOW + 24)) for _ in range(2)]
+    syns = [_uniform(rng, -WINDOW, WINDOW) for _ in range(2)]
+    segments = []
+    for n in range(_uniform(rng, 5, 40)):
+        vlan, src, sport, dst, dport = _one_of(rng, keys)
+        roll = rng.random()
+        if roll < 0.12:
+            offset, flags, size = _one_of(rng, syns), SYN, _one_of(rng, [0, 0, 0, 5])
+        elif roll < 0.2:
+            offset, flags, size = _uniform(rng, -WINDOW, WINDOW), FIN_ACK, _one_of(rng, [0, 0, 7])
+        elif roll < 0.27:
+            offset, flags, size = _uniform(rng, -WINDOW, WINDOW), _one_of(rng, [ACK, RST]), 0
+        else:
+            offset, flags, size = _uniform(rng, -WINDOW, WINDOW), PSH_ACK, _uniform(rng, 1, 24)
+        stream = streams[rng.random() < 0.25]
+        payload = stream[offset + WINDOW : offset + WINDOW + size]
+        if payload and rng.random() < 0.1:
+            flip = _uniform(rng, 0, len(payload) - 1)
+            payload = payload[:flip] + bytes([payload[flip] ^ 0x80]) + payload[flip + 1 :]
+        seq = (centre + offset) % 2**32
+        segments.append(segment(float(n), src, sport, dst, dport, seq, flags, payload, vlan))
+    return segments
+
+
+def _model_marks(segments, seen):
+    """The mark each segment should get, worked out without the code under test. Per flow, one
+    dict from the absolute sequence number, modulo 2**32, to the byte first seen there, the
+    (seq, SYN and FIN bits) of payload-free SYNs and FINs, and the SYN's number: no base, no
+    relative position, no ranges. The restart rule is the docstring's: a SYN whose number is not
+    the flow's SYN starts the flow over. `seen` counts the kinds of case met."""
+    flows, marks = {}, []
+    for s in segments:
+        key = (s.vlan, s.src, s.sport, s.dst, s.dport)
+        flow = flows.get(key)
+        if flow is None or (s.flags & SYN and s.seq != flow["syn"]):
+            seen["a new SYN on a flow that carried data"] += bool(flow and flow["bytes"])
+            syn = s.seq if s.flags & SYN else None
+            flow = flows[key] = {"syn": syn, "first": s.seq, "bytes": {}, "flags": set(), "sides": set()}
+        mark = ""
+        if s.payload:
+            seen["payload below the flow's first sequence number"] += (s.seq - flow["first"]) % 2**32 >= 2**31
+            side = "top" if s.seq > 2**32 - 4 * WINDOW else "bottom" if s.seq < 4 * WINDOW else None
+            if side:
+                seen["payload on both sides of the 2**32 wrap in one flow"] += bool(flow["sides"] - {side})
+                flow["sides"].add(side)
+            old = different = 0
+            for offset, byte in enumerate(s.payload):
+                position = (s.seq + offset) % 2**32
+                if position in flow["bytes"]:
+                    old += 1
+                    different += flow["bytes"][position] != byte
+                else:
+                    flow["bytes"][position] = byte
+            size = len(s.payload)
+            if different:
+                mark = (
+                    f"  (overlap: {old} of {size} bytes at positions seen before,"
+                    f" {different} of them different)"
+                )
+                seen["overlap, every position seen" if old == size else "overlap, some positions new"] += 1
+                seen["overlap, some of those bytes equal"] += different < old
+            elif old == size:
+                mark = "  (retransmission)"
+                seen["retransmission"] += 1
+            elif old:
+                mark = f"  (retransmission of {old} of {size} bytes)"
+                seen["partial retransmission"] += 1
+            else:
+                seen["no position seen"] += 1
+        elif s.flags & (SYN | FIN):
+            flag_key = (s.seq, s.flags & (SYN | FIN))
+            if flag_key in flow["flags"]:
+                mark = "  (retransmission)"
+                seen["the same SYN or FIN again"] += 1
+            flow["flags"].add(flag_key)
+        marks.append(mark)
+    return marks
+
+
+# The fewest of each kind of case the seeded run must meet, well below what it meets: the counts
+# move if Python ever draws differently, and the test must still cover each kind.
+MODEL_FLOORS = {
+    "no position seen": 1000,
+    "retransmission": 200,
+    "partial retransmission": 200,
+    "overlap, every position seen": 200,
+    "overlap, some positions new": 200,
+    "overlap, some of those bytes equal": 200,
+    "the same SYN or FIN again": 100,
+    "a new SYN on a flow that carried data": 50,
+    "payload below the flow's first sequence number": 200,
+    "payload on both sides of the 2**32 wrap in one flow": 50,
+    "flows that differ only by VLAN": 20,
+}
+
+
+def test_the_marks_agree_with_a_brute_force_model_on_seeded_random_segments(bgp_pcap):
+    """describe_segments against _model_marks, which shares only Segment with the code under test,
+    on random segment lists from a fixed seed. The start of each line (endpoints, flags, and the
+    BGP messages) comes from the tool, since it is not what this test checks. Every flow stays
+    inside a window of a few dozen sequence numbers: the tool counts positions as a signed 32-bit
+    distance from a flow's first segment, so two segments more than 2**31 apart disagree with the
+    model by design. Each kind of case the model can meet is counted and held to a floor, so a
+    change to the generator cannot quietly stop covering one."""
+    rng = random.Random(MODEL_SEED)
+    seen = Counter()
+    for case in range(MODEL_CASES):
+        segments = _model_case(rng, bgp_pcap.Segment)
+        keys = {(s.vlan, s.src, s.sport, s.dst, s.dport) for s in segments}
+        seen["flows that differ only by VLAN"] += any(
+            a[0] != b[0] and a[1:] == b[1:] for a in keys for b in keys
+        )
+        marks = _model_marks(segments, seen)
+        expected = []
+        for s, mark in zip(segments, marks, strict=True):
+            start = f"{s.src}:{s.sport} -> {s.dst}:{s.dport}  [{bgp_pcap.flag_names(s.flags)}]"
+            expected.append(start + ("  " + bgp_pcap.bgp_messages(s.payload) if s.payload else "") + mark)
+        got = bgp_pcap.describe_segments(segments)
+        if got != expected:
+            n = next(n for n, (a, b) in enumerate(zip(got, expected, strict=True)) if a != b)
+            pytest.fail(
+                f"seed {MODEL_SEED}, case {case}, segment {n}: the tool gives {got[n]!r}, the model "
+                f"{expected[n]!r}; the segments: {segments!r}"
+            )
+    short = {kind: seen[kind] for kind, floor in MODEL_FLOORS.items() if seen[kind] < floor}
+    assert not short, (short, dict(seen))

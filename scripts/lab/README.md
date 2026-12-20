@@ -33,8 +33,9 @@ for the second-platform run, and `cml_lab.py remove-r3` takes them out again.
 | `sweep.sh` | `sweep.sh <word> [<word> ...]` searches the repository for sentences a published run may have made false: each word given (the old count word and its ordinal) as a whole word, and a fixed list of phrases, in any case, untracked files included, leaving out `HANDOFF.md`, the SVGs under `docs/artifacts`, and itself. Exit 0 with the hits, or with `no hits`; 2 on bad usage; any other failure of `git grep` passes through. See "Publishing a run", step 11. |
 | `labctl.py` | The lab actions the scripts above call: `setup-ospf`, `shut`, `noshut`, `wait-full`, `wait-gone`, `setup-bgp`, `bgp-shut`, `bgp-noshut`, `wait-bgp-up`, `wait-bgp-down`, `setup-bgp-fast`, `check-hold-time`, `bgp-block`, `bgp-unblock`, `setup-ospf-fast`, `check-dead-time`, `ospf-block`, `ospf-unblock`, `wait-ospf-lost`, `setup-ibgp`, `wait-ibgp-up`, `wait-ibgp-down`, `check-ibgp-hold-time`, `wait-vrf-gone`, `setup-vrf`, `wait-vrf-bgp-up`, `wait-vrf-bgp-down`, `check-vrf-hold-time`, `vrf-shut`, `vrf-noshut`, `setup-r3-link`, `wait-r3-up`, `wait-r3-down`, `r3-shut`, `r3-noshut`, `reset`, which removes what these scripts add from both routers, `probe`, which only reads, and `enable-check`, which asks each router for the enable password by sending disable and then enable and has not yet run against the lab. When a router refuses the enable password, every command says so in one line and exits 1 (see "A whole session with one login"). The R3 commands touch R1 alone: R3 is configured only by the day-0 configuration cml_lab.py gives it when it adds the node. |
 | `sanitize_capture.py` | Copies a run's stage directories (`pre/`, `post/`, `restored/`, or the SSH path run's `console/` and `ssh/`: each subdirectory holding a `config.json`) for publishing with passwords, keys, communities, and certificate bodies replaced and `raw/` left out. It exits 2 with its usage when the run holds no stage, and checks the source before it creates anything, so a refused run leaves no half-made destination; a certificate body with no `quit` refuses the run the same way, by line number only. Besides the forms the sandbox routers carried, it knows the IOS, IOS XE, and NX-OS secret forms listed in its docstring, written from Cisco's documentation (the docstring names the two that rest on weaker sources), and under any other keyword it replaces a hash, a type 7 string that holds a letter, a type 6 string that ends in `AAB`, any quoted string after a `7` that stands alone as a word, and a long quoted base64 string after such a `6`. A plaintext secret under a keyword it does not know still passes, as does a type 7 string of digits only there, so read every copy before publishing it. Of those forms only `license udi` has met a capture: on the Catalyst 8000V R3 of 2026-12-19 it removed the serial. The 2026-11-21 NX-OS attempt stopped before any capture. On the IOSv R3 of 2026-11-21 and the Catalyst 8000V R3 of 2026-12-19, its `username ... secret` rule replaced the `username admin` line, and on the Catalyst 8000V R3 its certificate rule removed the body of the `certificate ca 01` under `SLA-TrustPoint`. |
-| `bgp_pcap.py` | Lists the BGP messages in a pcap of the lab link: TCP flags, each message by name, with NOTIFICATION error codes spelled out, and retransmissions. A segment is marked `(retransmission)` when all its payload bytes were seen before on the same flow (VLAN, addresses, and ports) in the capture, by sequence position, also when TCP resent them in a larger segment, and `(retransmission of N of M bytes)` when only some were. |
+| `bgp_pcap.py` | Lists the BGP messages in a pcap of the lab link: TCP flags, each message by name, with NOTIFICATION error codes spelled out, and retransmissions. A segment is marked `(retransmission)` when all its payload bytes sit at sequence positions seen before on the same flow (VLAN, addresses, and ports) in the capture and equal the bytes first seen there, also when TCP resent them in a larger segment, and `(retransmission of N of M bytes)` when only some do. A segment with a byte that differs from the one first seen at its position is marked `(overlap: N of M bytes at positions seen before, D of them different)` instead. It stops with exit 2 at a frame the capture cut short. |
 | `link_pcap.py` | One timeline of the OSPF packets and BGP segments in a pcap of the lab link: each OSPF packet by type (a hello's timers, DR, BDR, and neighbor list; a database description's flags; an update's LSA count) and each BGP segment as `bgp_pcap.py` shows it, tagged with its VLAN when it has one. |
+| `regen_summaries.py` | Checks or rewrites every published `summary.txt` with the tool that wrote it. Its table lists each `fixtures/lab-*/<run>-pcap` directory with that tool. `--check` exits 0 when each summary is what its tool reads from its `link.pcap`, and 1 naming each one that is not; without `--check` it rewrites only those. It exits 2, writing nothing, when a tool refuses a capture or a directory in the table has no `link.pcap`. |
 | `cml_capture.py` | Starts and saves a packet capture of the R1-R2 link through the CML API (`start [--filter "<bpf expression>"]`, default `tcp port 179`, and `stop <file.pcap>`), with the CML login the run scripts already hold. |
 | `cml_lab.py` | The CML side of the lab. `inspect [<output dir>]` and `check-login` only read: the inventory gives the controller's version, node and image definitions (with each node definition's boot timeout and boot lines), memory and CPU in use, and default-lab's nodes, interfaces, and links, ending with whether R1 Ethernet0/3 is free and which of `nxosv9000`, `cat8000v`, and `iosv` are available; after the login (a POST to `/authenticate`), every call is a GET, and configurations, notes, descriptions, canvas annotations, and VNC keys are dropped before anything is printed or saved. `check-login` exits 0 when CML accepts the login and 1 when it does not. `add-r3 <platform>` and `remove-r3` change the lab's topology: they add R3 with its day-0 configuration, link it to R1 Ethernet0/3, and boot it (`add-r3` then reads R3's console log once CML says it is `BOOTED`, and stops if that console is silent), or stop, wipe, and delete it and its link. `platform-os <platform>` prints the pyATS `os` R3's testbed entry needs, with no login and no call. |
 
@@ -146,6 +147,14 @@ shutdown would have shown `6/2 Cease: Administrative Shutdown`. `bgp_pcap.py` re
 pcap, which is what CML 2.7 returns; convert a pcapng with `editcap -F pcap`, which comes with
 Wireshark. Open the same file in Wireshark to compare the two views. Publish a pcap only after
 checking it holds nothing but lab addresses.
+
+`bgp_pcap.py` and `link_pcap.py` refuse a capture that holds a frame the capture cut short. A
+pcap record holds both the bytes captured and the frame's length on the wire. When the first is
+smaller, the tool prints one line that names the frame and both lengths, and exits 2. A lab run
+pipes the tool into `output/lab/<run>-<stamp>-pcap.txt` and goes on whatever it exits with
+(`cap_stop` in `_lib.sh`, and `run-bgp-holdtimer.sh`), so after a refusal that file holds the
+one refusal line. No CML capture has cut a frame: each published one has a snap length of
+65,535 bytes and no frame over 187. The refusal is for a pcap taken or trimmed by another tool.
 
 ## The OSPF dead-timer run
 
@@ -1302,7 +1311,9 @@ copied, as step 4 says, and step 5's repointing does not apply to it.
 3. The sanitizer does not copy a packet capture. After checking that it holds only lab addresses
    and no authentication data, copy `captures/<run>-<stamp>/link.pcap` and
    `output/lab/<run>-<stamp>-pcap.txt` (`link_pcap.py`'s reading, as the run wrote it) to
-   `fixtures/lab-<date>/<run>-pcap/link.pcap` and `summary.txt`.
+   `fixtures/lab-<date>/<run>-pcap/link.pcap` and `summary.txt`. Add the new directory to
+   `SUMMARIES` in `regen_summaries.py`, with the tool that wrote its summary;
+   `tests/test_lab_evidence.py` fails while a `*-pcap` directory is missing from that table.
 4. Keep the run's intent and expect file next to its evidence, their rules and findings
    unchanged; only the header comments change, to say which run used them. For the
    second-platform run, copy both: `scripts/lab` holds the next run's intent and prediction,
@@ -1321,7 +1332,8 @@ copied, as step 4 says, and step 5's repointing does not apply to it.
    names the images: reread both.
 7. Add replay tests to `tests/test_lab_evidence.py`: the change comparison gives exactly the
    expect file's findings, the no-change and restored comparisons give none, and each
-   `summary.txt` is what `link_pcap.py` reads from its `link.pcap`.
+   `summary.txt` is what `link_pcap.py` reads from its `link.pcap`. The last holds once the
+   directory is in `regen_summaries.py`'s table (step 3), which a test checks with `--check`.
 8. Write a `SOURCE.md` beside the runs recording the environment, the date, what each run did
    and showed, and exactly what was removed, as `fixtures/lab-2026-11-21/SOURCE.md` does.
 9. Update the places that count or list the runs: the root README's live-lab count and table
@@ -1356,10 +1368,12 @@ copied, as step 4 says, and step 5's repointing does not apply to it.
     `tests/test_lab_scripts.py` holds that list to the one in `sweep.sh`. With no hits it prints
     `no hits` and exits 0. A failed search, for example outside a repository, exits with
     `git grep`'s own status, never as a clean sweep.
-12. After a later change to the decoder, regenerate each published `summary.txt` with the tool
-    that wrote it, never by hand: `link_pcap.py` for the 2026-11-21 captures and `bgp_pcap.py`
-    for the 2026-11-20 one, as in `.venv/bin/python scripts/lab/link_pcap.py <dir>/link.pcap >
-    <dir>/summary.txt`. Then explain each changed line in that capture's `SOURCE.md`.
+12. After a later change to the decoder, check each published `summary.txt` against the tool
+    that wrote it, with `.venv/bin/python scripts/lab/regen_summaries.py --check`. It names
+    each summary that differs. Rewrite those with the same command without `--check`, never by
+    hand: it runs `link_pcap.py` for the 2026-11-21 captures and `bgp_pcap.py` for the
+    2026-11-20 one, and writes each file with LF line endings. Then explain each changed line
+    in that capture's `SOURCE.md`.
 
 The sanitizer knows the forms the sandbox routers carried: `enable password|secret`,
 `username ... password|secret`, the indented `password` of a console or vty line, and the

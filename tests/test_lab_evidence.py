@@ -14,12 +14,14 @@ import importlib.util
 import itertools
 import json
 import re
+import shutil
 import sys
 from collections import Counter
 from copy import deepcopy
 from dataclasses import replace
 
 import pytest
+from test_bgp_pcap import _frame, _pcap
 from test_lab_scripts import _load_script
 
 from ncv.cli import main
@@ -159,7 +161,7 @@ def _sent_at(start, segments, when):
 
 
 def _assert_resends_earlier_bytes(segments, resend):
-    """The content check the decoder does not make: the resend carries the same bytes the flow
+    """A content check apart from the decoder's own: the resend carries the same bytes the flow
     sent earlier at those sequence numbers, rebuilt here from every earlier segment of the flow."""
     earlier: dict[int, int] = {}
     for segment in segments:
@@ -195,6 +197,7 @@ def test_holdtimer_pcap_shows_r1s_hold_timer_expiring(root, monkeypatch):
         "1.1.1.2:63953 -> 1.1.1.1:179": [7.650, 9.657, 13.668],
     }
     assert not any("(retransmission of " in line for line in lines)
+    assert not any("(overlap" in line for line in lines)
     assert not any("Cease" in line for line in lines)
     opens = sorted(line.split("  OPEN ")[-1] for line in lines if "  OPEN " in line)
     assert opens == ["AS 65001 hold 9 id 1.1.1.1", "AS 65002 hold 9 id 2.2.2.2"]
@@ -1111,10 +1114,136 @@ def _at(line):
 def test_each_2026_11_21_link_summary_is_what_link_pcap_reads_from_the_capture(root, monkeypatch, run):
     """summary.txt is the current link_pcap.py's reading of link.pcap. The decoder must read the
     capture the same way, line for line, or the facts pinned below would describe a stale text.
-    No published line carries a partial retransmission mark."""
+    No published line carries a partial retransmission mark or an overlap mark."""
     lines = _link_pcap(root, monkeypatch).summarize((_pcap_dir(root, run) / "link.pcap").read_bytes())
     assert lines == _summary(root, run)
     assert not any("(retransmission of " in line for line in lines)
+    assert not any("(overlap" in line for line in lines)
+
+
+def _regen_summaries(root, monkeypatch):
+    path = root / "scripts" / "lab" / "regen_summaries.py"
+    # the script puts its own directory on sys.path to import the two tools; keep that to this test
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    spec = importlib.util.spec_from_file_location("regen_summaries", path)
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "regen_summaries", module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_regen_summaries_lists_every_published_capture_with_the_tool_that_wrote_it(root, monkeypatch):
+    """The table in regen_summaries.py is the one list of published captures: every
+    fixtures/lab-*/*-pcap directory, each holding a link.pcap and a summary.txt, and nothing else.
+    A new capture published without a row fails here. The tools are the ones each SOURCE.md
+    names: bgp_pcap.py for 2026-11-20 and link_pcap.py for 2026-11-21."""
+    regen = _regen_summaries(root, monkeypatch)
+    published = {path.relative_to(root).as_posix() for path in root.glob("fixtures/lab-*/*-pcap")}
+    assert set(regen.SUMMARIES) == published
+    for directory in published:
+        assert {"link.pcap", "summary.txt"} <= {path.name for path in (root / directory).iterdir()}
+    assert regen.SUMMARIES == {
+        "fixtures/lab-2026-11-20/bgp-holdtimer-pcap": "bgp_pcap.py",
+        "fixtures/lab-2026-11-21/bgp-vrf-pcap": "link_pcap.py",
+        "fixtures/lab-2026-11-21/ibgp-pcap": "link_pcap.py",
+        "fixtures/lab-2026-11-21/ospf-deadtimer-pcap": "link_pcap.py",
+    }
+
+
+def test_every_published_summary_is_what_its_tool_reads_from_its_capture(root, monkeypatch, capsys):
+    """`regen_summaries.py --check` over the published captures, byte for byte, so a lost last
+    newline or a stray blank line fails too, which the replay tests above, reading lines, let
+    pass."""
+    regen = _regen_summaries(root, monkeypatch)
+    assert regen.main(["regen_summaries.py", "--check"]) == 0
+    assert capsys.readouterr().out == "all 4 summaries are what their tools read from their captures\n"
+    assert regen.main(["regen_summaries.py", "--fix"]) == 2
+    assert capsys.readouterr().out == "usage: regen_summaries.py [--check]\n"
+
+
+def _published_copy(root, tmp_path, regen):
+    for directory in regen.SUMMARIES:
+        shutil.copytree(root / directory, tmp_path / directory)
+    return tmp_path
+
+
+def _summaries(copy, regen):
+    return {directory: (copy / directory / "summary.txt").read_bytes() for directory in regen.SUMMARIES}
+
+
+def test_regen_summaries_names_a_stale_summary_and_rewrites_only_that_one(
+    root, tmp_path, monkeypatch, capsys
+):
+    regen = _regen_summaries(root, monkeypatch)
+    copy = _published_copy(root, tmp_path, regen)
+    stale = "fixtures/lab-2026-11-21/ibgp-pcap"
+    summary = copy / stale / "summary.txt"
+    published = summary.read_bytes().replace(b"\r\n", b"\n")
+    summary.write_bytes(published.replace(b"[SYN]", b"[SYN,ACK]", 1))
+    before = _summaries(copy, regen)
+    assert regen.main(["regen_summaries.py", "--check"], root=copy) == 1
+    assert (
+        capsys.readouterr().out == f"{stale}/summary.txt is not what link_pcap.py reads from its link.pcap\n"
+    )
+    assert _summaries(copy, regen) == before
+    assert regen.main(["regen_summaries.py"], root=copy) == 0
+    assert capsys.readouterr().out == f"rewrote {stale}/summary.txt\n"
+    assert summary.read_bytes() == published
+    assert _summaries(copy, regen) == {**before, stale: published}
+    assert regen.main(["regen_summaries.py", "--check"], root=copy) == 0
+    assert regen.main(["regen_summaries.py"], root=copy) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "all 4 summaries are what their tools read from their captures"
+    )
+
+
+def test_regen_summaries_takes_a_crlf_checkout_but_not_a_lost_newline_or_another_encoding(
+    root, tmp_path, monkeypatch, capsys
+):
+    """git holds each summary with LF line endings, and a Windows checkout may write CRLF, so both
+    pass. A missing last newline, an extra blank line, or UTF-16 does not."""
+    regen = _regen_summaries(root, monkeypatch)
+    copy = _published_copy(root, tmp_path, regen)
+    summary = copy / "fixtures/lab-2026-11-20/bgp-holdtimer-pcap" / "summary.txt"
+    lf = summary.read_bytes().replace(b"\r\n", b"\n")
+    for text, code in (
+        (lf, 0),
+        (lf.replace(b"\n", b"\r\n"), 0),
+        (lf[:-1], 1),
+        (lf + b"\n", 1),
+        (lf.decode("utf-8").encode("utf-16"), 1),
+    ):
+        summary.write_bytes(text)
+        assert regen.main(["regen_summaries.py", "--check"], root=copy) == code, text[-40:]
+    capsys.readouterr()
+
+
+def test_regen_summaries_writes_nothing_when_a_tool_refuses_a_capture_or_a_row_has_none(
+    root, tmp_path, monkeypatch, capsys
+):
+    """Each tool runs in this process, so a refusal comes back as exit 2 with its line on the
+    screen and never lands in a summary.txt. No summary is written then, not even a stale one
+    listed before the refused capture."""
+    regen = _regen_summaries(root, monkeypatch)
+    copy = _published_copy(root, tmp_path, regen)
+    stale = copy / "fixtures/lab-2026-11-21/ibgp-pcap" / "summary.txt"
+    stale.write_bytes(stale.read_bytes() + b"one more line\n")
+    refused = "fixtures/lab-2026-11-21/ospf-deadtimer-pcap"
+    frame = _frame("1.1.1.1", 11000, "1.1.1.2", 179, 1, 0x10)
+    (copy / refused / "link.pcap").write_bytes(_pcap([(1.0, frame[:40])], original={0: len(frame)}))
+    before = _summaries(copy, regen)
+    for argv in (["regen_summaries.py", "--check"], ["regen_summaries.py"]):
+        assert regen.main(argv, root=copy) == 2
+        assert capsys.readouterr().out == (
+            f"regen_summaries.py: link_pcap.py refuses {refused}/link.pcap:"
+            f" frame 1 was cut short by the capture: 40 of its {len(frame)} bytes are in the file\n"
+        )
+    assert _summaries(copy, regen) == before
+    (copy / refused / "link.pcap").unlink()
+    for argv in (["regen_summaries.py", "--check"], ["regen_summaries.py"]):
+        assert regen.main(argv, root=copy) == 2
+        assert capsys.readouterr().out == f"regen_summaries.py: {refused} has no link.pcap\n"
+    assert _summaries(copy, regen) == before
 
 
 def test_ospf_deadtimer_pcap_shows_r1s_hellos_drop_r2_while_r2s_still_list_r1(root):
@@ -1190,9 +1319,10 @@ def test_bgp_vrf_pcap_shows_r2s_notification_on_vlan_100_while_the_untagged_sess
     NOTIFICATION 4/0 Hold Timer Expired on VLAN 100 at 13.312 s. The NOTIFICATION shows again at
     21.189 s, marked as a retransmission: that segment starts at the TCP sequence number of R2's
     unanswered keepalive at 6.144 s and ends with the 13.312 s NOTIFICATION's bytes, so TCP
-    resent them in one larger segment. R2 sent one NOTIFICATION. The decoder marks it by
-    sequence position; this test also rebuilds the flow's earlier bytes from the capture and
-    checks that the 13.164 s and 21.189 s segments carry exactly those bytes. Through the whole
+    resent them in one larger segment. R2 sent one NOTIFICATION. The decoder marks it because
+    each of its positions holds the byte first seen there; this test also rebuilds the flow's
+    earlier bytes from the capture, apart from the decoder, and checks that the 13.164 s and
+    21.189 s segments carry exactly those bytes. Through the whole
     capture the untagged session carries only keepalives and ACKs, never more than 3.1 s apart
     either way. Inferred, not on the wire: R1 ended the VRF session when its subinterface went
     down; the capture cannot show what R1 never sent."""

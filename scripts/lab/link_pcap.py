@@ -10,14 +10,19 @@ a Link State Update shows how many LSAs it carries. A BGP line is exactly what b
 prints for that segment. A frame tagged with 802.1Q is prefixed with its VLAN id, so a
 session that rides a VLAN on the same link can be told apart.
 
-A BGP line's retransmission mark is bgp_pcap.py's. It compares sequence positions, not
-content, on one flow: the same VLAN, addresses, and ports, in one direction. `(retransmission)`
-means every payload byte was seen before on that flow in this capture, also when TCP resent
-the bytes in a larger segment; `(retransmission of N of M bytes)` means N of the M were, and
-does not say which of the bytes are the new ones. The mark covers the payload only, not a SYN
-or FIN flag on the same segment. The capture cannot count bytes it never showed: a resend of
-bytes sent before the capture began, or whose original never reached the capture point, gets
-no mark, or a partial mark when the segment also carries bytes the capture did show.
+A BGP line's mark is bgp_pcap.py's. It compares each payload byte with the byte first seen at
+its sequence position on one flow: the same VLAN, addresses, and ports, in one direction.
+`(retransmission)` means every payload byte sits at a position seen before on that flow in
+this capture and equals the byte first seen there, also when TCP resent the bytes in a larger
+segment: the same positions and the same bytes, which is what a resend looks like, not proof
+of one. `(retransmission of N of M bytes)` means N of the M were seen before, all equal, and
+does not say which of the bytes are the new ones. `(overlap: N of M bytes at positions seen
+before, D of them different)` means D of those N differ from the bytes first seen. The mark
+covers the payload only, not a SYN or FIN flag on the same segment. The capture cannot count
+bytes it never showed: a resend of bytes sent before the capture began, or whose original
+never reached the capture point, gets no mark, or a partial mark when the segment also carries
+bytes the capture did show. A frame the capture cut short stops the read with exit 2, as in
+bgp_pcap.py, whose frame reader this script uses.
 
 Every OSPF body ends at the packet length in the OSPF header, not at the end of the IPv4
 payload. IOS XE runs link-local signaling (RFC 5613) and appends an LLS block after the OSPF
