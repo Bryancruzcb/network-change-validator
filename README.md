@@ -125,8 +125,9 @@ snapshots beside it. From [docs/artifacts/demo-report.json](docs/artifacts/demo-
 
 Exit codes: **0** = no findings / successful snapshot; **1** = policy findings;
 **2** = invalid arguments, unreadable/malformed input, collection failure, or output error.
-A report is meaningful only when its command exits 0 or 1; a failed rerun does not
-remove reports from a previous run.
+A report is meaningful only when its command exits 0 or 1. A run that fails while writing
+leaves the previous pair as it was, with one exception: if the last of its two renames fails,
+the new `report.md` sits beside the previous `report.json`. No report is left empty or cut short.
 
 Both reports record the JSON format version and the `ncv` version that wrote them.
 `python3 -m ncv --version` prints the same version (`0.1.0` today).

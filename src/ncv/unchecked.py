@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from .evidence import interface_records, reported_status, running_lines
 from .intent import Intent
 
 # IOS and IOS XE rewrite this header line on every change, with the config's new size.
@@ -110,18 +111,10 @@ def _named_lines(intent: Intent) -> dict[str, set[str]]:
     return named
 
 
-def _running(snap: dict[str, Any], device: str) -> list[str] | None:
-    """The device's running-config as stripped lines, or None when the snapshot holds no text."""
-    config = snap.get("config")
-    node = config.get(device) if isinstance(config, dict) else None
-    running = node.get("running") if isinstance(node, dict) else None
-    return [line.strip() for line in running.splitlines()] if isinstance(running, str) else None
-
-
 def _config_change(
     device: str, pre: dict[str, Any], post: dict[str, Any], named: set[str]
 ) -> ConfigChange | ConfigNotCompared:
-    before, after = _running(pre, device), _running(post, device)
+    before, after = running_lines(pre, device), running_lines(post, device)
     if before is None or after is None:
         return ConfigNotCompared(device)
     # A config rule compares the set of lines, so it sees a named line appear or vanish and
@@ -148,30 +141,19 @@ def _status_rules(intent: Intent) -> dict[str, set[str]]:
     return named
 
 
-def _interfaces(snap: dict[str, Any], device: str) -> dict[str, Any] | None:
-    """The device's interface records by name, or None when the snapshot holds no map of them."""
-    section = snap.get("interface")
-    node = section.get(device) if isinstance(section, dict) else None
-    records = node.get("interfaces") if isinstance(node, dict) else None
-    return records if isinstance(records, dict) else None
-
-
 def _status(records: dict[str, Any], name: str) -> str | Unreported:
-    """The record's oper_status, trimmed. A status that is null, blank, or not text, or a record
-    that is not an object, reads as no status, as the policy reads it."""
+    """The record's oper_status, trimmed, read by `reported_status` as the policy reads it. A
+    status that is null, blank, or not text, or a record that is not an object, reads as no
+    status. A name the map does not hold has no record."""
     if name not in records:
         return Unreported.NO_RECORD
-    record = records[name]
-    status = record.get("oper_status") if isinstance(record, dict) else None
-    if isinstance(status, str) and status.strip():
-        return status.strip()
-    return Unreported.NO_STATUS
+    return reported_status(records[name]) or Unreported.NO_STATUS
 
 
 def _interface_changes(
     device: str, pre: dict[str, Any], post: dict[str, Any], named: set[str]
 ) -> InterfaceChanges | InterfacesNotCompared:
-    before, after = _interfaces(pre, device), _interfaces(post, device)
+    before, after = interface_records(pre, device), interface_records(post, device)
     if before is None or after is None:
         return InterfacesNotCompared(device)
     # A status rule gives V_OPER unless the post status matches, missing evidence included, so a

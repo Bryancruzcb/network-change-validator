@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+from pathlib import Path
 
 import pytest
 
 from ncv import __version__
+from ncv import report as ncv_report
+from ncv.cli import main
 from ncv.policy import Finding
 from ncv.report import REPORT_VERSION, write_report
 from ncv.unchecked import (
@@ -528,3 +532,114 @@ def test_every_line_of_the_section_has_one_of_the_fixed_shapes(tmp_path):
     for not_checked in (NOTHING, SOME, ALL, many):
         for line in _section(tmp_path, not_checked):
             assert line == "" or SECTION_LINE.fullmatch(line), line
+
+
+# Writing the pair. write_report builds both texts first with report_texts, writes each to a
+# temporary file beside its report, and renames report.md and then report.json into place.
+FINDING = Finding(
+    "V_OPER", "R1", "interface.Ethernet0/3.oper_status", "up", "down", "Ethernet0/3 is down", "look"
+)
+OLD = {"report.json": b'{"old": true}\n', "report.md": b"# old\n"}
+
+
+def _old_pair(folder):
+    folder.mkdir()
+    for name, content in OLD.items():
+        (folder / name).write_bytes(content)
+    return folder
+
+
+def _files(folder):
+    return {path.name: path.read_bytes() for path in folder.iterdir()}
+
+
+def _written(text):
+    """What Path.write_text(text, encoding="utf-8") puts on disk on this platform."""
+    return text.replace("\n", os.linesep).encode("utf-8")
+
+
+def test_each_report_holds_its_text_with_this_platforms_line_ends(tmp_path):
+    report_json, report_md = ncv_report.report_texts("demo", [FINDING], SOME)
+    assert json.loads(report_json)["finding_count"] == 1
+    assert report_md.startswith("# Change validation") and report_md.endswith("._\n")
+    write_report(tmp_path, "demo", [FINDING], SOME)
+    assert _files(tmp_path) == {"report.json": _written(report_json), "report.md": _written(report_md)}
+
+
+@pytest.mark.parametrize("failing", ["report.json", "report.md"])
+def test_a_write_that_fails_leaves_the_previous_pair_as_it_was_and_no_temporary_file(
+    tmp_path, monkeypatch, failing
+):
+    out = _old_pair(tmp_path / "out")
+    real = Path.write_text
+
+    def full_disk(self, *args, **kwargs):
+        if self.name.startswith(failing):
+            raise OSError("no space left on device")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", full_disk)
+    with pytest.raises(OSError, match="no space left"):
+        write_report(out, "demo", [FINDING], SOME)
+    assert _files(out) == OLD
+
+
+def test_a_failure_while_building_the_texts_writes_nothing(tmp_path, monkeypatch):
+    out = _old_pair(tmp_path / "out")
+
+    def broken(not_checked):
+        raise RuntimeError("cannot build the section")
+
+    monkeypatch.setattr(ncv_report, "_not_checked_markdown", broken)
+    with pytest.raises(RuntimeError, match="cannot build"):
+        write_report(out, "demo", [FINDING], SOME)
+    assert _files(out) == OLD
+
+
+def test_a_directory_named_report_md_stops_the_run_before_report_json_changes(tmp_path, root, capsys):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "report.json").write_bytes(OLD["report.json"])
+    (out / "report.md").mkdir()
+    pair = [str(root / "fixtures" / "pre"), str(root / "fixtures" / "post")]
+    code = main(["diff", *pair, "--intent", str(root / "intents" / "demo.yaml"), "--report", str(out)])
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ncv: error: ")
+    assert sorted(path.name for path in out.iterdir()) == ["report.json", "report.md"]
+    assert (out / "report.json").read_bytes() == OLD["report.json"]
+
+
+def test_when_the_second_rename_fails_the_new_report_md_sits_beside_the_old_report_json(
+    tmp_path, monkeypatch
+):
+    """The one mixed pair a failed run can leave, as the README says. Neither file is empty or cut
+    short, and no temporary file is left."""
+    out = _old_pair(tmp_path / "out")
+    real = os.replace
+
+    def refused(source, target):
+        if Path(target).name == "report.json":
+            raise PermissionError("report.json is open in another program")
+        return real(source, target)
+
+    monkeypatch.setattr(os, "replace", refused)
+    with pytest.raises(PermissionError):
+        write_report(out, "demo", [FINDING], SOME)
+    _, report_md = ncv_report.report_texts("demo", [FINDING], SOME)
+    assert _files(out) == {"report.json": OLD["report.json"], "report.md": _written(report_md)}
+
+
+def test_a_temporary_file_a_killed_run_left_does_not_stop_the_next_run(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "report.md.tmp").write_bytes(b"left by a killed run\n" * 100)
+    (out / "report.json.tmp").write_bytes(b"{")
+    write_report(out, "demo", [FINDING], SOME)
+    report_json, report_md = ncv_report.report_texts("demo", [FINDING], SOME)
+    assert _files(out) == {"report.json": _written(report_json), "report.md": _written(report_md)}
+
+
+def test_a_first_run_makes_the_directory_and_writes_both_reports(tmp_path):
+    out = tmp_path / "new" / "reports"
+    assert write_report(out, "demo", [FINDING], SOME) == out / "report.json"
+    assert sorted(path.name for path in out.iterdir()) == ["report.json", "report.md"]

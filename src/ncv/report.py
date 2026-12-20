@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import unicodedata
 from pathlib import Path
@@ -34,8 +35,33 @@ _ORDERED_MARKER = re.compile(r"^(\d{1,9})([.)])(?=\s|$)")
 def write_report(
     out_dir: str | Path, intent_id: str, findings: list[Finding], not_checked: NotChecked
 ) -> Path:
+    """Write report.json and report.md into out_dir, and return the path of report.json.
+
+    Both texts are built first. Each is written to a temporary file beside its report
+    (`report.json.tmp` and `report.md.tmp`), and then report.md and report.json are renamed into
+    place, in that order. A run that fails before the first rename leaves the previous pair as it
+    was. If the second rename fails, the new report.md sits beside the previous report.json. No
+    report is ever left empty or cut short, and the temporary files are removed whatever happens.
+    """
     root = Path(out_dir)
     root.mkdir(parents=True, exist_ok=True)
+    report_json, report_md = report_texts(intent_id, findings, not_checked)
+    json_path, md_path = root / "report.json", root / "report.md"
+    json_temp, md_temp = root / "report.json.tmp", root / "report.md.tmp"
+    try:
+        json_temp.write_text(report_json, encoding="utf-8")
+        md_temp.write_text(report_md, encoding="utf-8")
+        # report.md first, so a new report.json means the whole pair is new.
+        os.replace(md_temp, md_path)
+        os.replace(json_temp, json_path)
+    finally:
+        json_temp.unlink(missing_ok=True)
+        md_temp.unlink(missing_ok=True)
+    return json_path
+
+
+def report_texts(intent_id: str, findings: list[Finding], not_checked: NotChecked) -> tuple[str, str]:
+    """The text of report.json and the text of report.md, in that order, each ending in a newline."""
     payload: dict[str, Any] = {
         "report_version": REPORT_VERSION,
         "ncv_version": __version__,
@@ -45,8 +71,6 @@ def write_report(
         "not_checked": _not_checked_json(not_checked),
         "findings": findings_to_dicts(findings),
     }
-    json_path = root / "report.json"
-    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     md = [f"# Change validation — {_escape(intent_id)}", "", f"Findings: **{len(findings)}**", ""]
     if not findings:
         md.append("No intent violations.")
@@ -59,8 +83,7 @@ def write_report(
             )
     md += ["", *_not_checked_markdown(not_checked)]
     md += ["", f"_ncv {__version__}, report format {REPORT_VERSION}._"]
-    (root / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    return json_path
+    return json.dumps(payload, indent=2) + "\n", "\n".join(md) + "\n"
 
 
 def finding_identity(finding: dict[str, Any]) -> tuple[str, str, str]:

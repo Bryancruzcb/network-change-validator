@@ -1,20 +1,30 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
+from .evidence import interface_records, reported_status, running_lines
 from .intent import Adjacency, Intent
+
+# The policies, in the order evaluate checks them and a report counts them.
+PolicyId = Literal["V_ADJ", "V_ROUTE", "V_ERR", "V_OPER", "V_DRIFT"]
+POLICY_IDS: tuple[str, ...] = get_args(PolicyId)
 
 
 @dataclass(frozen=True)
 class Finding:
-    policy_id: str
+    policy_id: PolicyId
     device: str
     path: str
     before: Any
     after: Any
     why: str
     action: str
+
+    def __post_init__(self) -> None:
+        # The annotation checks nothing at run time, so a policy id is checked here.
+        if self.policy_id not in POLICY_IDS:
+            raise ValueError(f"unknown policy id: {self.policy_id!r}")
 
 
 def evaluate(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Finding]:
@@ -266,9 +276,7 @@ def _routes(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
 
 
 def _iface(snap: dict[str, Any], device: str, name: str) -> dict[str, Any]:
-    node = (snap.get("interface") or {}).get(device) or {}
-    ifaces = node.get("interfaces") or {}
-    rec = ifaces.get(name)
+    rec = (interface_records(snap, device) or {}).get(name)
     return rec if isinstance(rec, dict) else {}
 
 
@@ -311,9 +319,10 @@ def _oper_status(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
     for rule in intent.interfaces:
         if rule.oper_status is None:
             continue
+        record = _iface(post, rule.device, rule.name)
         before = _iface(pre, rule.device, rule.name).get("oper_status")
-        after = _iface(post, rule.device, rule.name).get("oper_status")
-        captured = after.strip().lower() if isinstance(after, str) else ""
+        after = record.get("oper_status")
+        captured = (reported_status(record) or "").lower()
         if captured == rule.oper_status:
             continue
         out.append(
@@ -335,8 +344,10 @@ def _oper_status(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
 
 
 def _config_lines(snap: dict[str, Any], device: str) -> set[str] | None:
-    running = snap.get("config", {}).get(device, {}).get("running")
-    return {line.strip() for line in running.splitlines()} if isinstance(running, str) else None
+    """The device's running-config lines as a set, since a config rule asks only whether a line is
+    there. None when the snapshot holds no text for the device."""
+    found = running_lines(snap, device)
+    return None if found is None else set(found)
 
 
 def _drift(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Finding]:

@@ -757,3 +757,65 @@ def test_every_published_snapshot_directory_is_classed_flat_or_by_interface(root
     published = {"fixtures/pre", "fixtures/post"}
     published |= {f"fixtures/{path.name}" for path in (root / "fixtures").glob("lab-*") if path.is_dir()}
     assert set(classed) == published
+
+
+def test_the_policy_ids_are_the_five_in_the_order_ncv_checks_them():
+    """The README's policy table, the chart's colors, and the demo report's count per policy are
+    held to this order in tests/test_artifacts.py."""
+    assert policy.POLICY_IDS == ("V_ADJ", "V_ROUTE", "V_ERR", "V_OPER", "V_DRIFT")
+
+
+@pytest.mark.parametrize("policy_id", ["V_NOPE", "v_oper", "V_OPER ", "", None])
+def test_a_finding_refuses_a_policy_id_that_is_not_one_of_the_five(policy_id):
+    with pytest.raises(ValueError, match="unknown policy id"):
+        Finding(policy_id, "r1", "path", None, None, "why", "action")
+
+
+def test_a_finding_takes_each_of_the_five_policy_ids():
+    assert [
+        Finding(p, "r1", "path", None, None, "why", "action").policy_id for p in policy.POLICY_IDS
+    ] == list(policy.POLICY_IDS)
+
+
+# Snapshots built in code with shapes the loader refuses: a section that is null or a list, and a
+# node that is text. Each reads as missing evidence, as no section at all does. The other section
+# is empty, so every rule gives its missing-evidence finding.
+ODD_SHAPES = {
+    "config section null": {"config": None},
+    "config section a list": {"config": ["r1"]},
+    "config node text": {"config": {"r1": "hostname r1"}},
+    "interface section null": {"interface": None},
+    "interface section a list": {"interface": ["r1"]},
+    "interface node text": {"interface": {"r1": "GigabitEthernet0/1"}},
+    "interfaces a list": {"interface": {"r1": {"interfaces": ["GigabitEthernet0/1"]}}},
+}
+ODD_INTENT = Intent(
+    "odd",
+    1,
+    ("r1",),
+    interfaces=(
+        InterfaceRule("r1", "GigabitEthernet0/1", oper_status="up"),
+        InterfaceRule("r1", "GigabitEthernet0/2", max_crc=0),
+    ),
+    must_include=(ConfigRule("r1", ("ntp server 192.0.2.1",)),),
+)
+MISSING_EVIDENCE = [
+    (
+        "V_ERR",
+        "interface.GigabitEthernet0/2.counters",
+        "GigabitEthernet0/2: required counter evidence missing",
+    ),
+    (
+        "V_OPER",
+        "interface.GigabitEthernet0/1.oper_status",
+        "GigabitEthernet0/1: required oper_status evidence missing",
+    ),
+    ("V_DRIFT", "config.running", "running-config evidence missing; config rules cannot be checked"),
+]
+
+
+@pytest.mark.parametrize("shape", ODD_SHAPES)
+def test_a_section_or_node_of_an_odd_shape_is_missing_evidence_not_an_error(shape):
+    post = {"ospf": {"r1": {}}, "bgp": {}, "routing": {}, "interface": {}, "config": {}, **ODD_SHAPES[shape]}
+    findings = evaluate(ODD_INTENT, post, post)
+    assert [(f.policy_id, f.path, f.why) for f in findings] == MISSING_EVIDENCE

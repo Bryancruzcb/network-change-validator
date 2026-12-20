@@ -15,6 +15,9 @@ import json
 import re
 import sys
 
+from ncv.intent import load_intent
+from ncv.policy import POLICY_IDS
+
 
 def _renderer(root):
     path = root / "scripts" / "render_artifacts.py"
@@ -144,15 +147,77 @@ def test_the_readme_shows_the_demo_report_ncv_wrote(root):
     assert f"That run produced **{report['finding_count']} findings** —\n{counts}:" in readme
 
 
-def test_every_policy_the_demo_reports_has_a_readme_row_and_a_chip_color(root):
-    """The demo gives a finding of every policy, so its report lists them all, in the order ncv
-    checks them. The README's policy table and the renderer's palette must list the same ones in
-    that order: a policy missing from PALETTE still renders, as a slate chip, with no error."""
+def test_every_policy_has_a_readme_row_and_a_chip_color_and_the_demo_fires_each_one(root):
+    """POLICY_IDS lists the policies in the order ncv checks them. The README's policy table and
+    the renderer's palette list the same ones in that order: a policy missing from PALETTE still
+    renders, as a slate chip, with no error. The demo gives a finding of every policy, so its
+    report counts them all, in that order too."""
     report, _ = _demo_report(root)
     readme = (root / "README.md").read_text(encoding="utf-8")
     table = readme[readme.index("| Policy | Question it answers |") :].split("\n\n")[0]
-    assert re.findall(r"^\| `(V_[A-Z]+)` \|", table, re.M) == list(report["by_policy"])
-    assert list(_renderer(root).PALETTE) == list(report["by_policy"])
+    assert re.findall(r"^\| `(V_[A-Z]+)` \|", table, re.M) == list(POLICY_IDS)
+    assert list(_renderer(root).PALETTE) == list(POLICY_IDS)
+    assert list(report["by_policy"]) == list(POLICY_IDS)
+
+
+def test_every_policy_id_in_a_checked_in_report_or_an_expect_file_is_one_of_the_five(root):
+    """An expect file is read before a lab session, so a typo in its policy field fails here
+    first. A line's first field is its policy, once a `#` comment is cut off."""
+    reports = sorted((root / "docs" / "artifacts").glob("*.json"))
+    expect_files = sorted(
+        [*(root / "fixtures").glob("lab-*/expect-*.txt"), *(root / "scripts" / "lab").glob("expect-*.txt")]
+    )
+    assert len(reports) == 10 and len(expect_files) == 10
+    seen = {}
+    for path in reports:
+        report = json.loads(path.read_text(encoding="utf-8"))
+        seen[path.name] = {f["policy_id"] for f in report["findings"]} | set(report["by_policy"])
+    for path in expect_files:
+        lines = path.read_text(encoding="utf-8").splitlines()
+        seen[path.name] = {
+            line.split("#", 1)[0].split()[0] for line in lines if line.split("#", 1)[0].split()
+        }
+    assert {name: sorted(ids - set(POLICY_IDS)) for name, ids in seen.items()} == dict.fromkeys(seen, [])
+    assert all(seen.values())
+
+
+# The runs the chart's two hand-written sentences were last reread for. When a run is added,
+# reread R3_SENTENCE and IMAGES_SENTENCE in scripts/render_artifacts.py, then add it here.
+SENTENCES_WRITTEN_FOR = [
+    "lab-2026-09-12-routes-post",
+    "lab-2026-09-12-ospf-post",
+    "lab-2026-09-18-bgp-post",
+    "lab-2026-11-20-bgp-holdtimer-post",
+    "lab-2026-11-21-ospf-deadtimer-post",
+    "lab-2026-11-21-ibgp-post",
+    "lab-2026-11-21-bgp-vrf-post",
+    "lab-2026-11-21-second-platform-iosv-post",
+    "lab-2026-12-19-second-platform-cat8000v-post",
+]
+COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
+
+
+def test_the_lab_charts_two_written_sentences_match_the_fixtures_and_were_reread_for_every_run(root):
+    """The header says which runs add R3, and the footer names the IOS versions. Both are written
+    by hand. The runs whose intent lists R3 must be the last ones, as many as the header says, and
+    the version lines of every published pre capture must give the footer's version numbers."""
+    renderer = _renderer(root)
+    assert [case.name for case, _, _ in renderer.LAB_RUNS] == SENTENCES_WRITTEN_FOR, (
+        "reread R3_SENTENCE and IMAGES_SENTENCE, then update this list"
+    )
+    with_r3 = ["R3" in load_intent(case.intent).devices for case, _, _ in renderer.LAB_RUNS]
+    count = sum(with_r3)
+    assert with_r3 == [False] * (len(with_r3) - count) + [True] * count
+    assert renderer.R3_SENTENCE.startswith(f"The last {COUNT_WORDS[count]} runs add R3: ")
+    versions = set()
+    for case, _, _ in renderer.LAB_RUNS:
+        config = json.loads((case.pre / "config.json").read_text(encoding="utf-8"))
+        for node in config.values():
+            versions |= set(re.findall(r"^version (\S+)$", node["running"], re.M))
+    assert versions == {"17.15", "15.9"}
+    assert set(re.findall(r"\d+\.\d+", renderer.IMAGES_SENTENCE)) == versions
+    svg = (root / "docs" / "artifacts" / "lab-findings.svg").read_text(encoding="utf-8")
+    assert html.escape(renderer.R3_SENTENCE) in svg and html.escape(renderer.IMAGES_SENTENCE) in svg
 
 
 def test_the_artifact_notes_give_the_demo_count(root):

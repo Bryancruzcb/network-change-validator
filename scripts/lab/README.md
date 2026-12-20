@@ -1328,9 +1328,11 @@ copied, as step 4 says, and step 5's repointing does not apply to it.
    recorded intent and prediction in the headers of the files that stay in `scripts/lab`.
 6. Register the run in `LAB_RUNS` in `scripts/render_artifacts.py`, and run that script to write
    the run's report into `docs/artifacts`. `tests/test_artifacts.py` fails while a
-   `fixtures/lab-<date>/<run>/pre` has no `LAB_RUNS` case. `lab_svg` there writes two sentences
-   by hand that no test reads, the header line on which runs add R3 and the footer line that
-   names the images: reread both.
+   `fixtures/lab-<date>/<run>/pre` has no `LAB_RUNS` case. Two sentences of the chart are
+   written by hand, as `R3_SENTENCE` (which runs add R3) and `IMAGES_SENTENCE` (which images the
+   runs used). `tests/test_artifacts.py` checks them against the fixtures, and fails while a run
+   in `LAB_RUNS` is missing from its list of the runs they were written for. Reread both
+   sentences, then add the run to that list.
 7. Add replay tests to `tests/test_lab_evidence.py`: the change comparison gives exactly the
    expect file's findings, the no-change and restored comparisons give none, and each
    `summary.txt` is what `link_pcap.py` reads from its `link.pcap`. The last holds once the

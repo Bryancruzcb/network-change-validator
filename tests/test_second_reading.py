@@ -26,7 +26,7 @@ from test_lab_evidence import SECOND_PLATFORM, UNNAMED_CONFIG_CHANGES, UNNAMED_S
 from ncv.cli import main
 from ncv.intent import ConfigRule, Intent, InterfaceRule
 from ncv.policy import evaluate
-from ncv.report import _not_checked_json
+from ncv.report import report_texts
 from ncv.schema import SECTIONS, validate_section
 from ncv.unchecked import not_checked
 
@@ -284,6 +284,10 @@ def _section(markdown: str) -> list[str]:
     return markdown[start : markdown.index("\n_ncv ", start)].rstrip("\n").split("\n")
 
 
+def _v_oper_rows(markdown: str) -> list[str]:
+    return [row for row in markdown.split("\n") if row.startswith("| V\\_OPER |")]
+
+
 def _v_oper(findings: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
     return [(f["device"], f["path"], f["why"]) for f in findings if f["policy_id"] == "V_OPER"]
 
@@ -323,8 +327,10 @@ def test_the_second_reading_imports_nothing_from_ncv_and_reads_ncvs_sections():
     assert second.SECTIONS == SECTIONS
 
 
-def test_ncvs_notes_and_v_oper_findings_are_the_second_readings_on_random_snapshots_in_memory():
-    """Each case is seeded by its number, so a failure names a case that reruns alone."""
+def test_ncvs_report_texts_are_the_second_readings_on_random_snapshots_in_memory():
+    """The two texts write_report writes, built in memory: report.json's not_checked and V_OPER
+    findings, and report.md's section and V_OPER rows. Each case is seeded by its number, so a
+    failure names a case that reruns alone."""
     shapes: Counter = Counter()
     for case in range(MEMORY_CASES):
         intent, pre, post = _case(random.Random(f"memory {case}"), raw=False, wide=case % 100 == 0)
@@ -333,10 +339,14 @@ def test_ncvs_notes_and_v_oper_findings_are_the_second_readings_on_random_snapsh
                 validate_section(name, section, name)
         built = _built(intent)
         want = second.reading(intent, pre, post)
-        got = _not_checked_json(not_checked(built, pre, post))
-        assert _ordered(got) == _ordered(want["not_checked"]), f"case {case}"
-        oper = [(f.device, f.path, f.why) for f in evaluate(built, pre, post) if f.policy_id == "V_OPER"]
-        assert oper == want["v_oper"], f"case {case}"
+        report_json, report_md = report_texts(
+            "random", evaluate(built, pre, post), not_checked(built, pre, post)
+        )
+        payload = json.loads(report_json)
+        assert _ordered(payload["not_checked"]) == _ordered(want["not_checked"]), f"case {case}"
+        assert _v_oper(payload["findings"]) == want["v_oper"], f"case {case}"
+        assert _section(report_md) == second.markdown(want["not_checked"]), f"case {case}"
+        assert _v_oper_rows(report_md) == second.v_oper_rows(want["v_oper"]), f"case {case}"
         shapes.update(_shapes(want["not_checked"], want["v_oper"]))
     assert {kind: shapes[kind] for kind in SHAPES if shapes[kind] < 100} == {}, shapes
 
@@ -374,8 +384,7 @@ def test_ncv_diffs_report_is_the_second_readings_on_random_snapshot_files(tmp_pa
     assert _v_oper(payload["findings"]) == want["v_oper"]
     markdown = (report / "report.md").read_text(encoding="utf-8")
     assert _section(markdown) == second.markdown(want["not_checked"])
-    rows = [row for row in markdown.split("\n") if row.startswith("| V\\_OPER |")]
-    assert rows == second.v_oper_rows(want["v_oper"])
+    assert _v_oper_rows(markdown) == second.v_oper_rows(want["v_oper"])
 
 
 PUBLISHED = list(UNNAMED_CONFIG_CHANGES)
@@ -434,5 +443,4 @@ def test_the_second_reading_of_the_demo_is_its_checked_in_report_with_its_one_v_
     assert _ordered(report["not_checked"]) == _ordered(want["not_checked"])
     assert _v_oper(report["findings"]) == want["v_oper"] != []
     assert _section(markdown) == second.markdown(want["not_checked"])
-    rows = [row for row in markdown.split("\n") if row.startswith("| V\\_OPER |")]
-    assert rows == second.v_oper_rows(want["v_oper"])
+    assert _v_oper_rows(markdown) == second.v_oper_rows(want["v_oper"])

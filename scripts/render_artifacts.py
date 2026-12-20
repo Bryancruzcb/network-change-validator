@@ -104,6 +104,15 @@ LAB_RUNS = (
 )
 CASES = (DEMO, *(case for case, _, _ in LAB_RUNS))
 
+# Two sentences of the lab chart that state facts about the runs: which runs add R3, and which
+# images the runs used. They are written by hand. tests/test_artifacts.py checks them against the
+# fixtures, and fails when a run joins LAB_RUNS until both have been reread.
+R3_SENTENCE = "The last two runs add R3: on IOSv, then on Catalyst 8000V."
+IMAGES_SENTENCE = (
+    "Three images (IOS XE 17.15 on IOL and on Catalyst 8000V, IOS 15.9 on IOSv), one simulated lab"
+    " — not routers in general."
+)
+
 
 def run_ncv_diff(case: Case, dest: Path) -> tuple[str, str]:
     """Write the case's report into dest and return the text of report.json and report.md."""
@@ -219,7 +228,7 @@ def lab_svg(runs: list[tuple[str, str, dict[str, Any]]]) -> str:
         f' font-weight="700">Lab evidence — {len(runs)} DevNet CML runs</text>',
         f'  <text x="24" y="56" font-size="13" font-family="{SANS}" fill="#cbd5e1">'
         "R1 and R2 are IOS XE 17.15 IOL in Cisco Modeling Labs 2.7.2 default-lab."
-        " The last two runs add R3: on IOSv, then on Catalyst 8000V.</text>",
+        f" {esc(R3_SENTENCE)}</text>",
         f'  <text x="24" y="76" font-size="13" font-family="{SANS}" fill="#cbd5e1">'
         "Sanitized captures replayed by tests/test_lab_evidence.py.</text>",
         f'  <text x="24" y="96" font-size="12" font-family="{SANS}" fill="#94a3b8">'
@@ -254,8 +263,7 @@ def lab_svg(runs: list[tuple[str, str, dict[str, Any]]]) -> str:
         f'  <text x="24" y="{height - 26}" font-size="11" font-family="{SANS}" fill="#64748b">'
         "Rows are the findings ncv wrote from the sanitized captures under fixtures/lab-*.</text>",
         f'  <text x="24" y="{height - 10}" font-size="11" font-family="{SANS}" fill="#64748b">'
-        "Three images (IOS XE 17.15 on IOL and on Catalyst 8000V, IOS 15.9 on IOSv), one simulated lab"
-        " — not routers in general.</text>",
+        f"{esc(IMAGES_SENTENCE)}</text>",
     ]
     return _svg(height, "Lab evidence findings", "#f8fafc", body)
 
