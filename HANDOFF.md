@@ -16,15 +16,17 @@ done and published, and so are the script fixes that session asked for. Bryan th
 things from the list of what ncv does not compare, and both are built: an interface status rule
 (PR #29) and two notes in the report (PR #30). He then asked for a third note, the interfaces
 whose status changed with no status rule naming them, and it is built too (PR #31). He then said
-"do what is left": the next lab run is prepared (PR #32) and waits for him to run it, and the
-small ideas from the reviews are being built in turn. What is left is under "Open", and most
+"do what is left": the next lab run is prepared (PR #32) and waits for him to run it, the
+pcap tools now compare bytes (PR #33), and the other small ideas from the reviews are being
+built in turn. What is left is under "Open", and most
 of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #32 (2026-12-19 and 2026-12-20): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #33 (2026-12-19 and 2026-12-20): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
-intent" section with its three notes, and the next lab run's prediction of a `V_OPER` finding.
-There are 1859 tests and no open PRs. The lab session ran on 2026-12-19 from
+intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding, and
+packet summaries whose marks compare bytes. There are 1888 tests and no open PRs. The lab
+session ran on 2026-12-19 from
 18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
 0, and the run gave exactly the nine findings predicted. It was also the first run on real
 devices of `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and
@@ -35,7 +37,8 @@ devices only. PR #29 touched no lab either: `V_OPER` is checked by replaying the
 captures. Nor did PR #30: its counts are checked on the published captures' configs. Nor did
 PR #31: its list is checked by replaying the same captures. Nor did PR #32: its
 prediction is checked on synthetic snapshots and by replaying the 2026-12-19 captures, and its
-script changes on stand-ins for the lab.
+script changes on stand-ins for the lab. Nor did PR #33: its marks are checked on the four
+published packet captures, whose summaries came out unchanged.
 
 **Next steps, in order.**
 
@@ -78,7 +81,7 @@ script changes on stand-ins for the lab.
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #32 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #33 went in this way, so their hashes match on `main`.
 
 **Gotchas.**
 
@@ -115,7 +118,7 @@ script changes on stand-ins for the lab.
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1859. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1888. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** The lab session in step 9, before the reservation ends. Whether to find
@@ -238,6 +241,12 @@ model mix after each run.
   intent and expect file before any prompt, and `scripts/lab/sweep.sh` holds the stale-claim
   search. No recorded file, report, or chart changed. It went in as a fast-forward. See
   "PR #32, the next run predicts a status finding".
+- PR #33 makes the pcap tools compare bytes. `bgp_pcap.py` marks a segment
+  `(retransmission)` only when its bytes equal the bytes first seen at those positions, and a
+  segment whose bytes differ gets an `(overlap: ...)` mark. A frame the capture cut short is
+  refused with exit 2. `scripts/lab/regen_summaries.py` lists every published capture with the
+  tool that wrote its summary, and checks or rewrites them in one command. No published
+  summary changed. It went in as a fast-forward. See "PR #33, pcap marks that compare bytes".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -1505,7 +1514,7 @@ Checked:
   another VLAN, a new SYN, a FIN sent again, and a bare ACK.
 - `tests/test_lab_evidence.py` pins which segments are marked in both captures, and checks
   that each of the five carries exactly the bytes its flow sent before at those positions. The
-  tool itself does not compare bytes.
+  tool itself did not compare bytes then. Since PR #33 it does.
 - The code review worked the five lines out again from the pcaps' sequence numbers, compared
   the tool with a brute-force model on random segments, and ran 35 single edits against the
   suite. What it found unpinned now has a test: a FIN and a bare ACK, two flows that differ only
@@ -1513,8 +1522,8 @@ Checked:
 
 What the mark cannot say:
 
-- It compares positions, not content. A segment that reuses positions with other bytes would
-  still be marked.
+- It compared positions, not content: a segment that reused positions with other bytes would
+  still have been marked. PR #33 changed that.
 - A capture cannot count bytes it never showed. A resend of bytes sent before the capture began,
   or whose first copy never reached the capture point, gets no mark, or a partial one when the
   segment also holds bytes the capture did show.
@@ -1936,6 +1945,55 @@ recorded captures only. One thing the plan had wrong about bash: a stop on an un
 exits 127 on bash 5.3, not 1, so the session table calls such a run `unexpected (127)` and
 names no step.
 
+### PR #33, pcap marks that compare bytes
+
+`bgp_pcap.py` marked a segment `(retransmission)` when its payload sat at sequence positions
+its flow had already shown. It did not compare the bytes. Tests rebuilt the bytes of five
+published marks, and a new capture's marks would have gone unchecked. PR #33 makes the tool
+compare. Nothing here touched a lab, and no published summary changed.
+
+- **The mark.** For each flow the tool keeps the bytes first seen at each position
+  (`Flow.first`: sorted pieces that never overlap, with touching pieces joined). A segment
+  whose every payload byte sits at a position seen before and equals the byte first seen there
+  is marked `(retransmission)`. One that repeats some bytes that way and adds new ones is
+  marked `(retransmission of N of M bytes)`. One with any byte that differs is marked
+  `(overlap: N of M bytes at positions seen before, D of them different)` and is not called a
+  retransmission. The bytes first seen stay the reference.
+- **A SYN's payload.** A SYN uses one sequence number itself, so its payload counts from the
+  number above it (RFC 9293, section 3.1). The first build put it one position too low. The
+  code review found that with a model of its own that followed the RFC. No published segment
+  is a SYN with payload.
+- **A cut-short frame is refused.** `pcap_frames` stops with exit 2 when a record holds fewer
+  bytes than the frame had on the wire, and names the frame and both lengths. It covers every
+  frame, because one cut inside its headers could not be told apart. `link_pcap.py` reads
+  through the same function. No frame in the four published captures is cut: the snap length
+  is 65,535 bytes and the largest frame is 187.
+- **The keep-alive text.** The docstring said a TCP keep-alive probe repeats one old byte. RFC
+  9293 section 3.8.4 says it carries no data, or one garbage byte. The text and its test now
+  follow the RFC.
+- **`scripts/lab/regen_summaries.py`.** One table of every published `<run>-pcap` directory
+  and the tool that wrote its `summary.txt`. `--check` exits 0 when each summary is what its
+  tool reads today, and 1 with the name of each that is not. Without `--check` it rewrites
+  those. It exits 2 and writes nothing when a tool refuses a capture, when a table row has no
+  `link.pcap`, or when a `*-pcap` directory with a `link.pcap` is not in the table. It
+  compares bytes, and takes CRLF for LF because a Windows checkout has CRLF working files.
+
+The four published summaries came out byte for byte as published: 28 marked lines, 11 on
+payload and 17 on bare SYNs, and none with the overlap mark. Each `SOURCE.md` beside the
+captures gained a few words and one dated sentence that say so.
+
+The reviews. The plan review counted the 28 marks where the plan said five, found that tests
+already held every summary to its tool, measured that no published frame is cut short, and
+showed that a plain random generator let 10 of 19 single edits survive, all of which a
+generator that forces the rare cases caught. The code review found the SYN bug above, and
+that an unreadable or unwritable summary ended in a traceback with exit 1, the exit that
+means a summary differs. It ran 40,000 random cases against the fixed tool with a model of
+its own, with no mismatch. Of 98 bugs planted on a copy, 11 survived the first suite. One is
+equivalent, and the other 10 have tests now.
+
+Not verified: the overlap mark and the refusal on a real capture. No published capture holds
+either case.
+
 ## Test count
 
 **1800 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
@@ -2216,14 +2274,27 @@ script's list. In `tests/test_lab_evidence.py`, a net 3: no recorded intent or p
 a status, the three next predictions name exactly one, and the two replays. On Windows the 40
 bash tests skip. That made 1859.
 
+PR #33 adds 29. In `tests/test_bgp_pcap.py`, a net 20: the mark for the same positions with
+the same bytes and with a byte changed; the first bytes staying the reference; a resend across
+the middle of the sequence space; flows that differ only by a port; a SYN's payload counted
+from the number above it; a SYN or FIN sent again; the keep-alive probe by the byte it
+carries; a cut-short frame refused, and a record whose original length is below its captured
+length still read; the seeded check against a brute-force model, with a floor for each rare
+case; and pieces that touch joined, counted across holes, and left unchanged, in place of
+three tests of the range helpers that are gone. In `tests/test_link_pcap.py`, 1: the refusal
+through `link_pcap.py`. In `tests/test_lab_evidence.py`, 8: the script's table equals the
+published `*-pcap` directories, every published summary is what its tool reads, and on
+temporary copies its rewrite, its line endings, a missing summary, a directory not in the
+table, an unreadable file, and a refused capture. That made 1888.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1759 passed, 100 skipped (on Windows: 1629 passed, 230 skipped;
-                                       # with the lab extra installed: 1859 passed)
+python3 -m pytest                      # 1788 passed, 100 skipped (on Windows: 1658 passed, 230 skipped;
+                                       # with the lab extra installed: 1888 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2388,11 +2459,16 @@ What is open:
   not yet captured write in a form of their own. A rule also replaces free text that follows its
   words, as in a description. Read every new capture's configs before publishing it, line by line
   for a platform no capture has come from yet.
-- **The pcap summaries' retransmission mark goes by position, not content** (`scripts/lab/
-  bgp_pcap.py`): it cannot mark a resend of bytes the capture never showed, and a segment that
-  reused positions with other bytes would still be marked. The five published marks are checked
-  byte for byte in `tests/test_lab_evidence.py`. A new capture's marks are not, until a test
-  like those is written for it. See "PR #26, retransmissions that TCP repacketized".
+- **What a pcap summary's retransmission mark cannot say** (`scripts/lab/bgp_pcap.py`): since
+  PR #33 it compares the bytes first seen at each position, so a segment that reuses positions
+  with other bytes gets the `(overlap: ...)` mark and not `(retransmission)`. It still cannot
+  mark a resend of bytes the capture never showed. And `(retransmission)` is what a resend
+  looks like, not proof of one: a BGP KEEPALIVE is the same 19 bytes every time, so a new one
+  at old positions reads the same. A SYN or FIN that rides on a segment with payload is not
+  recorded, so the same flag sent again alone is not marked. Positions count as a signed
+  32-bit distance from a flow's first sequence number. No published line carries the overlap
+  mark and no published frame is cut short, so that mark and the refusal have met no capture.
+  See "PR #33, pcap marks that compare bytes".
 - **What ncv does not compare**: OSPF DR and BDR roles, TCP connections and ports, config lines
   no rule names, and devices the intent does not list. An interface's up or down state is
   compared only where an interface rule names `oper_status` (PR #29); no recorded intent does.
@@ -2531,11 +2607,10 @@ whole session with exit 3 (about 25 lines in `check_findings.py`, a test, and a 
 expect line that can hold a path with a space, for a finding on a virtual link, which would
 loosen the three-field check that catches typos; and a summary of the `{"interfaces": ...}`
 evidence in `render_artifacts.py`, needed only if a published report ever holds a rule that
-names no interface. From PR #26's reviews: a byte comparison inside the decoder, so a marked
-segment is known to repeat what was sent; a mark per BGP message in place of one per segment;
-a seeded test that holds the decoder to a brute-force model; one script that regenerates every
-published summary and fails when one differs; and a refusal of a pcap whose frames were cut
-short by the capture's length limit. From PR #27's reviews: a session step that keeps password-masked extracts of Unicon's transcripts
+names no interface. From PR #26's reviews, of which PR #33 built the other four: a mark per BGP
+message in place of one per segment, left because it rewrites the published summaries and
+answers no question a run has asked. From PR #27's reviews: a session step that keeps
+password-masked extracts of Unicon's transcripts
 under `output/lab`, since three claims in the 2026-12-19 note rest on files in `/tmp` (about 60
 lines); and the chart's sentence on which runs add R3, and its list of images, built from
 `LAB_RUNS` in place of two hand-written lines (about 15 lines). Two more are
@@ -2581,7 +2656,12 @@ committed pair together, and its real use is a draft corrected mid-session on a 
 no capture, which waits for a lab. From PR #32's reviews: the intent and expect file parsed
 before any prompt, not only found; a row in the session table for a run that an unset variable
 stopped, which bash 5.3 exits with 127; and a way to keep a password that is a common word
-from tripping the log warning on ordinary text.
+from tripping the log warning on ordinary text. From PR #33's reviews: a SYN or FIN that rides
+on payload recorded, so the same flag sent again alone is marked; a warning from the run
+scripts when a pcap tool exits 2, since `cap_stop` ignores that exit and the refusal line
+lands in the run's `-pcap.txt`; the position of the first byte that differs, in an overlap
+mark; IPv4 fragments after the first left out; and a 2^31 window and two flows that differ
+only by a port in the seeded generator.
 
 Three comment lines in recorded files are out of date by one line since PR #32, and were left
 as made. Line 10 of `fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml` and of
