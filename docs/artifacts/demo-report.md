@@ -14,4 +14,9 @@ Findings: **9**
 | V\_DRIFT | r1 | config.running.must\_include | required line missing: ntp server 192.0.2.1 |
 | V\_DRIFT | r1 | config.running.must\_absent | forbidden line present: username leftover privilege 15 |
 
+Not checked by this intent (not findings, and not a complete list):
+
+- Devices in the snapshots that the intent does not list: none
+- Config lines that differ between the snapshots and that no rule names: none
+
 _ncv 0.1.0, report format 1._

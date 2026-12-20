@@ -91,6 +91,11 @@ Findings: **9**
 | V_DRIFT | r1 | config.running.must_include | required line missing: ntp server 192.0.2.1 |
 | V_DRIFT | r1 | config.running.must_absent | forbidden line present: username leftover privilege 15 |
 
+Not checked by this intent (not findings, and not a complete list):
+
+- Devices in the snapshots that the intent does not list: none
+- Config lines that differ between the snapshots and that no rule names: none
+
 _ncv 0.1.0, report format 1._
 ```
 
@@ -124,6 +129,46 @@ remove reports from a previous run.
 
 Both reports record the JSON format version and the `ncv` version that wrote them.
 `python3 -m ncv --version` prints the same version (`0.1.0` today).
+
+### What a report says the intent did not check
+
+Every report has a section after its findings headed "Not checked by this intent". It is not
+a finding, and it changes neither the exit code nor what `ncv diff` prints. It holds two notes:
+
+- The devices in the snapshots that the intent does not list.
+- For each device the intent lists, how many running-config lines differ between the
+  snapshots with no config rule naming them, as lines added and lines removed. A device
+  whose running-config is not in both snapshots is listed as not compared, never as
+  unchanged.
+
+`report.json` holds the same notes under `not_checked`: every unlisted device, and for each
+intent device its two counts, or `null` when it was not compared. The report gives counts
+and never the lines, because a changed line can hold a secret.
+
+The count compares lines with their leading and trailing spaces trimmed, keeps duplicates,
+and ignores order. It skips three kinds of line: blank lines, lines that start with `!`, and
+the `Current configuration : <n> bytes` line. These come from the published IOS and IOS XE
+captures. In all 60 of their configs, every line the count skips is blank, a bare `!`, the
+`! Last configuration change at` stamp, or the size line. A line a config rule names is left
+out when it appears or disappears, since the rule reports that. One copy more or fewer of a
+named line is counted, because the rule compares a set of lines and cannot see it.
+
+In the published lab runs, R1's count is the change the operator made: the `shutdown` line,
+or the ACL and the line that applies it. The 2026-09-18 change is the one line a rule names,
+so it counts 0. Against `restored`, every count is 0.
+
+What the count cannot see:
+
+- A line moved to another interface or block counts as nothing. Trimming drops the
+  indentation that places a line in its block, and order is ignored.
+- A changed value counts as one line added and one removed.
+- A banner line that starts with `!` is skipped, even when its text changed.
+- In a sanitized capture a secret reads `<removed>` on both sides, so a changed password is
+  invisible there.
+- The three skipped kinds were chosen from IOS and IOS XE captures only.
+
+The section is not a list of everything ncv leaves out. The OSPF DR and BDR roles and the BGP
+TCP ports in the live-lab notes below are two things no part of a report covers.
 
 ### Live lab (Cisco DevNet CML)
 
@@ -203,7 +248,8 @@ captured the R1-R2 link:
 Neither second-platform run has a packet capture. In both, R3's end of the link stayed up and
 R3 kept its connected 10.1.3.0/24, which is why each gave nine findings and not ten. In both,
 R2 lost three routes it had learned through R1, with no finding, because the intent does not
-list R2.
+list R2. Each report names R2 under "Not checked by this intent" as a device the intent does
+not list.
 
 The 2026-12-19 run is the same run with a Catalyst 8000V as R3. Its intent and predicted
 findings were merged before it ran (PR #16, with the OSPF lines rewritten for the
@@ -227,6 +273,9 @@ flowchart TB
     S["snapshot dir<br/>ospf.json  bgp.json  routing.json<br/>interface.json  config.json"] --> L[ncv/schema.py]
     L --> P
     P --> R["report.json + report.md"]
+    I --> U["ncv/unchecked.py<br/>what the intent did not check"]
+    L --> U
+    U --> R
 
     subgraph offline["Default / CI — no SSH, no pyATS"]
         F[fixtures/pre and fixtures/post]
@@ -392,7 +441,8 @@ CI runs both Ruff checks, the test suite, and the fixture diff gates on Ubuntu
 (Python 3.10 and 3.12) and Windows (Python 3.11), always with pyATS and Genie
 absent so the offline path is what gets exercised. The fixture diff fails when a
 finding's device, path, or why differs from the checked-in
-[demo report](docs/artifacts/demo-report.json). Each job publishes the findings
-table from its own fixture gate to the run summary.
+[demo report](docs/artifacts/demo-report.json). Each job publishes the report from its
+own fixture gate to the run summary: the findings table and the note on what the intent did
+not check.
 
 For an interview walkthrough, see [docs/EXPLAIN.md](docs/EXPLAIN.md).

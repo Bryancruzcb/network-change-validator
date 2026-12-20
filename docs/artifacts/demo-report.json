@@ -10,6 +10,19 @@
     "V_OPER": 1,
     "V_DRIFT": 2
   },
+  "not_checked": {
+    "devices": [],
+    "config_lines": {
+      "r1": {
+        "added": 0,
+        "removed": 0
+      },
+      "r2": {
+        "added": 0,
+        "removed": 0
+      }
+    }
+  },
   "findings": [
     {
       "policy_id": "V_ADJ",

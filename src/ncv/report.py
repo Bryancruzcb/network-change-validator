@@ -2,17 +2,25 @@ from __future__ import annotations
 
 import html
 import json
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .policy import Finding, findings_to_dicts
+from .unchecked import ConfigChange, ConfigNotCompared, NotChecked
 
-# Bump only when the JSON layout changes in a way a reader must notice.
+# Bump only when the JSON layout changes in a way a reader must notice. An added key is not such
+# a change: a reader that does not know it can skip it.
 REPORT_VERSION = 1
 
+# The Markdown lists at most this many unlisted devices; report.json holds every one.
+MAX_LISTED = 20
 
-def write_report(out_dir: str | Path, intent_id: str, findings: list[Finding]) -> Path:
+
+def write_report(
+    out_dir: str | Path, intent_id: str, findings: list[Finding], not_checked: NotChecked
+) -> Path:
     root = Path(out_dir)
     root.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {
@@ -21,6 +29,7 @@ def write_report(out_dir: str | Path, intent_id: str, findings: list[Finding]) -
         "intent_id": intent_id,
         "finding_count": len(findings),
         "by_policy": _count(findings),
+        "not_checked": _not_checked_json(not_checked),
         "findings": findings_to_dicts(findings),
     }
     json_path = root / "report.json"
@@ -35,6 +44,7 @@ def write_report(out_dir: str | Path, intent_id: str, findings: list[Finding]) -
             md.append(
                 "| " + " | ".join(_escape(value) for value in (f.policy_id, f.device, f.path, f.why)) + " |"
             )
+    md += ["", *_not_checked_markdown(not_checked)]
     md += ["", f"_ncv {__version__}, report format {REPORT_VERSION}._"]
     (root / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     return json_path
@@ -52,8 +62,55 @@ def _count(findings: list[Finding]) -> dict[str, int]:
     return out
 
 
+def _not_checked_json(not_checked: NotChecked) -> dict[str, Any]:
+    return {
+        "devices": list(not_checked.devices),
+        "config_lines": {
+            entry.device: (
+                {"added": entry.added, "removed": entry.removed} if isinstance(entry, ConfigChange) else None
+            )
+            for entry in not_checked.config
+        },
+    }
+
+
+def _not_checked_markdown(not_checked: NotChecked) -> list[str]:
+    """Each device has a sub-bullet of its own, so no name can pass for a second entry, and
+    `none` comes from the data being empty, never from the text."""
+    devices = not_checked.devices
+    lines = [
+        "Not checked by this intent (not findings, and not a complete list):",
+        "",
+        f"- Devices in the snapshots that the intent does not list: {len(devices) if devices else 'none'}",
+        *(f"  - {_escape(name)}".rstrip() for name in devices[:MAX_LISTED]),
+    ]
+    if len(devices) > MAX_LISTED:
+        lines.append(f"  - and {len(devices) - MAX_LISTED} more (all in report.json)")
+    listed = [
+        entry
+        for entry in not_checked.config
+        if isinstance(entry, ConfigNotCompared) or entry.added or entry.removed
+    ]
+    heading = "- Config lines that differ between the snapshots and that no rule names:"
+    lines.append(heading if listed else f"{heading} none")
+    lines += [f"  - {_escape(entry.device)}: {_config_counts(entry)}" for entry in listed]
+    return lines
+
+
+def _config_counts(entry: ConfigChange | ConfigNotCompared) -> str:
+    if isinstance(entry, ConfigNotCompared):
+        return "not compared (no running-config in both snapshots)"
+    return f"{entry.added} added, {entry.removed} removed"
+
+
 def _escape(value: str) -> str:
-    text = html.escape(value).replace("\n", " ").replace("\r", " ")
+    """Text safe to place in one Markdown line or table cell: control characters and the Unicode
+    line separators become spaces, HTML is escaped, and Markdown's markup characters are
+    backslash-escaped."""
+    text = "".join(
+        " " if unicodedata.category(char) == "Cc" or char in "\u2028\u2029" else char for char in value
+    )
+    text = html.escape(text)
     for char in ("\\", "`", "*", "_", "[", "]", "|", "#"):
         text = text.replace(char, "\\" + char)
     return text

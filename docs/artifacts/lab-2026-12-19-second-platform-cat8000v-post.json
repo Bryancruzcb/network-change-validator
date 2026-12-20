@@ -7,6 +7,21 @@
     "V_ADJ": 4,
     "V_ROUTE": 5
   },
+  "not_checked": {
+    "devices": [
+      "R2"
+    ],
+    "config_lines": {
+      "R1": {
+        "added": 1,
+        "removed": 0
+      },
+      "R3": {
+        "added": 0,
+        "removed": 0
+      }
+    }
+  },
   "findings": [
     {
       "policy_id": "V_ADJ",

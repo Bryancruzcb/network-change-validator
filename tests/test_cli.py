@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from importlib.metadata import version
 
 import pytest
@@ -46,6 +47,116 @@ def test_diff_demo_exits_one(tmp_path, root):
     expected = json.loads(expected_path.read_text(encoding="utf-8"))["findings"]
     assert [finding_identity(row) for row in got] == [finding_identity(row) for row in expected]
     assert check_findings(["check_demo_findings.py", str(report_json), str(expected_path)]) == 0
+
+
+def _diff_demo(root, tmp_path, post):
+    report = tmp_path / "report"
+    code = main(
+        [
+            "diff",
+            str(root / "fixtures" / "pre"),
+            str(root / "fixtures" / post),
+            "--intent",
+            str(root / "intents" / "demo.yaml"),
+            "--report",
+            str(report),
+        ]
+    )
+    return code, report
+
+
+NOT_CHECKED_NONE = [
+    "Not checked by this intent (not findings, and not a complete list):",
+    "",
+    "- Devices in the snapshots that the intent does not list: none",
+    "- Config lines that differ between the snapshots and that no rule names: none",
+]
+
+
+@pytest.mark.parametrize("post,code,count", [("post", 1, 9), ("pre", 0, 0)])
+def test_diff_writes_the_not_checked_section_and_keeps_its_exit_code_and_output(
+    tmp_path, root, capsys, post, code, count
+):
+    """The section is a note, not a finding: the exit code and what ncv diff prints are what they
+    were before it. The demo's two changed config lines are both named by rules, so nothing is
+    left to count on either pair."""
+    got, report = _diff_demo(root, tmp_path, post)
+    assert got == code
+    assert json.loads(capsys.readouterr().out) == {
+        "report": str(report / "report.json"),
+        "finding_count": count,
+    }
+    payload = json.loads((report / "report.json").read_text(encoding="utf-8"))
+    assert payload["not_checked"] == {
+        "devices": [],
+        "config_lines": {"r1": {"added": 0, "removed": 0}, "r2": {"added": 0, "removed": 0}},
+    }
+    md = (report / "report.md").read_text(encoding="utf-8")
+    assert "\n".join(NOT_CHECKED_NONE) + "\n\n_ncv " in md
+
+
+SECRET = "s3cr3t-made-up-0d9f"
+NOT_CHECKED_LINE = re.compile(
+    r"Not checked by this intent \(not findings, and not a complete list\):"
+    r"|- Devices in the snapshots that the intent does not list: (none|[0-9]+)"
+    r"|  - R2"
+    r"|- Config lines that differ between the snapshots and that no rule names:( none)?"
+    r"|  - R[13]: [0-9]+ added, [0-9]+ removed"
+    r"|  - R[13]: not compared \(no running-config in both snapshots\)"
+)
+
+
+def _write_snapshot(path, running_r1):
+    path.mkdir()
+    sections = {
+        "ospf": {"R1": {"neighbors": {}}, "R2": {"neighbors": {}}},
+        "config": {"R1": {"running": running_r1}},
+    }
+    for name, section in sections.items():
+        (path / f"{name}.json").write_text(json.dumps(section), encoding="utf-8")
+
+
+def test_a_changed_config_line_that_holds_a_secret_reaches_no_output(tmp_path, capsys):
+    """A made-up secret sits in a line that changes between the snapshots, on a device the intent
+    lists. The report counts the change, and the secret is in neither report file, nor in what
+    ncv prints. Each check reads a flag, so a failure cannot print the line either."""
+    base = "hostname R1\ninterface Ethernet0/1\n ip address 10.0.0.1 255.255.255.0\n"
+    _write_snapshot(tmp_path / "pre", base + f"username ops secret 9 {SECRET}-old\n")
+    _write_snapshot(tmp_path / "post", base + f"username ops secret 9 {SECRET}-new\n")
+    intent = tmp_path / "intent.yaml"
+    intent.write_text("intent_id: secret\nversion: 1\ndevices: [R1, R3]\n", encoding="utf-8")
+    report = tmp_path / "report"
+    code = main(
+        [
+            "diff",
+            str(tmp_path / "pre"),
+            str(tmp_path / "post"),
+            "--intent",
+            str(intent),
+            "--report",
+            str(report),
+        ]
+    )
+    assert code == 1  # R3, listed and in neither snapshot, is a V_DRIFT finding
+    printed = capsys.readouterr()
+    outputs = {
+        "report.json": (report / "report.json").read_text(encoding="utf-8"),
+        "report.md": (report / "report.md").read_text(encoding="utf-8"),
+        "stdout": printed.out,
+        "stderr": printed.err,
+    }
+    leaked = sorted(name for name, text in outputs.items() if SECRET in text)
+    assert leaked == [], "the made-up secret reached these outputs"
+    not_checked = json.loads(outputs["report.json"])["not_checked"]
+    assert set(not_checked) == {"devices", "config_lines"}
+    assert not_checked["devices"] == ["R2"]
+    assert not_checked["config_lines"] == {"R1": {"added": 1, "removed": 1}, "R3": None}
+    for counts in not_checked["config_lines"].values():
+        assert counts is None or all(type(value) is int for value in counts.values())
+    md = outputs["report.md"].split("\n")
+    section = md[md.index(NOT_CHECKED_NONE[0]) : md.index(f"_ncv {__version__}, report format 1._") - 1]
+    shapes = [bool(line == "" or NOT_CHECKED_LINE.fullmatch(line)) for line in section]
+    assert shapes == [True] * len(section) and len(section) == 7
 
 
 @pytest.mark.parametrize("field", ["device", "path", "why"])

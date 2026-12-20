@@ -11,6 +11,7 @@ from .policy import evaluate
 from .report import write_report
 from .schema import LEARNED_FEATURES
 from .snapshot import copy_snapshot, load_snapshot
+from .unchecked import not_checked
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -58,7 +59,7 @@ def _diff(args: argparse.Namespace) -> int:
     pre = load_snapshot(args.pre)
     post = load_snapshot(args.post)
     findings = evaluate(intent, pre, post)
-    path = write_report(args.report, intent.intent_id, findings)
+    path = write_report(args.report, intent.intent_id, findings, not_checked(intent, pre, post))
     print(json.dumps({"report": str(path), "finding_count": len(findings)}, indent=2))
     return 1 if findings else 0
 

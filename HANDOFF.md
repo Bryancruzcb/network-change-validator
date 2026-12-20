@@ -13,20 +13,22 @@ Read this section first. The rest of the file is the full record.
 
 **Goal.** Close the items under "Open". The work that needed no lab and the one lab session are
 done and published, and so are the script fixes that session asked for. Bryan then chose two
-things from the list of what ncv does not compare: an interface status rule, built in PR #29,
-and two notes in the report, which are the next step.
+things from the list of what ncv does not compare, and both are built: an interface status rule
+(PR #29) and two notes in the report (PR #30). Nothing is in progress. What is left is under
+"Open", and most of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #29 (2026-12-19 and 2026-12-20): OSPF neighbors
-keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence,
-the script fixes, and the interface status rule (`V_OPER`). There are 1414 tests and no
-open PRs. The lab session ran on 2026-12-19 from 18:52 to 19:04 PT. Its
-three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited 0, and the run gave
-exactly the nine findings predicted. It was also the first run on real devices of
-`operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and of the
-sanitizer's `license udi` rule. The connect guard refused none of the run's nine connects. Its
-refusals are still checked offline only, because no router was at a prompt it refuses. PR #28
-touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock devices only.
-PR #29 touched no lab either: `V_OPER` is checked by replaying the published captures.
+**Where things stand.** `main` holds PRs #25 to #30 (2026-12-19 and 2026-12-20): OSPF neighbors
+keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
+script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
+intent" section. There are 1533 tests and no open PRs. The lab session ran on 2026-12-19 from
+18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
+0, and the run gave exactly the nine findings predicted. It was also the first run on real
+devices of `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and
+of the sanitizer's `license udi` rule. The connect guard refused none of the run's nine
+connects. Its refusals are still checked offline only, because no router was at a prompt it
+refuses. PR #28 touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock
+devices only. PR #29 touched no lab either: `V_OPER` is checked by replaying the published
+captures. Nor did PR #30: its counts are checked on the published captures' configs.
 
 **Next steps, in order.**
 
@@ -43,7 +45,7 @@ PR #29 touched no lab either: `V_OPER` is checked by replaying the published cap
    and the two report notes (devices the intent does not list, and a count of config lines no
    rule names). OSPF DR and BDR roles and TCP connections and ports stay out, as recommended.
    - *The interface status rule.* Done in PR #29. See "PR #29, an interface status rule".
-   - *The report notes.* Next. The reviewed plan is recorded under "Open".
+   - *The report notes.* Done in PR #30. See "PR #30, what the intent did not cover".
 8. *Parked until another lab exists:* NX-OS evidence (the sandbox's NX-OS 9000v never booted,
    probably because of its AMD host) and the SSH path (the sandbox routers have SSH off). Also
    `add-r3`'s link-packet check from CML statistics: build it only if CML 2.7's API field names
@@ -57,7 +59,7 @@ PR #29 touched no lab either: `V_OPER` is checked by replaying the published cap
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #29 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #30 went in this way, so their hashes match on `main`.
 
 **Gotchas.**
 
@@ -91,7 +93,7 @@ PR #29 touched no lab either: `V_OPER` is checked by replaying the published cap
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1414. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1533. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** Whether to find another lab for NX-OS and the SSH path. The decision in step
@@ -191,6 +193,12 @@ model mix after each run.
   intent names it, so no published lab finding changed. The demo intent names it, and the demo
   now gives 9 findings in five classes. Checked by replaying the published captures. It went in
   as a fast-forward. See "PR #29, an interface status rule".
+- PR #30 adds a section to every report, "Not checked by this intent". It names the devices in
+  the snapshots that the intent does not list, and counts, per intent device, the config lines
+  that differ between the two snapshots and that no rule names. These are not findings: the
+  exit code and the findings do not change. It gives counts and never lines. The ten reports in
+  `docs/artifacts` were rebuilt; the charts did not change. The report format stays 1. It went
+  in as a fast-forward. See "PR #30, what the intent did not cover".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -1706,9 +1714,57 @@ Not verified: the rule in a live session. No intent named `oper_status` before a
 `V_OPER` finding was ever predicted. Any status word other than `up` and `down`: no capture
 holds one. NX-OS, as everywhere.
 
+### PR #30, what the intent did not cover
+
+In both second-platform runs R2 lost three routes with no finding, because the intent lists R1
+and R3. And in every run the operator's own change is a config line no rule names. Bryan chose
+to have the report say both, as notes and not as findings.
+
+- **The calculation.** `not_checked(intent, pre, post)` in `src/ncv/unchecked.py` returns a
+  frozen `NotChecked`: the devices in either snapshot that the intent does not list, and for
+  each intent device the number of config lines added and removed. It returns counts only. No
+  config line leaves it, because a changed line can hold a secret.
+- **What is counted.** Lines are trimmed and counted with duplicates kept. A set is wrong: in
+  three published runs (2026-09-12 routes and ospf, 2026-11-21 bgp-vrf) the added line is
+  `shutdown` under one interface while another already has it. Left out: blank lines, lines
+  that start with `!`, and the line `Current configuration : <n> bytes`. Those are the lines
+  that change by themselves in the published IOS and IOS XE captures. With them left out, every
+  restored comparison counts 0.
+- **Lines a rule names.** A named line is left out only when the rule could see the change,
+  which means the line appeared or vanished. The config rules compare a set, so a second copy
+  of a named line is invisible to them, and the count keeps that. The plan review found the
+  case in a published config: in 2026-11-21 bgp-vrf, `neighbor 1.1.1.2 remote-as 65002` is
+  named by a rule and sits twice in R1's config, and removing one copy gives no `V_DRIFT`.
+- **A missing config is not "no change".** An intent device with no running-config in both
+  snapshots is reported as not compared: `null` in the JSON, and "not compared" in the
+  Markdown. The plan's first form printed `none` there. It is a type of its own,
+  `ConfigNotCompared`, beside `ConfigChange`, so it cannot pass for two zero counts.
+  `NotChecked.config` holds one of the two for every intent device, in intent order.
+- **The report.** `report.json` gains one key, `not_checked`, with `devices` and
+  `config_lines`. `report.md` gains the section after the findings, with one sub-bullet per
+  device. `none` is chosen from the data being empty, never from the text, so a device named
+  `none` or an empty name cannot fake it. Device names are snapshot keys and so untrusted:
+  each goes through `_escape`, which now also turns control characters and the line separators
+  U+2028 and U+2029 into spaces. More than 20 unlisted devices are cut short in the Markdown
+  with a count; the JSON holds them all. `write_report` takes the new argument with no
+  default. `REPORT_VERSION` stays 1: a key was added and none changed, and a test pins the key
+  list.
+- **What did not change.** The exit code, what `ncv diff` prints, the findings, and both
+  charts. CI's demo check and `scripts/lab/check_findings.py` read findings by key and pass on
+  the new reports.
+
+On the published runs: R2 is the one unlisted device, in the two second-platform runs. In post,
+R1 counts 1 added line in five runs (the `shutdown`), 0 in 2026-09-18 bgp (a rule names its
+`neighbor ... shutdown`), 5 in 2026-11-20 and 4 in the two 2026-11-21 ACL runs. Every other
+device and every restored comparison counts 0. The demo counts 0: rules name both of its
+changed lines. A test holds every one of these numbers.
+
+Not verified: a config from any platform but IOS XE and IOS, as the "Open" bullet says. A
+device name that looks like a URL can still render as a link on GitHub.
+
 ## Test count
 
-**1414 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1533 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1929,14 +1985,31 @@ every intent device in all nine runs, and that no recorded or prepared intent na
 and no expect file predicts `V_OPER`. In `tests/test_artifacts.py`, 3, the demo's documents. One
 existing test was renamed for five classes and one selects its `V_ERR` finding. That made 1414.
 
+PR #30 adds 119. In `tests/test_unchecked.py`, a new file, 57: unlisted devices from either
+snapshot, sorted and named once; the count as a multiset with order and indentation ignored (8
+cases); the three skipped kinds (6) and five lines that only look like one; a named line left
+out when it appears or vanishes, counted on a device no rule names it for, and counted as a
+second copy; a device with no running-config, or one that is not text, not compared; intent
+order; and two laws over the demo and the nine runs, that a snapshot against itself counts
+nothing and that swapping the snapshots swaps added and removed. In `tests/test_report.py`, 29:
+the pinned JSON keys, the JSON and Markdown forms, `none` twice, the section's place, hostile
+device names (6), control characters and line separators (10), four odd names that must still
+read as one device, the cut at 20, and that every line of the section has a fixed shape. In
+`tests/test_cli.py`, 3: `ncv diff` writes the section with its exit code and output unchanged,
+and a changed config line that holds a made-up secret reaches no output. In
+`tests/test_lab_evidence.py`, 30: every published run's counts and unlisted devices, post and
+restored; that each R1 count is the change the operator made; that every line the count skips in
+the 60 published configs is one of the three kinds; and the second copy of a named line in
+2026-11-21 bgp-vrf. That made 1533.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1314 passed, 100 skipped (on Windows: 1224 passed, 190 skipped;
-                                       # with the lab extra installed: 1414 passed)
+python3 -m pytest                      # 1433 passed, 100 skipped (on Windows: 1343 passed, 190 skipped;
+                                       # with the lab extra installed: 1533 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2115,18 +2188,16 @@ What is open:
   a reset is expected. If the question behind the second is "did a session reset between pre
   and post while Established in both", that is another rule (session uptime or a reset
   counter), and it waits for a lab because Genie's fields for it are not checked. The last two
-  become notes in the report, next.
-- **The report notes are planned and reviewed, not built**: every report gains a section "Not
-  checked by this intent" that names the devices in the snapshots that the intent does not
-  list, and counts, per intent device, the config lines that differ between the snapshots and
-  that no rule names. It gives counts and never lines, because a changed line can hold a
-  secret. The counts skip blank lines, lines that start with `!`, and the `Current
-  configuration : <n> bytes` line, and they keep duplicates, because a set misses an added
-  `shutdown` in three published runs. A device with no running-config in both snapshots reads
-  as not compared, never as no change. On the published runs the counts are 0 in every restored
-  comparison and 1 to 5 added lines on R1 in post, and R2 is the one unlisted device, in the two
-  second-platform runs. The ten reports in `docs/artifacts` change; the charts do not. The
-  report format stays 1.
+  are not rules either: since PR #30 the report names them in its "Not checked by this intent"
+  section, as a list of devices and a count of lines, and they give no finding.
+- **What the report's config count cannot see** (`src/ncv/unchecked.py`): a line moved to
+  another interface or block counts as nothing, because lines are trimmed and order is ignored;
+  a changed value counts as one added and one removed; a banner line that starts with `!` is
+  skipped with the comment lines; and in a sanitized capture a secret reads `<removed>` on both
+  sides, so a changed password is invisible there. The three kinds of skipped line (blank,
+  starting with `!`, and `Current configuration : <n> bytes`) come from IOS and IOS XE captures
+  only. A config from another platform may hold other lines that change by themselves, and
+  those would be counted until a capture shows them.
 - **`V_OPER` has made no prediction before a run**: it is checked by replay only. A first live
   check is one line in a next-run intent under `scripts/lab` (`oper_status: up` on R1
   Ethernet0/3) with one more line in its expect file, merged before the session. Not done,

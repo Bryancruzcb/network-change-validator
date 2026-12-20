@@ -13,4 +13,10 @@ Findings: **8**
 | V\_ROUTE | R2 | routing.vrfs.default.routes.10.255.255.1/32 | required prefix 10.255.255.1/32 missing from R2 vrf default |
 | V\_ROUTE | R2 | routing.vrfs.default.routes.172.16.1.0/24 | required prefix 172.16.1.0/24 missing from R2 vrf default |
 
+Not checked by this intent (not findings, and not a complete list):
+
+- Devices in the snapshots that the intent does not list: none
+- Config lines that differ between the snapshots and that no rule names:
+  - R1: 4 added, 0 removed
+
 _ncv 0.1.0, report format 1._

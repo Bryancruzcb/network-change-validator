@@ -15,6 +15,8 @@ import itertools
 import json
 import re
 import sys
+from collections import Counter
+from copy import deepcopy
 from dataclasses import replace
 
 import pytest
@@ -24,6 +26,7 @@ from ncv.cli import main
 from ncv.intent import InterfaceRule, load_intent
 from ncv.policy import evaluate
 from ncv.snapshot import load_snapshot
+from ncv.unchecked import ConfigChange, NotChecked, not_checked, skipped_line
 
 
 def _diff(root, tmp_path, run, before, after, intent, lab="lab-2026-09-12"):
@@ -688,6 +691,140 @@ def test_no_recorded_or_prepared_intent_names_an_oper_status_and_no_expect_file_
     for path in expects:
         predicted = path.read_text(encoding="utf-8")
         assert "V_OPER" not in predicted and "oper_status" not in predicted, path
+
+
+# What the report's "Not checked by this intent" section counts on each published run, from a count
+# made with a script that imports nothing from ncv. Config lines that differ between pre and post and
+# that no rule names, per intent device, as (added, removed). Each R1 count is the change the operator
+# made: the added `shutdown` or ACL lines, which no rule of that run names. The 2026-09-18 run's one
+# changed line is named by its must_absent rule, so it counts 0. Against restored every count is 0.
+UNNAMED_CONFIG_CHANGES = {
+    ("lab-2026-09-12", "routes"): {"R1": (1, 0), "R2": (0, 0)},
+    ("lab-2026-09-12", "ospf"): {"R1": (1, 0), "R2": (0, 0)},
+    ("lab-2026-09-18", "bgp"): {"R1": (0, 0), "R2": (0, 0)},
+    ("lab-2026-11-20", "bgp-holdtimer"): {"R1": (5, 0), "R2": (0, 0)},
+    (LAB_1121, "ospf-deadtimer"): {"R1": (4, 0), "R2": (0, 0)},
+    (LAB_1121, "ibgp"): {"R1": (4, 0), "R2": (0, 0)},
+    (LAB_1121, "bgp-vrf"): {"R1": (1, 0), "R2": (0, 0)},
+    (LAB_1121, "second-platform-iosv"): {"R1": (1, 0), "R3": (0, 0)},
+    (LAB_1219, RUN_1219): {"R1": (1, 0), "R3": (0, 0)},
+}
+SECOND_PLATFORM = {(LAB_1121, "second-platform-iosv"), (LAB_1219, RUN_1219)}
+
+
+def test_the_count_table_covers_every_published_run(root):
+    published = {(path.parents[1].name, path.parent.name) for path in (root / "fixtures").glob("lab-*/*/pre")}
+    assert set(UNNAMED_CONFIG_CHANGES) == published
+
+
+@pytest.mark.parametrize("after", ["post", "restored"])
+@pytest.mark.parametrize("lab,run", UNNAMED_CONFIG_CHANGES, ids=[run for _, run in UNNAMED_CONFIG_CHANGES])
+def test_each_runs_report_counts_its_unnamed_config_changes_and_names_r2_where_unlisted(
+    root, tmp_path, lab, run, after
+):
+    """Every intent device was compared. R2 is named as not listed in the two second-platform runs,
+    where it lost three routes with no finding; no other run has a device its intent does not list."""
+    report = tmp_path / "report"
+    main(
+        [
+            "diff",
+            str(root / "fixtures" / lab / run / "pre"),
+            str(root / "fixtures" / lab / run / after),
+            "--intent",
+            str(root / "fixtures" / lab / f"intent-{run}.yaml"),
+            "--report",
+            str(report),
+        ]
+    )
+    not_checked = json.loads((report / "report.json").read_text(encoding="utf-8"))["not_checked"]
+    expected = {
+        device: dict(zip(("added", "removed"), counts if after == "post" else (0, 0), strict=True))
+        for device, counts in UNNAMED_CONFIG_CHANGES[(lab, run)].items()
+    }
+    assert not_checked == {
+        "devices": ["R2"] if (lab, run) in SECOND_PLATFORM else [],
+        "config_lines": expected,
+    }
+
+
+def _kind_of_change(line):
+    """What an added R1 line is, by its shape: the shutdown, or part of an NCV-BLOCK ACL (its
+    header, its numbered entries, or the line that applies it). Returns a kind, never the line."""
+    if line == "shutdown":
+        return "shutdown"
+    if "NCV-BLOCK" in line:
+        return "acl"
+    return "acl" if re.match(r"\d+ (deny|permit) ", line) else "other"
+
+
+@pytest.mark.parametrize("lab,run", UNNAMED_CONFIG_CHANGES, ids=[run for _, run in UNNAMED_CONFIG_CHANGES])
+def test_each_r1_count_is_the_change_the_operator_made(root, lab, run):
+    """The README says so: every unnamed line R1 gained is the `shutdown` or a line of the ACL, and
+    no run lost one. On 2026-09-18 the one added line is named by a rule, so nothing is left."""
+    intent = load_intent(root / "fixtures" / lab / f"intent-{run}.yaml")
+    named = {
+        line
+        for rule in (*intent.must_include, *intent.must_absent)
+        if rule.device == "R1"
+        for line in rule.lines
+    }
+    pre, post = (
+        Counter(
+            line.strip()
+            for line in _capture(root, run, capture, "config", lab)["R1"]["running"].splitlines()
+            if not skipped_line(line) and line.strip() not in named
+        )
+        for capture in ("pre", "post")
+    )
+    kinds = Counter(_kind_of_change(line) for line in (post - pre).elements())
+    lost = sum((pre - post).values())
+    assert lost == 0, run
+    assert sum(kinds.values()) == UNNAMED_CONFIG_CHANGES[(lab, run)]["R1"][0]
+    assert set(kinds) <= {"shutdown", "acl"}, kinds
+    assert kinds["shutdown"] in (0, 1)
+
+
+def test_every_line_the_count_skips_in_a_published_config_is_one_of_the_three_kinds(root):
+    """The README says which lines the count skips: blank lines, lines that start with `!`, and
+    the `Current configuration : <n> bytes` line. In all 60 published lab configs, every line that
+    starts with `!` is a bare `!` or a `! Last configuration change at` stamp. A failure names the
+    file and line numbers only, never the line."""
+    configs = 0
+    for path in sorted((root / "fixtures").glob("lab-*/*/*/config.json")):
+        for device, record in json.loads(path.read_text(encoding="utf-8")).items():
+            configs += 1
+            odd = [
+                number
+                for number, line in enumerate(record["running"].splitlines(), start=1)
+                if skipped_line(line)
+                and not (
+                    line.strip() in ("", "!")
+                    or line.strip().startswith("! Last configuration change at ")
+                    or re.fullmatch(r"Current configuration : \d+ bytes", line.strip())
+                )
+            ]
+            assert odd == [], (path.relative_to(root).as_posix(), device)
+    assert configs == 60
+
+
+def test_a_second_copy_of_a_named_line_removed_gives_no_finding_and_is_counted(root):
+    """In the vrf NCV run, R1's config holds `neighbor 1.1.1.2 remote-as 65002` twice, and a rule
+    names it. Removing one copy, here in memory from the pre capture, gives no V_DRIFT: the rule
+    compares a set of lines, and the other copy is still there. The count sees it: R1 0 added,
+    1 removed. Nothing under fixtures/ changes."""
+    intent = load_intent(root / "fixtures" / LAB_1121 / "intent-bgp-vrf.yaml")
+    named = "neighbor 1.1.1.2 remote-as 65002"
+    assert any(rule.device == "R1" and named in rule.lines for rule in intent.must_include)
+    pre = load_snapshot(root / "fixtures" / LAB_1121 / "bgp-vrf" / "pre")
+    lines = pre["config"]["R1"]["running"].splitlines(keepends=True)
+    copies = [n for n, line in enumerate(lines) if line.strip() == named]
+    assert len(copies) == 2
+    edited = deepcopy(pre)
+    edited["config"]["R1"]["running"] = "".join(lines[: copies[1]] + lines[copies[1] + 1 :])
+    assert evaluate(intent, pre, edited) == []
+    assert not_checked(intent, pre, edited) == NotChecked(
+        devices=(), config=(ConfigChange("R1", 0, 1), ConfigChange("R2", 0, 0))
+    )
 
 
 def _config_body(running):

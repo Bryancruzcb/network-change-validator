@@ -39,8 +39,9 @@ jobs:
           python -m ncv diff fixtures/pre fixtures/post --intent intents/demo.yaml --report output/ci || status=$?
           test "$status" -eq 1
           python scripts/check_demo_findings.py output/ci/report.json docs/artifacts/demo-report.json
-          # Publish the findings table the gate just produced, so a reader sees what
-          # the run checked instead of digging through the job log.
+          # Publish the report the gate just produced, its findings table and its note on
+          # what the intent did not check, so a reader sees what the run checked instead of
+          # digging through the job log.
           {
             echo "### ${{ matrix.os }} py${{ matrix.python-version }}"
             echo
