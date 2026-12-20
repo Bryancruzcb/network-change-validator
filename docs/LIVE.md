@@ -357,6 +357,8 @@ refused. A device that does not run a learned feature fails the capture during t
 learn: Genie returns nothing for it, exactly as it does when every show command for the
 feature fails to parse, and `ncv` does not guess which happened or record the
 feature as empty. Leave such a feature out of `--features`.
+A capture without `interface` writes `interface.json` as `{}`, so the report's note on
+interface status reads every intent device as not compared.
 Unicon's initialization command lists are set to empty, including overrides in
 connection arguments, to avoid default configuration initialization.
 
@@ -543,7 +545,9 @@ and produce `V_ERR` when requested by intent. NX-OS interface records that carry
 status (ports only `show vrf all interface` lists, and switchport-only records) are
 kept as interfaces whose status is unknown, and a rule that names `oper_status` gives
 `V_OPER` for one, as missing evidence; that was prepared from Genie's NX-OS test data and has
-not yet been seen in a capture. Raw collected data is saved alongside
+not yet been seen in a capture. The report's note on interface status reads such a status as
+`not reported`, and lists nothing for an interface that has none in either snapshot; that too
+is prepared, not captured. Raw collected data is saved alongside
 normalized JSON and `SOURCE.json` only after successful collection.
 
 The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link

@@ -21,6 +21,10 @@
         "added": 0,
         "removed": 0
       }
+    },
+    "interface_status": {
+      "r1": {},
+      "r2": {}
     }
   },
   "findings": [

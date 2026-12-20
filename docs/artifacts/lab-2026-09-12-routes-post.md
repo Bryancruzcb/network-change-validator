@@ -12,5 +12,8 @@ Not checked by this intent (not findings, and not a complete list):
 - Devices in the snapshots that the intent does not list: none
 - Config lines on the intent's devices that differ between the snapshots and that no rule names:
   - R1: 1 added, 0 removed
+- Interfaces on the intent's devices whose status differs between the snapshots and that no status rule names:
+  - R1: 1
+    - Ethernet0/1: was up, is down
 
 _ncv 0.1.0, report format 1._

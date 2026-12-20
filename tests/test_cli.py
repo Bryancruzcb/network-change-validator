@@ -70,7 +70,10 @@ NOT_CHECKED_NONE = [
     "",
     "- Devices in the snapshots that the intent does not list: none",
     "- Config lines on the intent's devices that differ between the snapshots and that no rule names: none",
+    "- Interfaces on the intent's devices whose status differs between the snapshots"
+    " and that no status rule names: none",
 ]
+STATUS_HEADING = NOT_CHECKED_NONE[-1].removesuffix(" none")
 
 
 @pytest.mark.parametrize("post,code,count", [("post", 1, 9), ("pre", 0, 0)])
@@ -78,8 +81,8 @@ def test_diff_writes_the_not_checked_section_and_keeps_its_exit_code_and_output(
     tmp_path, root, capsys, post, code, count
 ):
     """The section is a note, not a finding: the exit code and what ncv diff prints are what they
-    were before it. The demo's two changed config lines are both named by rules, so nothing is
-    left to count on either pair."""
+    were before it. The demo's two changed config lines are both named by rules, and so is r2's
+    interface that went down, by a status rule, so nothing is left to list on either pair."""
     got, report = _diff_demo(root, tmp_path, post)
     assert got == code
     assert json.loads(capsys.readouterr().out) == {
@@ -90,6 +93,7 @@ def test_diff_writes_the_not_checked_section_and_keeps_its_exit_code_and_output(
     assert payload["not_checked"] == {
         "devices": [],
         "config_lines": {"r1": {"added": 0, "removed": 0}, "r2": {"added": 0, "removed": 0}},
+        "interface_status": {"r1": {}, "r2": {}},
     }
     md = (report / "report.md").read_text(encoding="utf-8")
     assert "\n".join(NOT_CHECKED_NONE) + "\n\n_ncv " in md
@@ -104,6 +108,9 @@ NOT_CHECKED_LINE = re.compile(
     r" and that no rule names:( none)?"
     r"|  - R[13]: [0-9]+ added, [0-9]+ removed"
     r"|  - R[13]: not compared \(its running-config is not in both snapshots\)"
+    r"|- Interfaces on the intent's devices whose status differs between the snapshots"
+    r" and that no status rule names:( none)?"
+    r"|  - R[13]: not compared \(its interfaces are not in both snapshots\)"
 )
 
 
@@ -149,15 +156,98 @@ def test_a_changed_config_line_that_holds_a_secret_reaches_no_output(tmp_path, c
     leaked = sorted(name for name, text in outputs.items() if SECRET in text)
     assert leaked == [], "the made-up secret reached these outputs"
     not_checked = json.loads(outputs["report.json"])["not_checked"]
-    assert set(not_checked) == {"devices", "config_lines"}
+    assert set(not_checked) == {"devices", "config_lines", "interface_status"}
     assert not_checked["devices"] == ["R2"]
     assert not_checked["config_lines"] == {"R1": {"added": 1, "removed": 1}, "R3": None}
     for counts in not_checked["config_lines"].values():
         assert counts is None or all(type(value) is int for value in counts.values())
+    # The snapshots hold no interface data, so neither intent device is compared.
+    assert not_checked["interface_status"] == {"R1": None, "R3": None}
     md = outputs["report.md"].split("\n")
     section = md[md.index(NOT_CHECKED_NONE[0]) : md.index(f"_ncv {__version__}, report format 1._") - 1]
     shapes = [bool(line == "" or NOT_CHECKED_LINE.fullmatch(line)) for line in section]
-    assert shapes == [True] * len(section) and len(section) == 7
+    assert shapes == [True] * len(section) and len(section) == 10
+
+
+def _write_sections(path, sections):
+    path.mkdir()
+    for name, section in sections.items():
+        (path / f"{name}.json").write_text(json.dumps(section), encoding="utf-8")
+
+
+def _diff(tmp_path, before, after, intent_text):
+    intent = tmp_path / "intent.yaml"
+    intent.write_text(intent_text, encoding="utf-8")
+    report = tmp_path / f"report-{before}-{after}"
+    code = main(
+        [
+            "diff",
+            str(tmp_path / before),
+            str(tmp_path / after),
+            "--intent",
+            str(intent),
+            "--report",
+            str(report),
+        ]
+    )
+    return code, report
+
+
+def _interfaces(status):
+    return {
+        "R1": {"interfaces": {"Ethernet0/3": {"oper_status": status}, "Loopback0": {"oper_status": "up"}}}
+    }
+
+
+def test_a_status_change_no_rule_names_is_listed_and_changes_neither_the_exit_code_nor_the_output(
+    tmp_path, capsys
+):
+    """The same intent against an unchanged pair and against a pair where Ethernet0/3 went down:
+    the exit code and what ncv diff prints differ only in the report's path."""
+    config = {"R1": {"running": "hostname R1\n"}}
+    _write_sections(tmp_path / "pre", {"interface": _interfaces("up"), "config": config})
+    _write_sections(tmp_path / "post", {"interface": _interfaces("down"), "config": config})
+    intent = "intent_id: status\nversion: 1\ndevices: [R1]\n"
+    results = []
+    for after in ("pre", "post"):
+        code, report = _diff(tmp_path, "pre", after, intent)
+        printed = json.loads(capsys.readouterr().out)
+        results.append((code, printed["finding_count"], printed["report"] == str(report / "report.json")))
+    assert results == [(0, 0, True), (0, 0, True)]
+    payload = json.loads((report / "report.json").read_text(encoding="utf-8"))
+    assert payload["finding_count"] == 0
+    assert payload["not_checked"]["interface_status"] == {
+        "R1": {"Ethernet0/3": {"before": "up", "after": "down", "in_pre": True, "in_post": True}}
+    }
+    md = (report / "report.md").read_text(encoding="utf-8").split("\n")
+    start = md.index(STATUS_HEADING)
+    assert md[start + 1 : start + 4] == ["  - R1: 1", "    - Ethernet0/3: was up, is down", ""]
+
+
+def test_snapshots_with_no_interface_file_leave_every_intent_device_not_compared(tmp_path):
+    """The same pair with and without interface.json gives the same exit code. Without it, each
+    intent device reads not compared, never none."""
+    sections = {
+        "ospf": {"R1": {"neighbors": {}}, "R3": {"neighbors": {}}},
+        "config": {"R1": {"running": "hostname R1\n"}, "R3": {"running": "hostname R3\n"}},
+    }
+    interface = {"R1": {"interfaces": {}}, "R3": {"interfaces": {}}}
+    _write_sections(tmp_path / "with", {**sections, "interface": interface})
+    _write_sections(tmp_path / "without", sections)
+    intent = "intent_id: nofeat\nversion: 1\ndevices: [R1, R3]\n"
+    code_with, report_with = _diff(tmp_path, "with", "with", intent)
+    code_without, report = _diff(tmp_path, "without", "without", intent)
+    assert (code_with, code_without) == (0, 0)
+    with_json = json.loads((report_with / "report.json").read_text(encoding="utf-8"))
+    assert with_json["not_checked"]["interface_status"] == {"R1": {}, "R3": {}}
+    payload = json.loads((report / "report.json").read_text(encoding="utf-8"))
+    assert payload["not_checked"]["interface_status"] == {"R1": None, "R3": None}
+    md = (report / "report.md").read_text(encoding="utf-8").split("\n")
+    start = md.index(STATUS_HEADING)
+    assert md[start + 1 : start + 3] == [
+        "  - R1: not compared (its interfaces are not in both snapshots)",
+        "  - R3: not compared (its interfaces are not in both snapshots)",
+    ]
 
 
 def test_a_device_key_that_utf8_cannot_write_does_not_stop_the_report(tmp_path, capsys):

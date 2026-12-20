@@ -20,6 +20,17 @@
         "added": 0,
         "removed": 0
       }
+    },
+    "interface_status": {
+      "R1": {
+        "Ethernet0/3": {
+          "before": "up",
+          "after": "down",
+          "in_pre": true,
+          "in_post": true
+        }
+      },
+      "R3": {}
     }
   },
   "findings": [

@@ -1,18 +1,34 @@
-"""What a comparison did not check: devices the intent does not list, and config lines that changed
-with no rule naming them. Calculations on snapshots built here, plus one law on the fixtures.
+"""What a comparison did not check: devices the intent does not list, config lines that changed
+with no rule naming them, and interface statuses that changed with no status rule naming them.
+Calculations on snapshots built here, plus laws on the fixtures.
 
-The calculation returns names and counts only. A changed config line can hold a secret, so no test
-here puts a config line in an assertion message: each one compares counts or names."""
+The calculation returns names, counts, and status words, and never a config line. A changed config
+line can hold a secret, so no test here puts a config line in an assertion message: each one
+compares counts, names, or statuses."""
 
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 
 import pytest
 
-from ncv.intent import ConfigRule, Intent, load_intent
+from ncv.intent import ConfigRule, Intent, InterfaceRule, load_intent
+from ncv.policy import evaluate
 from ncv.snapshot import load_snapshot
-from ncv.unchecked import ConfigChange, ConfigNotCompared, NotChecked, not_checked, skipped_line
+from ncv.unchecked import (
+    ConfigChange,
+    ConfigNotCompared,
+    InterfaceChanges,
+    InterfacesNotCompared,
+    NotChecked,
+    StatusChange,
+    Unreported,
+    not_checked,
+    skipped_line,
+)
+
+NO_STATUS, NO_RECORD = Unreported.NO_STATUS, Unreported.NO_RECORD
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -76,7 +92,7 @@ def test_an_unlisted_devices_config_is_not_counted():
     pre = _snap({"R1": BASE, "R2": BASE})
     post = _snap({"R1": BASE, "R2": [*BASE, "ntp server 192.0.2.1"]})
     assert not_checked(_intent(), pre, post) == NotChecked(
-        devices=("R2",), config=(ConfigChange("R1", 0, 0),)
+        devices=("R2",), config=(ConfigChange("R1", 0, 0),), interfaces=(InterfacesNotCompared("R1"),)
     )
 
 
@@ -208,7 +224,7 @@ def test_a_config_section_that_is_not_an_object_is_not_compared(config):
 
 def test_a_snapshot_with_no_config_section_is_not_compared():
     assert not_checked(_intent(("R3",)), {}, {"ospf": {"R3": {}}}) == NotChecked(
-        devices=(), config=(ConfigNotCompared("R3"),)
+        devices=(), config=(ConfigNotCompared("R3"),), interfaces=(InterfacesNotCompared("R3"),)
     )
 
 
@@ -225,18 +241,285 @@ def test_every_intent_device_is_reported_in_intent_order():
     assert not_checked(intent, pre, post) == NotChecked(
         devices=(),
         config=(ConfigChange("R3", 0, 0), ConfigChange("R1", 1, 0), ConfigNotCompared("R2")),
+        interfaces=(InterfacesNotCompared("R3"), InterfacesNotCompared("R1"), InterfacesNotCompared("R2")),
     )
 
 
-def test_the_result_holds_names_and_counts_only():
-    """No field can carry a config line: devices are snapshot keys, counts are integers."""
+def test_the_result_holds_no_config_line():
+    """No field can carry a config line: devices are snapshot keys, counts are integers. These
+    snapshots hold no interface data, so the interface note compares nothing."""
     secret = "username admin secret 9 $9$made.up.hash$notreal"
     intent = _intent(("R1", "R3"))
     result = not_checked(intent, _snap({"R1": BASE}), _snap({"R1": [*BASE, secret], "R9": BASE}))
-    assert result == NotChecked(devices=("R9",), config=(ConfigChange("R1", 1, 0), ConfigNotCompared("R3")))
+    assert result == NotChecked(
+        devices=("R9",),
+        config=(ConfigChange("R1", 1, 0), ConfigNotCompared("R3")),
+        interfaces=(InterfacesNotCompared("R1"), InterfacesNotCompared("R3")),
+    )
     for change in result.config:
         if isinstance(change, ConfigChange):
             assert type(change.added) is int and type(change.removed) is int
+
+
+# Interfaces whose status differs and that no status rule names
+
+ETH = "Ethernet0/3"
+ABSENT = object()  # no record of the interface in that snapshot
+
+
+def _statuses(records, device="R1"):
+    """A snapshot in which the device holds one record per interface. A record given as text or
+    None is a record with that oper_status, ABSENT leaves the interface out, and a dict is the
+    record itself."""
+    built = {
+        name: record if isinstance(record, dict) else {"oper_status": record}
+        for name, record in records.items()
+        if record is not ABSENT
+    }
+    return _snap(interface={device: {"interfaces": built}})
+
+
+def _intent_with(*rules, devices=("R1",)):
+    return Intent("t", 1, tuple(devices), interfaces=tuple(rules))
+
+
+def _changes(pre, post, rules=()):
+    """What the interface note lists for R1, the intent's one device."""
+    (entry,) = not_checked(_intent_with(*rules), pre, post).interfaces
+    assert isinstance(entry, InterfaceChanges), entry
+    return entry.changes
+
+
+def test_a_status_that_changed_on_an_intent_device_with_no_rule_is_listed():
+    result = not_checked(_intent(), _statuses({ETH: "up"}), _statuses({ETH: "down"}))
+    assert result.interfaces == (InterfaceChanges("R1", (StatusChange(ETH, "up", "down"),)),)
+
+
+@pytest.mark.parametrize("wanted", ["up", "down"])
+def test_a_status_rule_on_the_interface_leaves_it_out_whether_the_rule_passes_or_fails(wanted):
+    """A status rule reads the post status and gives V_OPER unless it matches, so the status is
+    checked either way."""
+    rule = InterfaceRule("R1", ETH, oper_status=wanted)
+    pre, post = _statuses({ETH: "up"}), _statuses({ETH: "down"})
+    assert _changes(pre, post, [rule]) == ()
+    fired = [f.policy_id for f in evaluate(_intent_with(rule), pre, post) if f.policy_id == "V_OPER"]
+    assert fired == (["V_OPER"] if wanted == "up" else [])
+
+
+def test_a_rule_that_names_only_counters_does_not_name_the_status():
+    rule = InterfaceRule("R1", ETH, max_in_errors=0, max_crc=0)
+    assert _changes(_statuses({ETH: "up"}), _statuses({ETH: "down"}), [rule]) == (
+        StatusChange(ETH, "up", "down"),
+    )
+
+
+@pytest.mark.parametrize("first_is_status", [True, False], ids=["status rule first", "counters rule first"])
+def test_two_rules_on_one_interface_name_its_status_when_one_of_them_is_a_status_rule(first_is_status):
+    rules = [InterfaceRule("R1", ETH, max_crc=0), InterfaceRule("R1", ETH, oper_status="up")]
+    if first_is_status:
+        rules.reverse()
+    assert _changes(_statuses({ETH: "up"}), _statuses({ETH: "down"}), rules) == ()
+
+
+def test_a_status_rule_on_another_device_does_not_name_the_interface():
+    pre = _snap(interface={device: {"interfaces": {ETH: {"oper_status": "up"}}} for device in ("R1", "R2")})
+    post = _snap(
+        interface={device: {"interfaces": {ETH: {"oper_status": "down"}}} for device in ("R1", "R2")}
+    )
+    intent = _intent_with(InterfaceRule("R2", ETH, oper_status="up"), devices=("R1", "R2"))
+    assert not_checked(intent, pre, post).interfaces == (
+        InterfaceChanges("R1", (StatusChange(ETH, "up", "down"),)),
+        InterfaceChanges("R2", ()),
+    )
+
+
+@pytest.mark.parametrize(
+    "rule_name,key",
+    [
+        pytest.param("ethernet0/3", ETH, id="other case in the rule"),
+        pytest.param(ETH, f" {ETH}", id="spaces around the snapshot key"),
+    ],
+)
+def test_a_rule_that_spells_the_name_another_way_does_not_name_the_interface(rule_name, key):
+    """Names match exactly, as the policy's lookup does. The interface is listed, and the rule
+    finds no record under its own spelling, so it gives V_OPER for missing evidence. Both hold."""
+    rule = InterfaceRule("R1", rule_name, oper_status="up")
+    pre, post = _statuses({key: "up"}), _statuses({key: "down"})
+    assert _changes(pre, post, [rule]) == (StatusChange(key, "up", "down"),)
+    oper = [f for f in evaluate(_intent_with(rule), pre, post) if f.policy_id == "V_OPER"]
+    assert [f.why for f in oper] == [f"{rule_name}: required oper_status evidence missing"]
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [("up", " UP "), ("Down", "down"), ("down\t", "DOWN"), (" Up", "up ")],
+)
+def test_a_status_that_differs_only_in_case_or_spaces_is_not_listed(before, after):
+    assert _changes(_statuses({ETH: before}), _statuses({ETH: after})) == ()
+
+
+UNREPORTED = [
+    pytest.param(None, NO_STATUS, id="null status"),
+    pytest.param("", NO_STATUS, id="empty status"),
+    pytest.param("  \t", NO_STATUS, id="blank status"),
+    pytest.param({"in_errors": 0}, NO_STATUS, id="no status key"),
+    pytest.param(ABSENT, NO_RECORD, id="no record"),
+]
+
+
+@pytest.mark.parametrize("record,kind", UNREPORTED)
+def test_a_status_reported_on_one_side_only_is_listed_with_the_kind_of_gap(record, kind):
+    other = {"Ethernet0/0": "up"}  # keeps the interface map from being empty
+    assert _changes(_statuses({**other, ETH: "up"}), _statuses({**other, ETH: record})) == (
+        StatusChange(ETH, "up", kind),
+    )
+    assert _changes(_statuses({**other, ETH: record}), _statuses({**other, ETH: "down"})) == (
+        StatusChange(ETH, kind, "down"),
+    )
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [(None, None), (None, ABSENT), (ABSENT, ""), (ABSENT, ABSENT)],
+    ids=["no status, no status", "no status, no record", "no record, no status", "no record, no record"],
+)
+def test_a_status_reported_on_neither_side_is_not_listed(before, after):
+    """Two snapshots that both hold nothing do not differ, so ncv cannot tell whether it changed."""
+    other = {"Ethernet0/0": "up"}
+    assert _changes(_statuses({**other, ETH: before}), _statuses({**other, ETH: after})) == ()
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param({"oper_status": 7}, id="status is a number"),
+        pytest.param({"oper_status": True}, id="status is a boolean"),
+        pytest.param({"oper_status": ["up"]}, id="status is a list"),
+        pytest.param("up", id="record is text"),
+        pytest.param(None, id="record is null"),
+        pytest.param(["up"], id="record is a list"),
+    ],
+)
+def test_a_status_that_is_not_text_or_a_record_that_is_not_an_object_reads_as_no_status(record):
+    """The snapshot loader refuses both. A snapshot built in code can hold them, and the policy
+    reads them as missing evidence too."""
+    post = _snap(interface={"R1": {"interfaces": {ETH: record}}})
+    assert _changes(_statuses({ETH: "up"}), post) == (StatusChange(ETH, "up", NO_STATUS),)
+
+
+def test_the_captured_text_is_trimmed_and_keeps_its_case():
+    assert _changes(_statuses({ETH: " Up\t"}), _statuses({ETH: "DOWN "})) == (
+        StatusChange(ETH, "Up", "DOWN"),
+    )
+
+
+def test_an_unlisted_devices_status_change_is_not_listed():
+    """An unlisted device is named in the first note, and nothing on it is compared."""
+    both = {"R1": {"interfaces": {ETH: {"oper_status": "up"}}}}
+    pre = _snap(interface={**both, "R2": {"interfaces": {ETH: {"oper_status": "up"}}}})
+    post = _snap(interface={**both, "R2": {"interfaces": {ETH: {"oper_status": "down"}}}})
+    result = not_checked(_intent(), pre, post)
+    assert result.devices == ("R2",)
+    assert result.interfaces == (InterfaceChanges("R1", ()),)
+
+
+WITH_R1 = {"R1": {"interfaces": {ETH: {"oper_status": "up"}}}}
+
+
+@pytest.mark.parametrize(
+    "section",
+    [
+        pytest.param({}, id="device not in the section"),
+        pytest.param(None, id="section is null"),
+        pytest.param([WITH_R1], id="section is a list"),
+        pytest.param({"R1": "up"}, id="node is text"),
+        pytest.param({"R1": None}, id="node is null"),
+        pytest.param({"R1": {"Ethernet0/3": {"oper_status": "up"}}}, id="node without interfaces"),
+        pytest.param({"R1": {"interfaces": [ETH]}}, id="interfaces is a list"),
+        pytest.param({"R1": {"interfaces": None}}, id="interfaces is null"),
+    ],
+)
+@pytest.mark.parametrize("side", ["pre", "post"])
+def test_an_intent_device_without_interface_records_in_both_snapshots_is_not_compared(section, side):
+    snaps = {"pre": _snap(interface=WITH_R1), "post": _snap(interface=WITH_R1)}
+    snaps[side]["interface"] = section
+    assert not_checked(_intent(), snaps["pre"], snaps["post"]).interfaces == (InterfacesNotCompared("R1"),)
+
+
+def test_a_snapshot_with_no_interface_section_is_not_compared():
+    assert not_checked(_intent(), {"ospf": {"R1": {}}}, _snap(interface=WITH_R1)).interfaces == (
+        InterfacesNotCompared("R1"),
+    )
+
+
+def test_a_capture_without_interface_data_leaves_every_intent_device_not_compared():
+    """A capture taken with --features and no interface writes interface.json as {}."""
+    pre, post = _snap({"R1": BASE, "R3": BASE}), _snap({"R1": BASE, "R3": BASE})
+    assert (pre["interface"], post["interface"]) == ({}, {})
+    assert not_checked(_intent(("R1", "R3")), pre, post).interfaces == (
+        InterfacesNotCompared("R1"),
+        InterfacesNotCompared("R3"),
+    )
+
+
+def test_an_empty_interface_map_on_both_sides_is_compared_with_no_change():
+    empty = _snap(interface={"R1": {"interfaces": {}}})
+    assert not_checked(_intent(), empty, empty).interfaces == (InterfaceChanges("R1", ()),)
+
+
+def test_an_empty_interface_map_on_one_side_lists_every_interface_of_the_other():
+    empty = _statuses({})
+    full = _statuses({"Loopback0": "up", ETH: "down", "Ethernet0/1": None})
+    assert _changes(empty, full) == (
+        StatusChange(ETH, NO_RECORD, "down"),
+        StatusChange("Loopback0", NO_RECORD, "up"),
+    )
+    assert _changes(full, empty) == (
+        StatusChange(ETH, "down", NO_RECORD),
+        StatusChange("Loopback0", "up", NO_RECORD),
+    )
+
+
+def test_every_intent_device_has_one_entry_in_intent_order_and_changes_are_sorted_by_name():
+    """The snapshot and intent orders here are not the sorted ones, so a test that passes has
+    sorted the names and kept the intent's order."""
+    pre = _snap(
+        interface={
+            "R3": {"interfaces": {"Tunnel0": {"oper_status": "up"}, ETH: {"oper_status": "up"}}},
+            "R1": {"interfaces": {"Ethernet0/10": {"oper_status": "up"}}},
+        }
+    )
+    post = _snap(
+        interface={
+            "R3": {"interfaces": {"Loopback5": {"oper_status": "up"}, ETH: {"oper_status": "down"}}},
+            "R1": {"interfaces": {"Ethernet0/10": {"oper_status": "down"}}},
+        }
+    )
+    assert not_checked(_intent(("R3", "R2", "R1")), pre, post).interfaces == (
+        InterfaceChanges(
+            "R3",
+            (
+                StatusChange(ETH, "up", "down"),
+                StatusChange("Loopback5", NO_RECORD, "up"),
+                StatusChange("Tunnel0", "up", NO_RECORD),
+            ),
+        ),
+        InterfacesNotCompared("R2"),
+        InterfaceChanges("R1", (StatusChange("Ethernet0/10", "up", "down"),)),
+    )
+
+
+def test_the_interface_note_holds_interface_names_and_status_text_and_no_config_line():
+    """The config changes on R1 and its secret line stay counts. The interface note carries only
+    the snapshot's interface names and its oper_status text."""
+    secret = "username admin secret 9 $9$made.up.hash$notreal"
+    pre = _snap({"R1": BASE}, interface={"R1": {"interfaces": {ETH: {"oper_status": "up"}}}})
+    post = _snap({"R1": [*BASE, secret]}, interface={"R1": {"interfaces": {ETH: {"oper_status": "down"}}}})
+    result = not_checked(_intent(), pre, post)
+    assert result.config == (ConfigChange("R1", 1, 0),)
+    assert result.interfaces == (InterfaceChanges("R1", (StatusChange(ETH, "up", "down"),)),)
+    leaked = secret in repr(result)
+    assert not leaked
 
 
 # Laws, on every committed snapshot
@@ -256,7 +539,7 @@ def _ids():
 
 
 @pytest.mark.parametrize("intent,captures", _fixture_runs(), ids=_ids())
-def test_a_snapshot_against_itself_counts_nothing(intent, captures):
+def test_a_snapshot_against_itself_counts_and_lists_nothing(intent, captures):
     intent = load_intent(intent)
     for capture in captures:
         snap = load_snapshot(capture)
@@ -264,10 +547,21 @@ def test_a_snapshot_against_itself_counts_nothing(intent, captures):
         assert all(isinstance(c, ConfigChange) and (c.added, c.removed) == (0, 0) for c in result.config), (
             capture.name
         )
+        assert result.interfaces == tuple(InterfaceChanges(device, ()) for device in intent.devices), (
+            capture.name
+        )
+
+
+def _swapped(entry):
+    if isinstance(entry, InterfacesNotCompared):
+        return entry
+    return InterfaceChanges(
+        entry.device, tuple(StatusChange(c.interface, c.after, c.before) for c in entry.changes)
+    )
 
 
 @pytest.mark.parametrize("intent,captures", _fixture_runs(), ids=_ids())
-def test_swapping_the_snapshots_swaps_added_and_removed(intent, captures):
+def test_swapping_the_snapshots_swaps_added_and_removed_and_before_and_after(intent, captures):
     intent = load_intent(intent)
     pre = load_snapshot(captures[0])
     for capture in captures[1:]:
@@ -277,3 +571,53 @@ def test_swapping_the_snapshots_swaps_added_and_removed(intent, captures):
         assert [(c.device, c.added, c.removed) for c in forward.config] == [
             (c.device, c.removed, c.added) for c in back.config
         ], capture.name
+        assert forward.interfaces == tuple(_swapped(entry) for entry in back.interfaces), capture.name
+
+
+# The note against the status rule. Each value is one record's oper_status in a snapshot: two
+# words in other cases and with spaces, null, blank, no record, a third word, a number, and a
+# word with an invisible character in it.
+STATUS_VALUES = {
+    "up": "up",
+    "down": "down",
+    "UP with spaces": " UP ",
+    "Down": "Down",
+    "null": None,
+    "empty": "",
+    "blank": "  ",
+    "no record": ABSENT,
+    "third word": "testing",
+    "number": 7,
+    "up with an invisible character": "up\u200b",
+}
+
+
+def _one(status):
+    return _statuses({ETH: status})
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        pytest.param(STATUS_VALUES[a], STATUS_VALUES[b], id=f"{a}, {b}")
+        for a, b in itertools.product(STATUS_VALUES, repeat=2)
+    ],
+)
+def test_the_note_lists_an_interface_exactly_when_a_rule_wanting_its_pre_status_fails(before, after):
+    """Where the pre status reads up or down, a status-only rule can want it. The interface is
+    listed exactly when that rule gives V_OPER, and with the rule in the intent the note lists
+    nothing. Swapping the snapshots swaps before and after, which carries the law to a pre status
+    no rule can want."""
+    listed = _changes(_one(before), _one(after))
+    swapped = _changes(_one(after), _one(before))
+    assert swapped == tuple(StatusChange(c.interface, c.after, c.before) for c in listed)
+    for status, other in ((before, after), (after, before)):
+        wanted = status.strip().lower() if isinstance(status, str) else None
+        if wanted not in ("up", "down"):
+            continue
+        rule = InterfaceRule("R1", ETH, oper_status=wanted)
+        fired = [
+            f for f in evaluate(_intent_with(rule), _one(status), _one(other)) if f.policy_id == "V_OPER"
+        ]
+        assert bool(fired) == bool(listed)
+        assert _changes(_one(status), _one(other), [rule]) == ()

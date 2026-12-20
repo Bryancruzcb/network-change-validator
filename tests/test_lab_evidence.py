@@ -26,7 +26,7 @@ from ncv.cli import main
 from ncv.intent import InterfaceRule, load_intent
 from ncv.policy import evaluate
 from ncv.snapshot import load_snapshot
-from ncv.unchecked import ConfigChange, NotChecked, not_checked, skipped_line
+from ncv.unchecked import ConfigChange, InterfaceChanges, NotChecked, not_checked, skipped_line
 
 
 def _diff(root, tmp_path, run, before, after, intent, lab="lab-2026-09-12"):
@@ -711,10 +711,74 @@ UNNAMED_CONFIG_CHANGES = {
 }
 SECOND_PLATFORM = {(LAB_1121, "second-platform-iosv"), (LAB_1219, RUN_1219)}
 
+# What the section lists on each published run for interfaces whose status differs between pre and
+# post and that no status rule names, per intent device, as (before, after). Counted with a script
+# that imports nothing from ncv. Each listed interface is the one the operator shut. In four runs a
+# rule names it for its counters only; no rule names Ethernet0/1.100. Against restored the list is
+# empty for every device.
+UNNAMED_STATUS_CHANGES = {
+    ("lab-2026-09-12", "routes"): {"R1": {"Ethernet0/1": ("up", "down")}, "R2": {}},
+    ("lab-2026-09-12", "ospf"): {"R1": {"Ethernet0/1": ("up", "down")}, "R2": {}},
+    ("lab-2026-09-18", "bgp"): {"R1": {}, "R2": {}},
+    ("lab-2026-11-20", "bgp-holdtimer"): {"R1": {}, "R2": {}},
+    (LAB_1121, "ospf-deadtimer"): {"R1": {}, "R2": {}},
+    (LAB_1121, "ibgp"): {"R1": {}, "R2": {}},
+    (LAB_1121, "bgp-vrf"): {"R1": {"Ethernet0/1.100": ("up", "down")}, "R2": {}},
+    (LAB_1121, "second-platform-iosv"): {"R1": {"Ethernet0/3": ("up", "down")}, "R3": {}},
+    (LAB_1219, RUN_1219): {"R1": {"Ethernet0/3": ("up", "down")}, "R3": {}},
+}
+
 
 def test_the_count_table_covers_every_published_run(root):
     published = {(path.parents[1].name, path.parent.name) for path in (root / "fixtures").glob("lab-*/*/pre")}
     assert set(UNNAMED_CONFIG_CHANGES) == published
+
+
+def test_the_status_table_covers_every_published_run_and_its_devices_are_the_count_tables(root):
+    assert set(UNNAMED_STATUS_CHANGES) == set(UNNAMED_CONFIG_CHANGES)
+    for key, devices in UNNAMED_STATUS_CHANGES.items():
+        assert list(devices) == list(UNNAMED_CONFIG_CHANGES[key]), key
+
+
+def _listed_interfaces(lab, run):
+    return [
+        (device, name, before)
+        for device, changes in UNNAMED_STATUS_CHANGES[(lab, run)].items()
+        for name, (before, _) in changes.items()
+    ]
+
+
+def test_the_listed_interfaces_are_the_five_an_operator_shut(root):
+    listed = sorted(
+        (lab, run, device, name)
+        for lab, run in UNNAMED_STATUS_CHANGES
+        for device, name, _ in _listed_interfaces(lab, run)
+    )
+    shut = sorted(
+        (lab, run, "R1", name) for lab, run, _, name, _ in (case.values for case in SHUT_INTERFACES)
+    )
+    assert listed == shut
+
+
+@pytest.mark.parametrize("lab,run", UNNAMED_STATUS_CHANGES, ids=[run for _, run in UNNAMED_STATUS_CHANGES])
+def test_a_status_rule_on_each_listed_interface_empties_the_note_and_adds_one_v_oper_each(root, lab, run):
+    """Each listed interface gets a rule that wants its pre status, in memory: a counters rule
+    on it gains the status, and an interface no rule names gets a status-only rule. The note then
+    lists nothing, and the findings are the recorded ones plus one V_OPER for each."""
+    intent = load_intent(root / "fixtures" / lab / f"intent-{run}.yaml")
+    watching = intent
+    for device, name, before in _listed_interfaces(lab, run):
+        watching = _wanting(watching, device, name, before)
+    pre, post = (load_snapshot(root / "fixtures" / lab / run / capture) for capture in ("pre", "post"))
+    assert not_checked(watching, pre, post).interfaces == tuple(
+        InterfaceChanges(device, ()) for device in intent.devices
+    )
+    findings = evaluate(watching, pre, post)
+    oper = [f for f in findings if f.policy_id == "V_OPER"]
+    assert [f for f in findings if f not in oper] == evaluate(intent, pre, post)
+    assert sorted((f.device, f.path) for f in oper) == sorted(
+        (device, f"interface.{name}.oper_status") for device, name, _ in _listed_interfaces(lab, run)
+    )
 
 
 @pytest.mark.parametrize("after", ["post", "restored"])
@@ -723,7 +787,9 @@ def test_each_runs_report_counts_its_unnamed_config_changes_and_names_r2_where_u
     root, tmp_path, lab, run, after
 ):
     """Every intent device was compared. R2 is named as not listed in the two second-platform runs,
-    where it lost three routes with no finding; no other run has a device its intent does not list."""
+    where it lost three routes with no finding; no other run has a device its intent does not list.
+    The interface note lists the shut interface in post where no status rule names it, and nothing
+    in restored."""
     report = tmp_path / "report"
     main(
         [
@@ -741,9 +807,18 @@ def test_each_runs_report_counts_its_unnamed_config_changes_and_names_r2_where_u
         device: dict(zip(("added", "removed"), counts if after == "post" else (0, 0), strict=True))
         for device, counts in UNNAMED_CONFIG_CHANGES[(lab, run)].items()
     }
+    statuses = {
+        device: {
+            name: {"before": before, "after": now, "in_pre": True, "in_post": True}
+            for name, (before, now) in changes.items()
+            if after == "post"
+        }
+        for device, changes in UNNAMED_STATUS_CHANGES[(lab, run)].items()
+    }
     assert not_checked == {
         "devices": ["R2"] if (lab, run) in SECOND_PLATFORM else [],
         "config_lines": expected,
+        "interface_status": statuses,
     }
 
 
@@ -823,7 +898,9 @@ def test_a_second_copy_of_a_named_line_removed_gives_no_finding_and_is_counted(r
     edited["config"]["R1"]["running"] = "".join(lines[: copies[1]] + lines[copies[1] + 1 :])
     assert evaluate(intent, pre, edited) == []
     assert not_checked(intent, pre, edited) == NotChecked(
-        devices=(), config=(ConfigChange("R1", 0, 1), ConfigChange("R2", 0, 0))
+        devices=(),
+        config=(ConfigChange("R1", 0, 1), ConfigChange("R2", 0, 0)),
+        interfaces=(InterfaceChanges("R1", ()), InterfaceChanges("R2", ())),
     )
 
 

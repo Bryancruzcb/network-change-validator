@@ -18,6 +18,10 @@
         "added": 0,
         "removed": 0
       }
+    },
+    "interface_status": {
+      "R1": {},
+      "R2": {}
     }
   },
   "findings": [

@@ -9,13 +9,22 @@ from typing import Any
 
 from . import __version__
 from .policy import Finding, findings_to_dicts
-from .unchecked import ConfigChange, ConfigNotCompared, NotChecked
+from .unchecked import (
+    ConfigChange,
+    ConfigNotCompared,
+    InterfaceChanges,
+    InterfacesNotCompared,
+    NotChecked,
+    StatusChange,
+    Unreported,
+)
 
 # Bump only when the JSON layout changes in a way a reader must notice. An added key is not such
 # a change: a reader that does not know it can skip it.
 REPORT_VERSION = 1
 
-# The Markdown lists at most this many unlisted devices; report.json holds every one.
+# The Markdown lists at most this many unlisted devices, and this many interfaces per device;
+# report.json holds every one.
 MAX_LISTED = 20
 
 # A number with `.` or `)` after it opens an ordered list when it starts a list item.
@@ -75,12 +84,29 @@ def _not_checked_json(not_checked: NotChecked) -> dict[str, Any]:
             )
             for entry in not_checked.config
         },
+        "interface_status": {
+            entry.device: (
+                {change.interface: _status_json(change) for change in entry.changes}
+                if isinstance(entry, InterfaceChanges)
+                else None
+            )
+            for entry in not_checked.interfaces
+        },
+    }
+
+
+def _status_json(change: StatusChange) -> dict[str, Any]:
+    return {
+        "before": change.before if isinstance(change.before, str) else None,
+        "after": change.after if isinstance(change.after, str) else None,
+        "in_pre": change.before is not Unreported.NO_RECORD,
+        "in_post": change.after is not Unreported.NO_RECORD,
     }
 
 
 def _not_checked_markdown(not_checked: NotChecked) -> list[str]:
-    """Each device has a sub-bullet of its own, so no name can pass for a second entry, and
-    `none` comes from the data being empty, never from the text."""
+    """Each device and each interface has a sub-bullet of its own, so no name can pass for a
+    second entry, and `none` comes from the data being empty, never from the text."""
     devices = not_checked.devices
     lines = [
         "Not checked by this intent (not findings, and not a complete list):",
@@ -102,7 +128,7 @@ def _not_checked_markdown(not_checked: NotChecked) -> list[str]:
     )
     lines.append(heading if listed else f"{heading} none")
     lines += [f"  - {_name(entry.device)}: {_config_counts(entry)}" for entry in listed]
-    return lines
+    return lines + _status_markdown(not_checked.interfaces)
 
 
 def _config_counts(entry: ConfigChange | ConfigNotCompared) -> str:
@@ -111,10 +137,43 @@ def _config_counts(entry: ConfigChange | ConfigNotCompared) -> str:
     return f"{entry.added} added, {entry.removed} removed"
 
 
+def _status_markdown(interfaces: tuple[InterfaceChanges | InterfacesNotCompared, ...]) -> list[str]:
+    listed = [entry for entry in interfaces if isinstance(entry, InterfacesNotCompared) or entry.changes]
+    heading = (
+        "- Interfaces on the intent's devices whose status differs between the snapshots"
+        " and that no status rule names:"
+    )
+    lines = [heading if listed else f"{heading} none"]
+    for entry in listed:
+        if isinstance(entry, InterfacesNotCompared):
+            lines.append(
+                f"  - {_name(entry.device)}: not compared (its interfaces are not in both snapshots)"
+            )
+            continue
+        lines.append(f"  - {_name(entry.device)}: {len(entry.changes)}")
+        lines += [
+            f"    - {_name(change.interface)}: {_side('was', change.before, 'pre')}, "
+            f"{_side('is', change.after, 'post')}"
+            for change in entry.changes[:MAX_LISTED]
+        ]
+        if len(entry.changes) > MAX_LISTED:
+            lines.append(f"    - and {len(entry.changes) - MAX_LISTED} more (all in report.json)")
+    return lines
+
+
+def _side(verb: str, status: str | Unreported, snapshot: str) -> str:
+    if status is Unreported.NO_RECORD:
+        return f"{verb} not in the {snapshot} snapshot"
+    if status is Unreported.NO_STATUS:
+        return f"{verb} not reported"
+    # A status of invisible characters only would leave "was , is down".
+    return f"{verb} {_escape(status).strip() or '(blank)'}"
+
+
 def _name(value: str) -> str:
-    """A device name as the text that opens one list item. `_escape` keeps it to one line; this
-    keeps it from opening a block of its own there. Spaces around it are dropped, since four would
-    start a code block. A name with nothing left reads `(blank name)`, since a bare `-` under a
+    """A device or interface name as the text that opens one list item. `_escape` keeps it to one
+    line; this keeps it from opening a block of its own there. Spaces around it are dropped, since
+    four would start a code block. A name with nothing left reads `(blank name)`, since a bare `-` under a
     line of text is a heading underline. A leading `-`, `+`, or `~`, or a number with `.` or `)`,
     is escaped, since it would start a nested list, a rule, or a code fence."""
     text = _escape(value).strip()

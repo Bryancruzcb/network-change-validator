@@ -18,5 +18,6 @@ Not checked by this intent (not findings, and not a complete list):
 - Devices in the snapshots that the intent does not list: none
 - Config lines on the intent's devices that differ between the snapshots and that no rule names:
   - R1: 4 added, 0 removed
+- Interfaces on the intent's devices whose status differs between the snapshots and that no status rule names: none
 
 _ncv 0.1.0, report format 1._

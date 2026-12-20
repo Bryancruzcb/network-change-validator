@@ -95,6 +95,7 @@ Not checked by this intent (not findings, and not a complete list):
 
 - Devices in the snapshots that the intent does not list: none
 - Config lines on the intent's devices that differ between the snapshots and that no rule names: none
+- Interfaces on the intent's devices whose status differs between the snapshots and that no status rule names: none
 
 _ncv 0.1.0, report format 1._
 ```
@@ -133,19 +134,32 @@ Both reports record the JSON format version and the `ncv` version that wrote the
 ### What a report says the intent did not check
 
 Every report has a section after its findings headed "Not checked by this intent". It is not
-a finding, and it changes neither the exit code nor what `ncv diff` prints. It holds two notes:
+a finding, and it changes neither the exit code nor what `ncv diff` prints. It holds three
+notes:
 
 - The devices in the snapshots that the intent does not list. ncv compares nothing on them,
-  so their config lines are in no count.
+  so their config lines are in no count and their interfaces are in no list.
 - For each device the intent lists, how many running-config lines differ between the
   snapshots with no config rule naming them, as lines added and lines removed. A device
   whose running-config is not in both snapshots is listed as not compared, never as
   unchanged.
+- For each device the intent lists, the interfaces whose status differs between the
+  snapshots and that no status rule names, with the status each snapshot reports. A status
+  rule is an interface rule that names `oper_status`. A rule that names only counters does
+  not count. Case and surrounding spaces are ignored. A device whose interface records are not
+  in both snapshots is listed as not compared, never as unchanged. To check a listed
+  interface, add `oper_status` to a rule for it.
 
-`report.json` holds the same notes under `not_checked`: every unlisted device, and for each
-intent device its two counts, or `null` when it was not compared. `report.md` lists the
-first 20 unlisted devices and says how many more there are. The report gives counts and
-never the lines, because a changed line can hold a secret.
+`report.json` holds the same notes under `not_checked`: every unlisted device; under
+`config_lines`, for each intent device its two counts, or `null` when it was not compared;
+and under `interface_status`, for each intent device its listed interfaces, `{}` when it was
+compared with nothing to list, or `null` when it was not compared. Each listed interface has
+four keys. `before` and `after` hold the status text, trimmed, or `null` when there is none.
+`in_pre` and `in_post` say whether that snapshot holds a record of the interface. `report.md`
+lists the first 20 unlisted devices and the first 20 interfaces of each device, and says how
+many more there are. The config note gives counts and never the lines, because a changed line
+can hold a secret. The interface note gives interface names and status words, which a
+`V_OPER` finding prints too.
 
 The count compares lines with their leading and trailing spaces trimmed, keeps duplicates,
 and ignores order. It skips three kinds of line: blank lines, lines that start with `!`, and
@@ -159,6 +173,13 @@ In the published lab runs, R1's count is the change the operator made: the `shut
 or the ACL and the line that applies it. The 2026-09-18 change is the one line a rule names,
 so it counts 0. Against `restored`, every count is 0.
 
+Replayed on the published captures, five post comparisons list one R1 interface each, up then
+down: the interface the operator shut. In four of them a rule names the interface for its
+counters and none names its status. No rule names the fifth, Ethernet0/1.100 in the vrf NCV
+run. The other four post comparisons and all nine restored comparisons list none. The statuses
+in those captures were captured live. The lists are `ncv diff` run on the saved captures after
+the fact.
+
 What the count cannot see:
 
 - A line moved to another interface or block counts as nothing. Trimming drops the
@@ -168,6 +189,28 @@ What the count cannot see:
 - In a sanitized capture a secret reads `<removed>` on both sides, so a changed password is
   invisible there.
 - The three skipped kinds were chosen from IOS and IOS XE captures only.
+
+What the interface note cannot see:
+
+- The note has run only by replay on the published captures. No lab session has run with it.
+- An interface with no status in either snapshot is not listed, also when it is in one
+  snapshot only. ncv cannot tell whether its status changed.
+- The note is about status, not about which interfaces exist. A new or removed interface is
+  listed only when one side reports a status.
+- Names match exactly, as the status rule's lookup does. An interface spelled two ways in the
+  two snapshots is listed twice when both report a status, once as not in each snapshot. A
+  rule that spells the name another way does not name the interface: it is still listed, and
+  that rule gives `V_OPER` for missing evidence.
+- An interface shut by an operator and a failed link both read `down`. The note does not say
+  why an interface went down.
+- A device the intent does not list is not compared.
+- The published captures are IOS XE and IOS only, and they hold `up` and `down` only. What
+  other platforms report is not known here.
+- `report.md` cannot keep some values apart; `report.json` holds the exact ones. A name or a
+  status that holds the note's own words, such as a status of `not reported`, reads like the
+  note's text, but it stays inside its own list item. Two names or two statuses that differ
+  only in spaces or in an invisible character read the same, so a listed line can read
+  `was up, is up`. A name that looks like a URL renders as a link.
 
 The section is not a list of everything ncv leaves out. The OSPF DR and BDR roles and the BGP
 TCP ports in the live-lab notes below are two things no part of a report covers.
@@ -251,7 +294,8 @@ Neither second-platform run has a packet capture. In both, R3's end of the link 
 R3 kept its connected 10.1.3.0/24, which is why each gave nine findings and not ten. In both,
 R2 lost three routes it had learned through R1, with no finding, because the intent does not
 list R2. Each report names R2 under "Not checked by this intent" as a device the intent does
-not list.
+not list. Each also lists R1 Ethernet0/3 there, up then down, as an interface no status rule
+names. Those two reports are built by replaying the captures.
 
 The 2026-12-19 run is the same run with a Catalyst 8000V as R3. Its intent and predicted
 findings were merged before it ran (PR #16, with the OSPF lines rewritten for the
@@ -363,7 +407,8 @@ Policy details:
   holds. Those rules give no `V_OPER` in any pre or restored capture. In post they give five,
   one for each time an operator shut an interface down: three interfaces, all on R1, in five
   runs. No recorded run's intent named `oper_status`, and no prediction with a `V_OPER`
-  finding was made before a run.
+  finding was made before a run. With no rule naming a status, those same five are what the
+  report's interface note lists.
 - Config rules compare complete lines after trimming leading/trailing whitespace.
   They do not use substring, regex, or configuration-hierarchy matching.
 - Only explicitly implemented policy fields are inspected; unrelated timers and
