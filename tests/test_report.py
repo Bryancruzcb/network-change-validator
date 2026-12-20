@@ -294,6 +294,8 @@ def test_a_lone_surrogate_in_a_device_name_becomes_a_space_and_the_report_is_wri
         pytest.param("", "(blank name)", id="empty"),
         pytest.param("   ", "(blank name)", id="spaces only"),
         pytest.param("\n\t", "(blank name)", id="control characters only"),
+        pytest.param("\u00a0", "(blank name)", id="no-break space only"),
+        pytest.param("\u2003 \u3000", "(blank name)", id="wide spaces only"),
         pytest.param("R1; R2", "R1; R2", id="semicolon"),
         pytest.param("R1, R2", "R1, R2", id="comma"),
     ],
@@ -537,7 +539,11 @@ def test_a_status_with_nothing_visible_reads_blank(tmp_path, status):
 
 @pytest.mark.parametrize(
     "name,shown",
-    [pytest.param("none", "none", id="named none"), pytest.param("", "(blank name)", id="empty")],
+    [
+        pytest.param("none", "none", id="named none"),
+        pytest.param("", "(blank name)", id="empty"),
+        pytest.param("\u00a0\u2003", "(blank name)", id="no-break and wide spaces only"),
+    ],
 )
 def test_an_intent_device_named_none_or_with_no_name_is_listed_under_the_interface_line(
     tmp_path, name, shown
@@ -819,7 +825,7 @@ def _files(folder):
 
 
 def _written(text):
-    """What Path.write_text(text, encoding="utf-8") puts on disk on this platform."""
+    """What a text file opened with encoding="utf-8" holds on this platform's disk."""
     return text.replace("\n", os.linesep).encode("utf-8")
 
 
@@ -835,16 +841,50 @@ def test_each_report_holds_its_text_with_this_platforms_line_ends(tmp_path):
 def test_a_write_that_fails_leaves_the_previous_pair_as_it_was_and_no_temporary_file(
     tmp_path, monkeypatch, failing
 ):
+    """The disk fills half way through one temporary file, so that file is there and cut short."""
     out = _old_pair(tmp_path / "out")
-    real = Path.write_text
+    real = ncv_report._write_new
 
-    def full_disk(self, *args, **kwargs):
-        if self.name.startswith(failing):
-            raise OSError("no space left on device")
+    def full_disk(path, text):
+        if path.name != f"{failing}.tmp":
+            return real(path, text)
+        real(path, text[: len(text) // 2])
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(ncv_report, "_write_new", full_disk)
+    with pytest.raises(OSError, match="no space left"):
+        write_report(out, "demo", [FINDING], SOME)
+    assert _files(out) == OLD
+
+
+@pytest.mark.parametrize("failing", ["report.json.tmp", "report.md.tmp"])
+def test_a_temporary_file_that_cannot_be_made_leaves_the_previous_pair_as_it_was(
+    tmp_path, monkeypatch, failing
+):
+    out = _old_pair(tmp_path / "out")
+    real = Path.open
+
+    def refused(self, *args, **kwargs):
+        if self.name == failing:
+            raise PermissionError("the report directory takes no new file")
         return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "write_text", full_disk)
-    with pytest.raises(OSError, match="no space left"):
+    monkeypatch.setattr(Path, "open", refused)
+    with pytest.raises(PermissionError, match="takes no new file"):
+        write_report(out, "demo", [FINDING], SOME)
+    monkeypatch.undo()
+    assert _files(out) == OLD
+
+
+def test_a_run_stopped_by_something_other_than_a_file_error_leaves_no_temporary_file(tmp_path, monkeypatch):
+    """Ctrl-C between the writes and the renames: both temporary files are there and are removed."""
+    out = _old_pair(tmp_path / "out")
+
+    def interrupted(source, target):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "replace", interrupted)
+    with pytest.raises(KeyboardInterrupt):
         write_report(out, "demo", [FINDING], SOME)
     assert _files(out) == OLD
 
@@ -859,6 +899,9 @@ def test_a_failure_while_building_the_texts_writes_nothing(tmp_path, monkeypatch
     with pytest.raises(RuntimeError, match="cannot build"):
         write_report(out, "demo", [FINDING], SOME)
     assert _files(out) == OLD
+    with pytest.raises(RuntimeError, match="cannot build"):
+        write_report(tmp_path / "new" / "reports", "demo", [FINDING], SOME)
+    assert not (tmp_path / "new").exists()  # the texts are built before the directory is made
 
 
 def test_a_directory_named_report_md_stops_the_run_before_report_json_changes(tmp_path, root, capsys):
@@ -904,7 +947,61 @@ def test_a_temporary_file_a_killed_run_left_does_not_stop_the_next_run(tmp_path)
     assert _files(out) == {"report.json": _written(report_json), "report.md": _written(report_md)}
 
 
+def test_a_temporary_name_taken_again_before_the_write_stops_the_run(tmp_path, monkeypatch):
+    """The file is made new, never opened over what is there: if the name is taken again between
+    the removal and the write, the run stops and the previous pair stays."""
+    out = _old_pair(tmp_path / "out")
+    (out / "report.json.tmp").write_bytes(b"taken")
+    real, skipped = Path.unlink, []
+
+    def too_late(self, *args, **kwargs):
+        if self.name == "report.json.tmp" and not skipped:
+            skipped.append(self)  # as if the name were taken again right after this removal
+            return None
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", too_late)
+    with pytest.raises(FileExistsError):
+        write_report(out, "demo", [FINDING], SOME)
+    assert _files(out) == OLD
+
+
 def test_a_first_run_makes_the_directory_and_writes_both_reports(tmp_path):
     out = tmp_path / "new" / "reports"
     assert write_report(out, "demo", [FINDING], SOME) == out / "report.json"
     assert sorted(path.name for path in out.iterdir()) == ["report.json", "report.md"]
+
+
+def _link(link, target):
+    """A symbolic link, or a skip where this account may not make one, as on most Windows setups."""
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("this account cannot make a symbolic link here")
+
+
+@pytest.mark.parametrize("name", ["report.json.tmp", "report.md.tmp"])
+def test_a_symbolic_link_under_a_temporary_name_is_removed_and_never_written_through(tmp_path, name):
+    out = _old_pair(tmp_path / "out")
+    elsewhere = tmp_path / "elsewhere.txt"
+    elsewhere.write_bytes(b"not a report\n")
+    _link(out / name, elsewhere)
+    write_report(out, "demo", [FINDING], SOME)
+    report_json, report_md = ncv_report.report_texts("demo", [FINDING], SOME)
+    assert elsewhere.read_bytes() == b"not a report\n"
+    assert [path.name for path in out.iterdir() if path.is_symlink()] == []
+    assert _files(out) == {"report.json": _written(report_json), "report.md": _written(report_md)}
+
+
+@pytest.mark.parametrize("name", ["report.json", "report.md"])
+def test_a_report_that_is_a_symbolic_link_becomes_a_plain_file_and_its_target_is_left(tmp_path, name):
+    out = tmp_path / "out"
+    out.mkdir()
+    kept = tmp_path / f"kept-{name}"
+    kept.write_bytes(OLD[name])
+    _link(out / name, kept)
+    write_report(out, "demo", [FINDING], SOME)
+    report_json, report_md = ncv_report.report_texts("demo", [FINDING], SOME)
+    assert kept.read_bytes() == OLD[name]
+    assert [path.name for path in out.iterdir() if path.is_symlink()] == []
+    assert _files(out) == {"report.json": _written(report_json), "report.md": _written(report_md)}

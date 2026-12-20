@@ -17,6 +17,15 @@ import sys
 
 from ncv.intent import load_intent
 from ncv.policy import POLICY_IDS
+from ncv.report import report_texts
+from ncv.unchecked import (
+    ConfigNotCompared,
+    InterfaceChanges,
+    InterfacesNotCompared,
+    Missing,
+    NotChecked,
+    StatusChange,
+)
 
 
 def _renderer(root):
@@ -218,6 +227,36 @@ def test_the_lab_charts_two_written_sentences_match_the_fixtures_and_were_reread
     assert set(re.findall(r"\d+\.\d+", renderer.IMAGES_SENTENCE)) == versions
     svg = (root / "docs" / "artifacts" / "lab-findings.svg").read_text(encoding="utf-8")
     assert html.escape(renderer.R3_SENTENCE) in svg and html.escape(renderer.IMAGES_SENTENCE) in svg
+
+
+def test_the_readme_gives_every_wording_of_the_notes_and_every_key_under_not_checked(root):
+    """The README quotes what a reader can meet in a report: each "not compared" line, for one
+    device and for every device, by the snapshot that lacks the data, the counters mark, and the
+    count of interfaces with no status. It names each key under `not_checked` and each key of a
+    listed interface. The wordings and keys are read from reports built here, so a new one fails
+    this test until the README has it."""
+    readme = " ".join((root / "README.md").read_text(encoding="utf-8").split())
+    said, keys = set(), set()
+    for missing in Missing:
+        for devices in (("R1",), ("R1", "R3")):
+            config = tuple(ConfigNotCompared(device, missing) for device in devices)
+            interfaces = tuple(InterfacesNotCompared(device, missing) for device in devices)
+            report_json, report_md = report_texts("readme", [], NotChecked((), config, interfaces))
+            said |= set(re.findall(r"not compared \([^)]*\)", report_md))
+            keys |= set(json.loads(report_json)["not_checked"])
+    assert len(said) == 12
+    marked = StatusChange("Ethernet0/3", "up", "down", counters_rule=True)
+    for entry in (InterfaceChanges("R3", (), unreported=2), InterfaceChanges("R1", (marked,))):
+        report_json, report_md = report_texts("readme", [], NotChecked((), (), (entry,)))
+        said.add(report_md.split("\n")[-4].strip(" -").removeprefix("Ethernet0/3: was up, is down "))
+        for changes in json.loads(report_json)["not_checked"]["interface_status"].values():
+            keys |= {key for change in changes.values() for key in change}
+    assert said >= {
+        "R3: 0 (2 with no status in either snapshot could not be compared)",
+        "(a rule checks its counters, not its status)",
+    }
+    assert sorted(text for text in said if f"`{text}`" not in readme) == []
+    assert len(keys) == 10 and sorted(key for key in keys if f"`{key}`" not in readme) == []
 
 
 def test_the_artifact_notes_give_the_demo_count(root):

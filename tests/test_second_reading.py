@@ -494,6 +494,27 @@ def test_the_second_reading_of_each_published_run_against_restored_counts_and_li
     assert want["v_oper"] == []
 
 
+def test_no_published_capture_leans_on_what_the_two_readings_share():
+    """ncv and the second reading both split a running-config where `str.splitlines` does, trim
+    names and statuses with `str.strip`, and match names exactly. On the published captures none
+    of that decides a count or a list: every running-config breaks its lines with a newline only,
+    every interface name is already trimmed, and every status is `up` or `down` as written."""
+    configs = sorted((ROOT / "fixtures").glob("**/config.json"))
+    interfaces = sorted((ROOT / "fixtures").glob("**/interface.json"))
+    assert len(configs) >= 29 and len(interfaces) >= 29
+    other_breaks = set("\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+    for path in configs:
+        for node in json.loads(path.read_text(encoding="utf-8")).values():
+            assert not other_breaks & set(node["running"]), path
+    names, statuses = set(), set()
+    for path in interfaces:
+        for node in json.loads(path.read_text(encoding="utf-8")).values():
+            names |= set(node["interfaces"])
+            statuses |= {record["oper_status"] for record in node["interfaces"].values()}
+    assert names and all(name == name.strip() for name in names)
+    assert statuses == {"up", "down"}
+
+
 def test_the_second_reading_of_the_demo_is_its_checked_in_report_with_its_one_v_oper():
     want = second.read(ROOT / "intents" / "demo.yaml", ROOT / "fixtures" / "pre", ROOT / "fixtures" / "post")
     report, markdown = _checked_in("demo-report")

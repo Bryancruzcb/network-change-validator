@@ -127,7 +127,11 @@ Exit codes: **0** = no findings / successful snapshot; **1** = policy findings;
 **2** = invalid arguments, unreadable/malformed input, collection failure, or output error.
 A report is meaningful only when its command exits 0 or 1. A run that fails while writing
 leaves the previous pair as it was, with one exception: if the last of its two renames fails,
-the new `report.md` sits beside the previous `report.json`. No report is left empty or cut short.
+the new `report.md` sits beside the previous `report.json`. That happens when `report.json`
+cannot be replaced. Trials gave three such cases: a directory of that name, and on Windows a
+read-only `report.json` or one that another open handle holds. No report is left empty or cut
+short. A report that is a symbolic link is replaced by a plain file, and the file it points to
+is left as it was.
 
 Both reports record the JSON format version and the `ncv` version that wrote them.
 `python3 -m ncv --version` prints the same version (`0.1.0` today).
@@ -168,7 +172,19 @@ reason, a note gives one line in place of the list, for example `- Interfaces on
 devices ...: not compared (the post snapshot holds no interface records for any intent
 device)`. Two captures taken with `--features` and without `interface` give the form that
 reads `neither snapshot holds interface records for any intent device`. With one intent
-device, the device keeps its own line.
+device, the device keeps its own line. So does each device when the reasons differ, or when
+at least one device was compared.
+
+Every wording of a "not compared" line, by the note and by the snapshot that lacks the data:
+
+| Note | Missing from | A device's own line ends | The one line for every device ends |
+|---|---|---|---|
+| config | pre | `not compared (its running-config is not in the pre snapshot)` | `not compared (the pre snapshot holds no running-config for any intent device)` |
+| config | post | `not compared (its running-config is not in the post snapshot)` | `not compared (the post snapshot holds no running-config for any intent device)` |
+| config | both | `not compared (its running-config is in neither snapshot)` | `not compared (neither snapshot holds a running-config for any intent device)` |
+| interface | pre | `not compared (its interface records are not in the pre snapshot)` | `not compared (the pre snapshot holds no interface records for any intent device)` |
+| interface | post | `not compared (its interface records are not in the post snapshot)` | `not compared (the post snapshot holds no interface records for any intent device)` |
+| interface | both | `not compared (its interface records are in neither snapshot)` | `not compared (neither snapshot holds interface records for any intent device)` |
 
 `report.json` holds the same notes under `not_checked`, with these keys in this order:
 

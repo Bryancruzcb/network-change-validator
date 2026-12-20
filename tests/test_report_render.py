@@ -22,9 +22,19 @@ import pytest
 
 from ncv import __version__
 from ncv.intent import Intent, InterfaceRule
-from ncv.policy import evaluate
-from ncv.report import REPORT_VERSION, write_report
-from ncv.unchecked import not_checked
+from ncv.policy import Finding, evaluate
+from ncv.report import REPORT_VERSION, report_texts
+from ncv.unchecked import (
+    ConfigChange,
+    ConfigNotCompared,
+    InterfaceChanges,
+    InterfacesNotCompared,
+    Missing,
+    NotChecked,
+    StatusChange,
+    Unreported,
+    not_checked,
+)
 
 try:
     from markdown_it import MarkdownIt
@@ -121,6 +131,111 @@ HOSTILE = [
 ]
 TEXTS = HOSTILE
 
+# More texts, tried in every place at once, twenty to a report, in the last test of this file:
+# text that reads like an HTML entity, pipes and backslashes as a table cell holds them, text that
+# is only spaces, rows and underlines that would make a table or a heading of the line above, and
+# text that reads like a line of the report.
+MORE = [
+    "&#35;",
+    "&lt;",
+    "&gt;",
+    "&",
+    "&#",
+    "&x;",
+    "&copy;",
+    "&nbsp;",
+    "&quot;",
+    "&#x27;",
+    "&#39;",
+    "&amp;amp;",
+    "&lt;b&gt;",
+    "AT&T",
+    "\\|",
+    "|",
+    "||",
+    "a|b",
+    "\\\\|",
+    "x\\|y",
+    "| a | b |",
+    "|---|---|",
+    ":---:",
+    "---|---",
+    "a | b\n--- | ---\nc | d",
+    "\\\\",
+    "\\\\\\",
+    "x\\\\",
+    "x\\ ",
+    "\\ x",
+    "\\\n",
+    "\\*x\\*",
+    "\\_",
+    "\\`",
+    "\\~~x~~",
+    "~~x~~\\",
+    "   ",
+    "\t",
+    "\n",
+    "\r\n",
+    "\u00a0",
+    "x\u00a0",
+    "\u00a0- x",
+    "\u2003x",
+    "\u3000",
+    "\t- x",
+    "x\n===",
+    "x\n---",
+    "=",
+    "-",
+    "+",
+    "*",
+    "_",
+    "~",
+    "~~",
+    "~~~~",
+    "a~b",
+    "x~~y~~z",
+    "H~2~O",
+    "|~~x~~|",
+    "__x__",
+    "***x***",
+    "``x``",
+    "~~~py",
+    "######",
+    "#\tx",
+    "1.",
+    "1)",
+    "0.",
+    "01. x",
+    "1234567890. x",
+    "- [ ] task",
+    "[x][y]",
+    "[^1]",
+    "[x](javascript:alert(1))",
+    "<javascript:alert(1)>",
+    "<mailto:a@b.test>",
+    "<script>alert(1)</script>",
+    "<img src=x onerror=alert(1)>",
+    "</td>",
+    "<br>",
+    "<![CDATA[x]]>",
+    "<details>",
+    ">",
+    "> > x",
+    "* * *",
+    "- - -",
+    "_ _ _",
+    "\x1b[31mred\x1b[0m",
+    "\ufeff",
+    "\u2066x\u2069",
+    "e\u0301",
+    "\ud83d\ude00",
+    "x" * 3000,
+    "R1: not compared (its running-config is in neither snapshot)",
+    "x: was up, is down (a rule checks its counters, not its status)",
+    "R3: 0 (2 with no status in either snapshot could not be compared)",
+    "none: 0",
+]
+
 
 def _spaced(text: str) -> str:
     """Captured text with control and format characters, lone surrogates, and the Unicode line
@@ -154,13 +269,15 @@ def _snapshots(interfaces: dict[str, dict], configs: dict[str, str], devices: tu
     }
 
 
-def _write(tmp_path, intent: Intent, pre: dict, post: dict) -> tuple[str, list]:
+def _write(intent: Intent, pre: dict, post: dict) -> tuple[str, list]:
+    """The text of report.md, as report_texts builds it for write_report. Nothing is written: what
+    reaches the disk is held to these texts in tests/test_report.py."""
     findings = evaluate(intent, pre, post)
-    write_report(tmp_path, intent.intent_id, findings, not_checked(intent, pre, post))
-    return (tmp_path / "report.md").read_text(encoding="utf-8"), findings
+    _, markdown = report_texts(intent.intent_id, findings, not_checked(intent, pre, post))
+    return markdown, findings
 
 
-def _everywhere(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
+def _everywhere(text: str) -> tuple[str, list, list[tuple[int, str]]]:
     """`text` as the intent id, the one intent device, an interface name, a status on each side,
     and so in the one finding: a status rule on Ethernet0/1 that wants `up` and reads `text`."""
     statuses = {text: ("up", "down"), "Ethernet0/1": ("up", text), "Ethernet0/2": (text, "down")}
@@ -174,7 +291,7 @@ def _everywhere(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
         for side in (0, 1)
     )
     intent = Intent(text, 1, (text,), interfaces=(InterfaceRule(text, "Ethernet0/1", oper_status="up"),))
-    markdown, findings = _write(tmp_path, intent, pre, post)
+    markdown, findings = _write(intent, pre, post)
     listed = sorted(name for name in statuses if name != "Ethernet0/1")
     items = [
         (1, ""),
@@ -190,17 +307,17 @@ def _everywhere(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
     return markdown, findings, items
 
 
-def _unlisted(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
+def _unlisted(text: str) -> tuple[str, list, list[tuple[int, str]]]:
     """`text` as a device in the snapshots that the intent does not list."""
     pre = post = _snapshots({"R1": {}}, {"R1": "hostname R1\n"}, ("R1", text))
-    markdown, findings = _write(tmp_path, Intent("unlisted", 1, ("R1",)), pre, post)
+    markdown, findings = _write(Intent("unlisted", 1, ("R1",)), pre, post)
     return markdown, findings, [(1, ""), (2, _name(text)), (1, ""), (1, "")]
 
 
 COUNTERS_MARK = " (a rule checks its counters, not its status)"
 
 
-def _counters(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
+def _counters(text: str) -> tuple[str, list, list[tuple[int, str]]]:
     """`text` as an interface a counters rule names and whose status went from up to down, so the
     note marks it, beside two interfaces that report no status in either snapshot. The rule finds
     no counters in the post record, so it gives one V_ERR, whose why holds `text` too."""
@@ -210,7 +327,7 @@ def _counters(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
     ]
     pre, post = (_snapshots({"R1": side}, {"R1": "hostname R1\n"}, ("R1",)) for side in records)
     intent = Intent("counters", 1, ("R1",), interfaces=(InterfaceRule("R1", text, max_crc=0),))
-    markdown, findings = _write(tmp_path, intent, pre, post)
+    markdown, findings = _write(intent, pre, post)
     items = [
         (1, ""),
         (1, ""),
@@ -221,12 +338,12 @@ def _counters(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
     return markdown, findings, items
 
 
-def _not_compared(tmp_path, text: str) -> tuple[str, list, list[tuple[int, str]]]:
+def _not_compared(text: str) -> tuple[str, list, list[tuple[int, str]]]:
     """`text` as the one intent device, with its running-config and interface records in the pre
     snapshot only: each note says which snapshot lacks them, on the device's own line."""
     pre = _snapshots({text: {"Ethernet0/1": {"oper_status": "up"}}}, {text: "hostname R1\n"}, (text,))
     post = _snapshots({}, {}, (text,))
-    markdown, findings = _write(tmp_path, Intent("gone", 1, (text,)), pre, post)
+    markdown, findings = _write(Intent("gone", 1, (text,)), pre, post)
     items = [
         (1, ""),
         (1, ""),
@@ -279,7 +396,10 @@ def _read(markdown: str) -> dict[str, Any]:
 def _assert_shape(markdown: str, findings: list, items: list[tuple[int, str]], title: str) -> None:
     seen = _read(markdown)
     assert seen["blocks"] <= BLOCKS, sorted(seen["blocks"] - BLOCKS)
-    assert seen["headings"] == [f"Change validation \u2014 {_spaced(title)}".strip()]
+    # Both sides are trimmed here: markdown-it-py 4.2 trims a no-break space off a heading's end
+    # and 4.4 keeps it.
+    title_shown = f"Change validation \u2014 {_spaced(title)}".strip()
+    assert [heading.strip() for heading in seen["headings"]] == [title_shown]
     fixed = {FINDINGS_LINE.format(len(findings)), FOOTER}
     for content, kinds in seen["inline"]:
         if content not in fixed:
@@ -298,29 +418,29 @@ def _assert_shape(markdown: str, findings: list, items: list[tuple[int, str]], t
 
 
 @pytest.mark.parametrize("text", TEXTS)
-def test_text_in_every_place_a_report_quotes_it_keeps_the_reports_shape(tmp_path, text):
-    markdown, findings, items = _everywhere(tmp_path, text)
+def test_text_in_every_place_a_report_quotes_it_keeps_the_reports_shape(text):
+    markdown, findings, items = _everywhere(text)
     assert [f.policy_id for f in findings] == ["V_OPER"]
     _assert_shape(markdown, findings, items, text)
 
 
 @pytest.mark.parametrize("text", TEXTS)
-def test_an_unlisted_device_name_keeps_the_reports_shape(tmp_path, text):
-    markdown, findings, items = _unlisted(tmp_path, text)
+def test_an_unlisted_device_name_keeps_the_reports_shape(text):
+    markdown, findings, items = _unlisted(text)
     assert findings == []
     _assert_shape(markdown, findings, items, "unlisted")
 
 
 @pytest.mark.parametrize("text", TEXTS)
-def test_an_interface_a_counters_rule_names_keeps_its_mark_inside_its_own_item(tmp_path, text):
-    markdown, findings, items = _counters(tmp_path, text)
+def test_an_interface_a_counters_rule_names_keeps_its_mark_inside_its_own_item(text):
+    markdown, findings, items = _counters(text)
     assert [f.policy_id for f in findings] == ["V_ERR"]
     _assert_shape(markdown, findings, items, "counters")
 
 
 @pytest.mark.parametrize("text", TEXTS)
-def test_a_device_not_compared_keeps_its_own_item_with_the_snapshot_that_lacks_its_data(tmp_path, text):
-    markdown, findings, items = _not_compared(tmp_path, text)
+def test_a_device_not_compared_keeps_its_own_item_with_the_snapshot_that_lacks_its_data(text):
+    markdown, findings, items = _not_compared(text)
     assert findings == []
     _assert_shape(markdown, findings, items, "gone")
 
@@ -342,14 +462,14 @@ EVERY_DEVICE_GONE = {
 
 
 @pytest.mark.parametrize("side", list(EVERY_DEVICE_GONE))
-def test_two_devices_not_compared_for_one_reason_read_as_one_item_per_note(tmp_path, side):
+def test_two_devices_not_compared_for_one_reason_read_as_one_item_per_note(side):
     """Each note is one top-level item with the reason in its own text, and nothing nested."""
     devices = ("R1", "R3")
     records = {device: {"Ethernet0/1": {"oper_status": "up"}} for device in devices}
     full = _snapshots(records, dict.fromkeys(devices, "hostname R\n"), devices)
     empty = _snapshots({}, {}, devices)
     pre, post = {"pre": (empty, full), "post": (full, empty), "neither": (empty, empty)}[side]
-    markdown, findings = _write(tmp_path, Intent("gone", 1, devices), pre, post)
+    markdown, findings = _write(Intent("gone", 1, devices), pre, post)
     seen = _read(markdown)
     assert seen["blocks"] <= BLOCKS
     config, status = EVERY_DEVICE_GONE[side]
@@ -381,3 +501,56 @@ def test_the_parser_turns_markup_into_tokens_these_tests_refuse():
             child.type for t in tokens for child in t.children or []
         }
     assert {text: kind in made[text] for text, kind in expected.items()} == dict.fromkeys(expected, True)
+
+
+def _crowded(texts: list[str]) -> tuple[str, list, list[tuple[int, str]]]:
+    """One report with each text as an unlisted device, an intent device in both per-device notes,
+    an interface name, a status on each side, and the device, path, and why of a finding. Every
+    other text's device was compared, and the rest say which snapshot lacks their data."""
+    findings = [Finding("V_OPER", text, text, None, None, text, "look") for text in texts]
+    config: list = []
+    interfaces: list = []
+    items = [(1, ""), *((2, _name(text)) for text in texts), (1, "")]
+    status_items = []
+    for index, text in enumerate(texts):
+        seen = _visible(text) or "(blank)"
+        if index % 2:
+            missing = list(Missing)[index // 2 % 3]
+            config.append(ConfigNotCompared(text, missing))
+            interfaces.append(InterfacesNotCompared(text, missing))
+            gone = {
+                Missing.PRE: "not in the pre",
+                Missing.POST: "not in the post",
+                Missing.BOTH: "in neither",
+            }
+            items.append((2, f"{_name(text)}: not compared (its running-config is {gone[missing]} snapshot)"))
+            status_items.append(
+                (2, f"{_name(text)}: not compared (its interface records are {gone[missing]} snapshot)")
+            )
+            continue
+        config.append(ConfigChange(text, 1, 2))
+        changes = (StatusChange(text, text, text, True), StatusChange("Tunnel0", Unreported.NO_RECORD, text))
+        interfaces.append(InterfaceChanges(text, changes, 2))
+        items.append((2, f"{_name(text)}: 1 added, 2 removed"))
+        status_items += [
+            (2, f"{_name(text)}: 2 (2 with no status in either snapshot could not be compared)"),
+            (3, f"{_name(text)}: was {seen}, is {seen}{COUNTERS_MARK}"),
+            (3, f"Tunnel0: was not in the pre snapshot, is {seen}"),
+        ]
+    note = NotChecked(tuple(texts), tuple(config), tuple(interfaces))
+    _, markdown = report_texts("crowded", findings, note)
+    return markdown, findings, [*items, (1, ""), *status_items]
+
+
+def test_more_than_a_hundred_texts_twenty_to_a_report_each_keep_to_their_own_items_and_row():
+    """Every text of HOSTILE and MORE, in every place a report quotes one, with nineteen other
+    texts around it, so a text that reached into the next item or row would show. Each text is
+    also tried alone as the intent id, which is the report's one heading."""
+    texts = list(dict.fromkeys([*HOSTILE, *MORE]))
+    assert len(texts) >= 150
+    for start in range(0, len(texts), 20):
+        markdown, findings, items = _crowded(texts[start : start + 20])
+        _assert_shape(markdown, findings, items, "crowded")
+    for text in MORE:
+        _, markdown = report_texts(text, [], NotChecked((), (), ()))
+        _assert_shape(markdown, [], [(1, ""), (1, ""), (1, "")], text)

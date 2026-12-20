@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import html
 import json
 import os
@@ -67,27 +68,40 @@ def write_report(
 ) -> Path:
     """Write report.json and report.md into out_dir, and return the path of report.json.
 
-    Both texts are built first. Each is written to a temporary file beside its report
-    (`report.json.tmp` and `report.md.tmp`), and then report.md and report.json are renamed into
-    place, in that order. A run that fails before the first rename leaves the previous pair as it
-    was. If the second rename fails, the new report.md sits beside the previous report.json. No
-    report is ever left empty or cut short, and the temporary files are removed whatever happens.
+    Both texts are built first, before the directory is made. Each is written to a temporary
+    file beside its report (`report.json.tmp` and `report.md.tmp`), and then report.md and
+    report.json are renamed into place, in that order. A run that fails before the first rename
+    leaves the previous pair as it was. If the second rename fails, the new report.md sits beside
+    the previous report.json. No report is ever left empty or cut short. The temporary files are
+    removed when the run ends, by an error or not. A run that is killed can leave one, and the
+    next run removes it. A rename replaces a report that is a symbolic link with a plain file,
+    and leaves the file the link points to as it was.
     """
+    report_json, report_md = report_texts(intent_id, findings, not_checked)
     root = Path(out_dir)
     root.mkdir(parents=True, exist_ok=True)
-    report_json, report_md = report_texts(intent_id, findings, not_checked)
     json_path, md_path = root / "report.json", root / "report.md"
     json_temp, md_temp = root / "report.json.tmp", root / "report.md.tmp"
     try:
-        json_temp.write_text(report_json, encoding="utf-8")
-        md_temp.write_text(report_md, encoding="utf-8")
+        _write_new(json_temp, report_json)
+        _write_new(md_temp, report_md)
         # report.md first, so a new report.json means the whole pair is new.
         os.replace(md_temp, md_path)
         os.replace(json_temp, json_path)
     finally:
-        json_temp.unlink(missing_ok=True)
-        md_temp.unlink(missing_ok=True)
+        for temp in (json_temp, md_temp):
+            with contextlib.suppress(OSError):  # the error that ended the run is the one to report
+                temp.unlink(missing_ok=True)
     return json_path
+
+
+def _write_new(path: Path, text: str) -> None:
+    """Write text to a file this call makes, with the line ends `Path.write_text` gives. What sits
+    under the name is removed first: a file a killed run left, or a symbolic link, which is
+    removed and never written through. Making the file fails if something took the name since."""
+    path.unlink(missing_ok=True)
+    with path.open("x", encoding="utf-8") as handle:
+        handle.write(text)
 
 
 def report_texts(intent_id: str, findings: list[Finding], not_checked: NotChecked) -> tuple[str, str]:

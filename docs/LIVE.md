@@ -359,8 +359,9 @@ feature fails to parse, and `ncv` does not guess which happened or record the
 feature as empty. Leave such a feature out of `--features`.
 A capture without `interface` writes `interface.json` as `{}`, so the report's note on
 interface status reads every intent device as not compared. When the intent lists two or
-more devices, the note says so on one line, which names the snapshot that holds no interface
-records, or says that neither does. With one intent device, the device's own line says it.
+more devices and each lacks its interface records from the same snapshot, or each from both,
+the note says so on one line, which names that snapshot or says that neither holds them.
+Otherwise each device has a line of its own, which says which snapshot lacks its records.
 Unicon's initialization command lists are set to empty, including overrides in
 connection arguments, to avoid default configuration initialization.
 
