@@ -6,6 +6,100 @@ fifth, the SSH path run, cannot start in this sandbox. Of the second-platform ru
 IOSv is recorded, NX-OS was tried once and stopped before any capture because R3's virtual
 machine never loaded NX-OS, and Catalyst 8000V has not been tried.
 
+## Start here (2026-12-19)
+
+Read this section first. The rest of the file is the full record.
+
+**Goal.** Close the items under "Open": first the work that needs no lab, then one lab session,
+published the way PR #17 published the 2026-11-21 runs.
+
+**Where things stand.** `main` is at `bb93446` (PR #24, merged 2026-12-01). CI is green, there
+are no open PRs or issues, and there are 1184 tests. Nothing has touched a lab since 2026-11-21.
+The connect guard (PRs #18, #20, #21, #22) and the sanitizer rules (PRs #23, #24) are checked
+offline only.
+
+**Next steps, in order.**
+
+1. *OSPF neighbors keyed by interface or VRF* (no lab). `_ospf_neighbors` in
+   `src/ncv/normalize.py` keys a neighbor by router id alone and refuses the same router id on
+   a second interface or VRF (`ambiguous OSPF neighbor`). Key them the way PR #16 keyed BGP by
+   VRF. Which key (interface, VRF, or both) is still open: design it from Genie 26.8's OSPF Ops
+   shape and test data before writing code. Done when one router id on two links normalizes to
+   two records, every published fixture reports the same findings at the same paths,
+   `docs/artifacts` does not change, and "Verify" passes.
+2. *Mark repacketized retransmissions in `scripts/lab/link_pcap.py`* (no lab). Done when R2's
+   NOTIFICATION in the BGP VRF pcap prints once, with its 21.2 s copy marked as a retransmission;
+   `fixtures/lab-2026-11-21/bgp-vrf-pcap/summary.txt` is rewritten by the tool, never by hand,
+   and any other summary that changes is explained; a test builds a repacketized retransmission
+   byte by byte; and every place that explains the doubled line is updated:
+   `fixtures/lab-2026-11-21/SOURCE.md`, `scripts/lab/README.md`, the comment in
+   `tests/test_lab_evidence.py`, and "PR #17" and "Open" here.
+3. *Prepare the lab session.* Pull the WSL clone to the new `main`. Its gitignored
+   `testbeds/lab-r3.yaml` still holds the NX-OS R3 (`os: nxos`, `platform: n9k`); make R3 the
+   Catalyst 8000V entry with `os: iosxe`, checked against `testbeds/cml-console-r3.yaml.example`.
+   Done when `.venv/bin/python -m pytest` passes there with the lab extra and `run-session.sh
+   second-platform:cat8000v` gets past its testbed checks (with no VPN up it stops at the VPN
+   check, exit 2).
+4. *The lab session* (Bryan's hands). Reserve the DevNet CML sandbox and connect its VPN inside
+   WSL (`docs/LIVE.md`). Then, in a real WSL terminal, not an embedded one:
+   `cd ~/network-change-validator && bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3`.
+   Type the logins at its prompts; the CML login is `developer` from Access Details. The same
+   session is also the first real-device check of the connect guard, of `operating_mode=True`
+   on IOS XE (R1 and the Catalyst 8000V R3), and of `add-r3`'s console check. Done when the
+   closing table gives each run's exit.
+5. *Publish the result*, whether or not it matched the prediction, by the steps at the end of
+   "Open". No capture has come from a Catalyst 8000V and the sanitizer's rules have met no real
+   capture, so read every config line by line before publishing. Done when that PR is on `main`.
+6. *Bring Bryan the decision* on what ncv does not compare (end of "Open"): for OSPF DR and BDR
+   roles, interface up/down, TCP connections and ports, config lines no rule names, and devices
+   the intent does not list, one recommendation each, with its cost. Build only what he picks.
+7. *Parked until another lab exists:* NX-OS evidence (the sandbox's NX-OS 9000v never booted,
+   probably because of its AMD host) and the SSH path (the sandbox routers have SSH off). Also
+   `add-r3`'s link-packet check from CML statistics: build it only if CML 2.7's API field names
+   can be checked, as PR #15 checked its own.
+
+**Decisions already made.** Do not reopen these:
+
+- Everything under "Invariants -- do not regress".
+- The guard, not Unicon's `mit=True` (PR #18); mode rows per `os` (PR #20); question rows wider
+  than Unicon's own statements (PR #21); `SENDLINE_AFTER_CRED` out of the example testbeds.
+- A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
+  its prediction is still published, with what happened, and its expect file stays as made.
+- `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
+  fast-forward `main` to it. PRs #13 to #24 went in this way, so their hashes match on `main`.
+
+**Gotchas.**
+
+- Three clones. `%USERPROFILE%\git\network-change-validator` is the Windows working clone.
+  `~/network-change-validator` inside WSL is the lab clone: it has `.venv` with Unicon 26.8, the
+  gitignored testbeds, and past runs' `captures/` and `output/lab/`. Pull it before a session.
+  `%USERPROFILE%\network-change-validator` is a stale clone at PR #12; do not use it.
+- Windows has no `python3`: use `.venv/Scripts/python.exe`. On Windows 169 tests skip, among them
+  `tests/test_live_unicon.py` and `tests/test_lab_lib.py`; run those in WSL.
+- On 2026-11-20 a password pasted into a hidden prompt in an embedded terminal did not arrive.
+  Type logins in a real terminal.
+- Tests hold `scripts/lab/README.md` and `docs/artifacts` to the code, so a script or report
+  change fails them until the doc or artifact follows. On Windows check `docs/artifacts` with
+  `git diff`, not `git status` (CRLF).
+- The worktree `%USERPROFILE%\git\ncv-worktrees\refuse-modes-at-connect` is left over from
+  merged PR #20; its branch is gone on GitHub and its commits are on `main`. Remove it with
+  `git worktree remove`, then `git branch -d fix/refuse-modes-at-connect`.
+
+**How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
+`.venv/bin/python -m pytest` runs all 1184. Lab runs: "Running a session" in
+`scripts/lab/README.md`.
+
+**Left for Bryan.** Reserving the sandbox and connecting its VPN, typing the logins, the decision
+in step 6, and whether to find another lab for NX-OS and the SSH path.
+
+**Model plan.** Opus at high effort builds. Fable reviews each change before it merges, at most
+two Fable calls per run. Sonnet at low effort does sweeps and runs commands. No Haiku. Report the
+model mix after each run.
+
+**Skills to load.** `architect` for step 1's shape, `loop-engineering` for the build and review
+loop, `merge-it` for each PR, and `unslop` for every note. Read the paradigm rulebooks before any
+code.
+
 ## Current state
 
 - Everything below is on `main`. PRs [#1](https://github.com/Bryancruzcb/network-change-validator/pull/1)
