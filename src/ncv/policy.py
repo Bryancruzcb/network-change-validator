@@ -23,6 +23,7 @@ def evaluate(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[
     findings.extend(_adjacencies(intent, pre, post))
     findings.extend(_routes(intent, pre, post))
     findings.extend(_errors(intent, pre, post))
+    findings.extend(_oper_status(intent, pre, post))
     findings.extend(_drift(intent, pre, post))
     return findings
 
@@ -274,6 +275,8 @@ def _iface(snap: dict[str, Any], device: str, name: str) -> dict[str, Any]:
 def _errors(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Finding]:
     out: list[Finding] = []
     for lim in intent.interfaces:
+        if not lim.check_counters:
+            continue
         rec = _iface(post, lim.device, lim.name)
         before = {key: _iface(pre, lim.device, lim.name).get(key) for key in ("in_errors", "crc")}
         after = {key: rec.get(key) for key in ("in_errors", "crc")}
@@ -295,6 +298,37 @@ def _errors(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
                     action="inspect interface counters and cabling in the lab",
                 )
             )
+    return out
+
+
+def _oper_status(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Finding]:
+    """Each rule that names oper_status wants the post record in that state, case and spaces
+    ignored. A status that is null, blank, or absent, or no record at all, is missing evidence,
+    so it is a finding whichever state the rule wants. The pre status is context only."""
+    out: list[Finding] = []
+    for rule in intent.interfaces:
+        if rule.oper_status is None:
+            continue
+        before = _iface(pre, rule.device, rule.name).get("oper_status")
+        after = _iface(post, rule.device, rule.name).get("oper_status")
+        captured = after.strip().lower() if isinstance(after, str) else ""
+        if captured == rule.oper_status:
+            continue
+        out.append(
+            Finding(
+                policy_id="V_OPER",
+                device=rule.device,
+                path=f"interface.{rule.name}.oper_status",
+                before=before,
+                after=after,
+                why=(
+                    f"{rule.name} must be {rule.oper_status}, is {after}"
+                    if captured
+                    else f"{rule.name}: required oper_status evidence missing"
+                ),
+                action="inspect the interface and its link in the lab",
+            )
+        )
     return out
 
 

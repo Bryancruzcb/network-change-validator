@@ -541,8 +541,9 @@ disconnected on success or failure, and a failed capture does not publish a part
 snapshot. Missing individual counters remain unknown
 and produce `V_ERR` when requested by intent. NX-OS interface records that carry no
 status (ports only `show vrf all interface` lists, and switchport-only records) are
-kept as interfaces whose status is unknown; that was prepared from Genie's NX-OS test
-data and has not yet been seen in a capture. Raw collected data is saved alongside
+kept as interfaces whose status is unknown, and a rule that names `oper_status` gives
+`V_OPER` for one, as missing evidence; that was prepared from Genie's NX-OS test data and has
+not yet been seen in a capture. Raw collected data is saved alongside
 normalized JSON and `SOURCE.json` only after successful collection.
 
 The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link

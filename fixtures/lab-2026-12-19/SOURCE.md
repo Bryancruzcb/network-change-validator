@@ -139,7 +139,8 @@ unchanged and remain the demo.
      nothing on R2.
    - R3 lost 20.20.20.0/24 (`bgp`). The intent lists only 10.10.10.0/24 for R3.
    - R1 lost its local 10.1.3.1/32, which no rule names.
-   - R1's Ethernet0/3 went down with error counters still 0. Interface rules check counters
+   - R1's Ethernet0/3 went down with error counters still 0. This run's intent named no
+     `oper_status` (ncv had no status rule then), so its interface rules checked error counters
      only.
 9. `no shutdown` in the step that began at 19:02:03; R1 saw R3 FULL and Established with a
    prefix again by the poll at 19:02:25. Then `restored` and `ncv diff pre restored`: exit 0,
@@ -226,6 +227,6 @@ these configs are the sanitizer's fixed point. No packet capture was taken in th
   rule, not that two captures agreed.
 - A restored comparison with 0 findings does not mean an identical lab. R1's config differs in
   its timestamp, and ncv compares no OSPF DR or BDR role and no TCP port.
-- ncv's interface rules check error counters only. R1's Ethernet0/3 going down gave no
-  interface finding.
+- This run's intent named no `oper_status` (ncv had no status rule then), so its interface
+  rules checked error counters only. R1's Ethernet0/3 going down gave no interface finding.
 - ncv checks only the devices an intent lists. R2 lost three routes with no finding.

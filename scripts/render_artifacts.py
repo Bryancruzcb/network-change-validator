@@ -32,6 +32,7 @@ PALETTE = {
     "V_ADJ": "#b45309",
     "V_ROUTE": "#1d4ed8",
     "V_ERR": "#b91c1c",
+    "V_OPER": "#0f766e",
     "V_DRIFT": "#6d28d9",
 }
 
@@ -52,7 +53,7 @@ def lab_case(day: str, run: str, intent: str, findings: int) -> Case:
     return Case(f"lab-{day}-{run}-post", lab / run / "pre", lab / run / "post", lab / intent, findings)
 
 
-DEMO = Case("demo-report", FIXTURES / "pre", FIXTURES / "post", ROOT / "intents" / "demo.yaml", 8)
+DEMO = Case("demo-report", FIXTURES / "pre", FIXTURES / "post", ROOT / "intents" / "demo.yaml", 9)
 # (case, title, the one change the operator made)
 LAB_RUNS = (
     (

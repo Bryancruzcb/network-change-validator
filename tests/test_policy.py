@@ -10,14 +10,20 @@ from dataclasses import replace
 import pytest
 
 from ncv import policy
-from ncv.intent import Adjacency, ConfigRule, Intent
-from ncv.policy import evaluate
+from ncv.intent import Adjacency, ConfigRule, Intent, InterfaceRule
+from ncv.policy import Finding, evaluate
 
 
-def test_demo_fixtures_find_four_classes(demo_intent, pre_snapshot, post_snapshot):
+def test_demo_fixtures_find_five_classes(demo_intent, pre_snapshot, post_snapshot):
     findings = evaluate(demo_intent, pre_snapshot, post_snapshot)
-    assert Counter(f.policy_id for f in findings) == {"V_ADJ": 3, "V_ROUTE": 2, "V_ERR": 1, "V_DRIFT": 2}
-    assert len(findings) == 8
+    assert Counter(f.policy_id for f in findings) == {
+        "V_ADJ": 3,
+        "V_ROUTE": 2,
+        "V_ERR": 1,
+        "V_OPER": 1,
+        "V_DRIFT": 2,
+    }
+    assert len(findings) == 9
 
 
 def test_clean_pair_is_silent(demo_intent, pre_snapshot):
@@ -34,7 +40,7 @@ def test_missing_counters_are_findings(demo_intent, pre_snapshot, mutation):
         del interfaces["GigabitEthernet0/1"]["crc"]
     else:
         interfaces["GigabitEthernet0/1"]["crc"] = None
-    (finding,) = evaluate(demo_intent, pre_snapshot, post)
+    (finding,) = [f for f in evaluate(demo_intent, pre_snapshot, post) if f.policy_id == "V_ERR"]
     assert finding.policy_id == "V_ERR"
     assert finding.before == {"in_errors": 0, "crc": 0}
     assert finding.after["crc"] is None
@@ -152,6 +158,92 @@ def test_missing_config_is_reported_once_across_rule_groups(demo_intent, pre_sna
     assert finding.path == "config.running"
     assert finding.before is True
     assert finding.after is None
+
+
+# Interface rules that name an oper_status, against interface snapshots built here.
+IFACE = "Ethernet0/1"
+STATUS_PATH = f"interface.{IFACE}.oper_status"
+STATUS_ACTION = "inspect the interface and its link in the lab"
+STATUS_MISSING = f"{IFACE}: required oper_status evidence missing"
+
+
+def _iface_snap(record):
+    """One interface on r1, or no interface at all when record is None."""
+    return {"interface": {"r1": {"interfaces": {} if record is None else {IFACE: record}}}}
+
+
+def _status(status, in_errors=0, crc=0):
+    return _iface_snap({"oper_status": status, "in_errors": in_errors, "crc": crc})
+
+
+def _status_intent(wanted, check_counters=True, **limits):
+    rule = InterfaceRule("r1", IFACE, oper_status=wanted, check_counters=check_counters, **limits)
+    return Intent("status", 1, ("r1",), interfaces=(rule,))
+
+
+def _oper(findings):
+    return [f for f in findings if f.policy_id == "V_OPER"]
+
+
+@pytest.mark.parametrize(
+    "wanted,captured", [("up", "up"), ("down", "down"), ("up", "UP"), ("down", " Down ")]
+)
+def test_an_interface_in_the_wanted_state_is_compliant_whatever_the_case(wanted, captured):
+    assert evaluate(_status_intent(wanted), _status("up"), _status(captured)) == []
+
+
+@pytest.mark.parametrize("wanted,captured", [("up", "down"), ("down", "up")])
+def test_an_interface_in_the_other_state_is_a_finding(wanted, captured):
+    findings = evaluate(_status_intent(wanted), _status(wanted), _status(captured))
+    assert findings == [
+        Finding(
+            policy_id="V_OPER",
+            device="r1",
+            path=STATUS_PATH,
+            before=wanted,
+            after=captured,
+            why=f"{IFACE} must be {wanted}, is {captured}",
+            action=STATUS_ACTION,
+        )
+    ]
+
+
+@pytest.mark.parametrize("wanted", ["up", "down"])
+def test_an_interface_gone_from_post_is_missing_evidence_for_either_wanted_state(wanted):
+    """A down rule does not pass when the interface is gone: no record is no evidence. The rule
+    names no limit, so it checks the counters too, and those are missing as well."""
+    findings = evaluate(_status_intent(wanted), _status("up"), _iface_snap(None))
+    assert [f.policy_id for f in findings] == ["V_ERR", "V_OPER"]
+    (oper,) = _oper(findings)
+    assert (oper.path, oper.before, oper.after, oper.why) == (STATUS_PATH, "up", None, STATUS_MISSING)
+
+
+@pytest.mark.parametrize("captured", [None, "", "  "])
+def test_a_null_or_blank_status_is_missing_evidence(captured):
+    (finding,) = evaluate(_status_intent("up"), _status("up"), _status(captured))
+    assert (finding.policy_id, finding.after, finding.why) == ("V_OPER", captured, STATUS_MISSING)
+
+
+def test_a_rule_that_names_no_status_gives_no_v_oper_for_a_down_interface():
+    assert evaluate(_status_intent(None), _status("up"), _status("down")) == []
+
+
+def test_a_status_only_rule_checks_no_counters():
+    """IOS XE reports no error counters for a subinterface, so a status-only rule must pass on
+    null counters, and fail on the status alone."""
+    intent = _status_intent("up", check_counters=False)
+    assert evaluate(intent, _status("up", None, None), _status("up", None, None)) == []
+    (finding,) = evaluate(intent, _status("up", None, None), _status("down", 7, 7))
+    assert finding.policy_id == "V_OPER"
+
+
+def test_a_rule_with_a_limit_and_a_status_can_give_both_findings_at_two_paths():
+    intent = _status_intent("up", max_in_errors=1)
+    findings = evaluate(intent, _status("up"), _status("down", in_errors=2))
+    assert [(f.policy_id, f.path) for f in findings] == [
+        ("V_ERR", f"interface.{IFACE}.counters"),
+        ("V_OPER", STATUS_PATH),
+    ]
 
 
 # BGP snapshots keyed by VRF, built here: the demo fixtures and the captures before 2026-11-21 keep

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import importlib.util
+import json
 import re
 import sys
 
@@ -119,3 +120,45 @@ def test_every_fixture_day_and_rendered_run_is_named_where_the_docs_list_them(ro
         documented = re.search(command + r"\S+\n# exit 1, finding_count (\d+)\n", artifacts)
         assert documented and int(documented.group(1)) == case.findings, case.name
         assert f"| `{case.name}.*` |" in artifacts, case.name
+
+
+# What ncv.report._escape adds to a Markdown cell, undone. The README shows the demo report without
+# those backslashes, so it reads `V_ADJ` where docs/artifacts/demo-report.md has `V\_ADJ`.
+MARKDOWN_ESCAPE = re.compile(r"\\([\\`*_\[\]|#])")
+
+
+def _demo_report(root):
+    art = root / "docs" / "artifacts"
+    report = json.loads((art / "demo-report.json").read_text(encoding="utf-8"))
+    return report, (art / "demo-report.md").read_text(encoding="utf-8")
+
+
+def test_the_readme_shows_the_demo_report_ncv_wrote(root):
+    """The README's demo report block is docs/artifacts/demo-report.md without its Markdown
+    escapes, and the sentence above the chart gives that report's count and its count per policy."""
+    report, markdown = _demo_report(root)
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    shown = re.search(r"```markdown\n(.*?)```", readme, re.S)
+    assert shown and shown.group(1) == MARKDOWN_ESCAPE.sub(r"\1", markdown)
+    counts = ", ".join(f"`{policy}` {count}" for policy, count in report["by_policy"].items())
+    assert f"That run produced **{report['finding_count']} findings** —\n{counts}:" in readme
+
+
+def test_every_policy_the_demo_reports_has_a_readme_row_and_a_chip_color(root):
+    """The demo gives a finding of every policy, so its report lists them all, in the order ncv
+    checks them. The README's policy table and the renderer's palette must list the same ones in
+    that order: a policy missing from PALETTE still renders, as a slate chip, with no error."""
+    report, _ = _demo_report(root)
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    table = readme[readme.index("| Policy | Question it answers |") :].split("\n\n")[0]
+    assert re.findall(r"^\| `(V_[A-Z]+)` \|", table, re.M) == list(report["by_policy"])
+    assert list(_renderer(root).PALETTE) == list(report["by_policy"])
+
+
+def test_the_artifact_notes_give_the_demo_count(root):
+    report, _ = _demo_report(root)
+    notes = (root / "docs" / "artifacts" / "SOURCE.md").read_text(encoding="utf-8")
+    documented = re.search(
+        r"--intent intents/demo\.yaml --report \S+\n# exit 1, finding_count (\d+)\n", notes
+    )
+    assert documented and int(documented.group(1)) == report["finding_count"]

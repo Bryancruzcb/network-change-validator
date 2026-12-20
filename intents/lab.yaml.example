@@ -43,6 +43,8 @@ interfaces:
     name: GigabitEthernet0/1
     max_in_errors: 10
     max_crc: 5
+    # Optional: the status this interface must have in post, up or down.
+    oper_status: up
 
 config:
   must_include:

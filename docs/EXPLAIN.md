@@ -2,13 +2,13 @@
 
 One sentence: I built a Python checker that compares network state before and after a change against a written checklist, and reports which rule broke.
 
-The README opens with the flow, the four policies, and the reports `ncv` actually wrote.
+The README opens with the flow, the five policies, and the reports `ncv` actually wrote.
 Point at those pictures rather than narrating them.
 
 ## What to explain
 
 1. Intent is the checklist. Snapshots are evidence. A raw diff is not the same thing.
-2. Four rules: adjacency up (OSPF neighbor FULL on its intended interface, BGP peer Established in its VRF), route present, error counters under a limit, config lines present or absent.
+2. Five rules: adjacency up (OSPF neighbor FULL on its intended interface, BGP peer Established in its VRF), route present, error counters under a limit, an interface up or down when the rule names `oper_status`, config lines present or absent.
 3. CI runs on saved fixtures so it does not need a live router.
 4. Live capture is optional, requires `--testbed`, `--output`, and `--i-am-in-a-lab`, and is never aimed at production. Automated tests for that path use mocks. The demo snapshots in `fixtures/pre` and `fixtures/post` are synthetic. The snapshots under `fixtures/lab-2026-09-12`, `fixtures/lab-2026-09-18`, `fixtures/lab-2026-11-20`, `fixtures/lab-2026-11-21`, and `fixtures/lab-2026-12-19` are sanitized captures from nine DevNet CML runs, all in one simulated lab and reached through its console server. Every run captured two IOS XE 17.15 routers on IOL. Two also captured a third router: one running classic IOS 15.9 on IOSv, and one running IOS XE 17.15 on a Catalyst 8000V. Each change comparison in the four 2026-11-21 runs and the 2026-12-19 run gave exactly the findings predicted and merged before the run.
 
@@ -19,6 +19,7 @@ Point at those pictures rather than narrating them.
 - That it is Cisco pyATS itself. It uses the same idea; the live path calls Genie if you install pyATS.
 - That the demo fixtures came off a router. They did not.
 - That it was tested on NX-OS or over SSH. It was not: the one NX-OS node tried never loaded its system in the sandbox, so there is no capture and ncv has never talked to an NX-OS device, which leaves ncv on NX-OS unknown either way; and the sandbox's routers report SSH disabled, and their management addresses gave no answer on port 22 on 2026-11-21 and refused it on 2026-12-19.
+- That the interface status rule detects failed links, or that it caught anything in a live run. It is checked by replaying published captures, whose `oper_status` values were captured live. Each interface that went down in them was one an operator shut, never a failed link. No recorded run's intent named `oper_status`.
 - That it was tested widely on Catalyst 8000V. It has one run: one image, one simulated lab, reached through the console server.
 
 ## Demo commands
@@ -29,7 +30,7 @@ python3 -m pytest
 python3 -m ncv diff fixtures/pre fixtures/post --intent intents/demo.yaml --report output/demo
 ```
 
-The demo exits 1 with eight findings across four classes. Open `output/demo/report.md`
+The demo exits 1 with nine findings across five classes. Open `output/demo/report.md`
 or the checked-in copy at [docs/artifacts/demo-report.md](artifacts/demo-report.md).
 
 Be precise: this checks post-state against intent and shows pre-state evidence. It does not prove causation, end-to-end reachability, or compatibility with a router image you have not tested.

@@ -2,11 +2,12 @@
   "report_version": 1,
   "ncv_version": "0.1.0",
   "intent_id": "demo-campus-core",
-  "finding_count": 8,
+  "finding_count": 9,
   "by_policy": {
     "V_ADJ": 3,
     "V_ROUTE": 2,
     "V_ERR": 1,
+    "V_OPER": 1,
     "V_DRIFT": 2
   },
   "findings": [
@@ -86,6 +87,15 @@
       },
       "why": "GigabitEthernet0/1 errors in_errors=42 (max 10), crc=9 (max 5)",
       "action": "inspect interface counters and cabling in the lab"
+    },
+    {
+      "policy_id": "V_OPER",
+      "device": "r2",
+      "path": "interface.GigabitEthernet0/1.oper_status",
+      "before": "up",
+      "after": "down",
+      "why": "GigabitEthernet0/1 must be up, is down",
+      "action": "inspect the interface and its link in the lab"
     },
     {
       "policy_id": "V_DRIFT",

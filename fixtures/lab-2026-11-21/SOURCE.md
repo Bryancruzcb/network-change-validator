@@ -99,8 +99,9 @@ fixtures in `fixtures/pre` and `fixtures/post` are unchanged and remain the demo
    2.2.2.2, FULL on Ethernet0/1 before, is gone. R2 still lists neighbor 1.1.1.1 on
    Ethernet0/1, but as `init`. The ACL lines appear in R1's post config only.
 6. What gave no finding, and why. Every interface kept its status, and every error counter
-   stayed 0. ncv's interface rules check error counters only, never up/down. The routing
-   tables were identical in all three captures: OSPF here advertises only 1.1.1.0/24, which
+   stayed 0. This run's intent named no `oper_status` (ncv had no status rule then), so its
+   interface rules checked error counters only, never up/down. The routing tables were
+   identical in all three captures: OSPF here advertises only 1.1.1.0/24, which
    is connected on both routers, so no capture holds an OSPF route, and the intent's route
    rules (static and connected routes) could not react. No rule names the ACL, so there was
    no `V_DRIFT`.
@@ -179,9 +180,9 @@ fixtures in `fixtures/pre` and `fixtures/post` are unchanged and remain the demo
      capture: the static routes cover what each peer advertises. So the default-VRF route
      rules test static and connected routes only, and only the adjacency rules test the
      global session.
-   - R1's Ethernet0/1.100 went down while R2's stayed up. No rule checks status, and the
-     intent leaves the subinterface out because IOS XE reports no error counters for it (its
-     counters are empty in every capture).
+   - R1's Ethernet0/1.100 went down while R2's stayed up. This run's intent named no
+     `oper_status` (ncv had no status rule then), and it leaves the subinterface out because
+     IOS XE reports no error counters for it (its counters are empty in every capture).
    - R2 kept 1.1.1.0/24 as connected in vrf NCV, since its own subinterface stayed up. R1's
      local 1.1.1.1/32 in vrf NCV disappeared; no rule names it.
 7. `no shutdown` in the step that began at 13:24:32; both VRF sessions had learned a prefix again
@@ -234,7 +235,8 @@ fixtures in `fixtures/pre` and `fixtures/post` are unchanged and remain the demo
      nothing on R2.
    - R3 lost 20.20.20.0/24 (`bgp`). The intent lists only 10.10.10.0/24 for R3.
    - R1 lost its local 10.1.3.1/32, which no rule names.
-   - R1's Ethernet0/3 went down with error counters still 0. Interface rules check counters
+   - R1's Ethernet0/3 went down with error counters still 0. This run's intent named no
+     `oper_status` (ncv had no status rule then), so its interface rules checked error counters
      only.
 9. `no shutdown` in the step that began at 13:45:53; R1 saw R3 FULL and Established with a prefix
    again by the poll at 13:46:16. Then `restored` and `ncv diff pre restored`: exit 0, no findings.
@@ -535,7 +537,7 @@ time.
   timestamps and stray blank lines, the DR and BDR roles swapped in both runs whose OSPF was
   captured on the wire, and BGP sessions came back on new TCP ports. ncv compares none of
   these.
-- ncv's interface rules check error counters only. A link that goes down gives no interface
-  finding.
+- These runs' intents named no `oper_status` (ncv had no status rule then), so their interface
+  rules checked error counters only. An interface that went down gave no interface finding.
 - ncv checks only the devices an intent lists. In the second-platform run R2 lost three
   routes with no finding.

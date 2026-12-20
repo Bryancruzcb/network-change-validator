@@ -1,6 +1,6 @@
 # Change validation — demo-campus-core
 
-Findings: **8**
+Findings: **9**
 
 | policy | device | path | why |
 |---|---|---|---|
@@ -10,6 +10,7 @@ Findings: **8**
 | V\_ROUTE | r1 | routing.vrfs.default.routes.10.20.0.0/24 | required prefix 10.20.0.0/24 missing from r1 vrf default |
 | V\_ROUTE | r2 | routing.vrfs.default.routes.10.10.0.0/24 | required prefix 10.10.0.0/24 missing from r2 vrf default |
 | V\_ERR | r1 | interface.GigabitEthernet0/1.counters | GigabitEthernet0/1 errors in\_errors=42 (max 10), crc=9 (max 5) |
+| V\_OPER | r2 | interface.GigabitEthernet0/1.oper\_status | GigabitEthernet0/1 must be up, is down |
 | V\_DRIFT | r1 | config.running.must\_include | required line missing: ntp server 192.0.2.1 |
 | V\_DRIFT | r1 | config.running.must\_absent | forbidden line present: username leftover privilege 15 |
 

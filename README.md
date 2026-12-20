@@ -37,6 +37,7 @@ flowchart LR
 | `V_ADJ` | Is the required OSPF neighbor **FULL** on that interface? Is the required BGP peer **Established**? |
 | `V_ROUTE` | Is the required prefix still in the VRF (and via that protocol, if you named one)? |
 | `V_ERR` | Are the named interface counters at or under their limits? |
+| `V_OPER` | Is the named interface `up`, or `down`, as the rule asks? Checked only when the rule names `oper_status`. |
 | `V_DRIFT` | Are the required config lines present, and the forbidden ones gone? |
 
 Rules judge **post-state against intent**. Pre-state is shown as context. A finding is
@@ -58,8 +59,8 @@ python3 -m ncv diff fixtures/pre fixtures/post --intent intents/demo.yaml --repo
 ```
 
 The last command exits **1** and writes
-`output/demo/report.md`. That run produced **8 findings** —
-`V_ADJ` 3, `V_ROUTE` 2, `V_ERR` 1, `V_DRIFT` 2:
+`output/demo/report.md`. That run produced **9 findings** —
+`V_ADJ` 3, `V_ROUTE` 2, `V_ERR` 1, `V_OPER` 1, `V_DRIFT` 2:
 
 ![Offline demo findings written by ncv from fixtures/pre vs fixtures/post](docs/artifacts/demo-findings.svg)
 
@@ -76,7 +77,7 @@ The report `ncv` wrote for the failing pair (also
 ```markdown
 # Change validation — demo-campus-core
 
-Findings: **8**
+Findings: **9**
 
 | policy | device | path | why |
 |---|---|---|---|
@@ -86,6 +87,7 @@ Findings: **8**
 | V_ROUTE | r1 | routing.vrfs.default.routes.10.20.0.0/24 | required prefix 10.20.0.0/24 missing from r1 vrf default |
 | V_ROUTE | r2 | routing.vrfs.default.routes.10.10.0.0/24 | required prefix 10.10.0.0/24 missing from r2 vrf default |
 | V_ERR | r1 | interface.GigabitEthernet0/1.counters | GigabitEthernet0/1 errors in_errors=42 (max 10), crc=9 (max 5) |
+| V_OPER | r2 | interface.GigabitEthernet0/1.oper_status | GigabitEthernet0/1 must be up, is down |
 | V_DRIFT | r1 | config.running.must_include | required line missing: ntp server 192.0.2.1 |
 | V_DRIFT | r1 | config.running.must_absent | forbidden line present: username leftover privilege 15 |
 
@@ -248,8 +250,11 @@ flowchart TB
 
 Start with [intents/demo.yaml](intents/demo.yaml). Version 1 validates declared
 devices and optional `adjacencies`, `routes`, `interfaces`, and `config` sections.
-Unknown intent fields, unsupported adjacency protocols, invalid prefixes, and
-invalid counter limits are rejected with field context.
+An interface rule may name `max_in_errors`, `max_crc`, and `oper_status` (`up` or `down`),
+each optional; the policy details below say what each one checks.
+Unknown intent fields, unsupported adjacency protocols, invalid prefixes,
+invalid counter limits, and an `oper_status` other than `up` or `down` are rejected with
+field context.
 
 Snapshots use up to five JSON files: `ospf.json`, `bgp.json`, `routing.json`,
 `interface.json`, and `config.json`. Each maps device names to normalized evidence.
@@ -286,7 +291,23 @@ Policy details:
   `vrf` and `remote_as` to `bgp`. The wrong pairing is rejected by name.
 - Route checks cover presence and optional protocol, not reachability or next-hop correctness.
 - Counter limits are inclusive maxima for **absolute post counters**, not pre/post
-  deltas. Missing counters fail the check. Interface operational status is not a rule.
+  deltas. Missing counters fail the check.
+- An interface rule may name `oper_status`, `up` or `down`. The post record's `oper_status` is
+  compared with it, with case and surrounding spaces ignored, and a mismatch is a `V_OPER`
+  finding. Missing evidence is a finding too: a null or blank status, or no record for the
+  interface, fails a rule that wants either state, so a `down` rule does not pass when the
+  interface is gone from the post snapshot.
+- An interface rule checks what it names. A rule that names `oper_status` and no limit checks
+  the status only. A rule that names a limit checks both counters, the one it leaves out
+  against 0. A rule that names none of the three checks both counters against 0. A rule that
+  names a limit and a status can give both `V_ERR` and `V_OPER`, at two paths.
+- The published captures hold only `up` and `down` (IOS XE 17.15 on IOL and Catalyst 8000V,
+  IOS 15.9 on IOSv); other platforms can report other values, and any other value is a
+  finding for either wanted state. The status rule is checked by replaying published
+  captures, whose `oper_status` values were captured live. On replay it gives one finding for
+  each of the five interfaces an operator shut down, all on R1, and none in any pre or
+  restored capture. No recorded run's intent named `oper_status`, and no prediction with a
+  `V_OPER` finding was made before a run.
 - Config rules compare complete lines after trimming leading/trailing whitespace.
   They do not use substring, regex, or configuration-hierarchy matching.
 - Only explicitly implemented policy fields are inspected; unrelated timers and

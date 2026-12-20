@@ -15,7 +15,7 @@ python3 -m ncv --version
 
 python3 -m ncv diff fixtures/pre fixtures/post \
   --intent intents/demo.yaml --report output/artifacts-demo
-# exit 1, finding_count 8
+# exit 1, finding_count 9
 
 python3 -m ncv diff fixtures/lab-2026-09-12/routes/pre \
   fixtures/lab-2026-09-12/routes/post \

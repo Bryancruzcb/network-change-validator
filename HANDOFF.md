@@ -7,23 +7,26 @@ cannot start in this sandbox. The second-platform run has three forms. IOSv is r
 snapshots. NX-OS was tried once and stopped before any capture, because R3's virtual machine
 never loaded NX-OS.
 
-## Start here (2026-12-19)
+## Start here (2026-12-20)
 
 Read this section first. The rest of the file is the full record.
 
 **Goal.** Close the items under "Open". The work that needed no lab and the one lab session are
-done and published, and so are the script fixes that session asked for. What is left is one
-decision that is Bryan's.
+done and published, and so are the script fixes that session asked for. Bryan then chose two
+things from the list of what ncv does not compare: an interface status rule, built in PR #29,
+and two notes in the report, which are the next step.
 
-**Where things stand.** `main` holds PRs #25 to #28 (2026-12-19): OSPF neighbors keyed by
-interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, and the
-script fixes. There are 1352 tests and no open PRs. The lab session ran on 2026-12-19 from 18:52 to 19:04 PT. Its
+**Where things stand.** `main` holds PRs #25 to #29 (2026-12-19 and 2026-12-20): OSPF neighbors
+keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence,
+the script fixes, and the interface status rule (`V_OPER`). There are 1399 tests and no
+open PRs. The lab session ran on 2026-12-19 from 18:52 to 19:04 PT. Its
 three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited 0, and the run gave
 exactly the nine findings predicted. It was also the first run on real devices of
 `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and of the
 sanitizer's `license udi` rule. The connect guard refused none of the run's nine connects. Its
 refusals are still checked offline only, because no router was at a prompt it refuses. PR #28
 touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock devices only.
+PR #29 touched no lab either: `V_OPER` is checked by replaying the published captures.
 
 **Next steps, in order.**
 
@@ -35,9 +38,12 @@ touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock dev
 5. *Publish the result.* Done in PR #27.
 6. *Script fixes the session asked for* (no lab). Done in PR #28. See "PR #28, a refused enable
    password said plainly".
-7. *Bring Bryan the decision* on what ncv does not compare (end of "Open"): for OSPF DR and BDR
-   roles, interface up/down, TCP connections and ports, config lines no rule names, and devices
-   the intent does not list, one recommendation each, with its cost. Build only what he picks.
+7. *Bring Bryan the decision* on what ncv does not compare. Done. He was given one
+   recommendation each, with its cost, and answered "Build both": the interface status rule,
+   and the two report notes (devices the intent does not list, and a count of config lines no
+   rule names). OSPF DR and BDR roles and TCP connections and ports stay out, as recommended.
+   - *The interface status rule.* Done in PR #29. See "PR #29, an interface status rule".
+   - *The report notes.* Next. The reviewed plan is recorded under "Open".
 8. *Parked until another lab exists:* NX-OS evidence (the sandbox's NX-OS 9000v never booted,
    probably because of its AMD host) and the SSH path (the sandbox routers have SSH off). Also
    `add-r3`'s link-packet check from CML statistics: build it only if CML 2.7's API field names
@@ -51,7 +57,7 @@ touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock dev
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #28 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #29 went in this way, so their hashes match on `main`.
 
 **Gotchas.**
 
@@ -85,7 +91,7 @@ touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock dev
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 1352. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 1399. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
 **Left for Bryan.** The decision in step 7, and whether to find another lab for NX-OS and the SSH
@@ -180,6 +186,11 @@ model mix after each run.
   each node definition's boot timeout and boot lines. Checked offline and on Unicon's mock
   devices only. It went in as a fast-forward. See "PR #28, a refused enable password said
   plainly".
+- PR #29 adds an interface status rule. An intent's interface rule may say `oper_status: up` or
+  `oper_status: down`, and a post capture that disagrees gives a `V_OPER` finding. No recorded
+  intent names it, so no published lab finding changed. The demo intent names it, and the demo
+  now gives 9 findings in five classes. Checked by replaying the published captures. It went in
+  as a fast-forward. See "PR #29, an interface status rule".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -230,7 +241,7 @@ set. `show running-config` is always collected, an unknown or empty set is refus
 before the testbed loads, and the flag is an error on a `--from-dir` copy.
 
 The demo fixtures plant a peer that falls back to Idle, so the demo reports 8 findings
-instead of 7, still across the same four classes.
+instead of 7, still across the same four classes. (Since PR #29 it reports 9, in five.)
 
 ### PR #3, report provenance and the CI summary
 
@@ -1627,9 +1638,61 @@ quoted the output of a connect-time command, so it is not covered by "no transcr
 reach a message". In the review's mock cases it never held a typed password. The password
 scan watches for one, but a run that stops early does not scan its log.
 
+### PR #29, an interface status rule
+
+On 2026-11-21 and 2026-12-19 R1 Ethernet0/3 went down in a post capture and ncv said nothing
+about it: its interface rules read error counters only. Every snapshot already stored the
+interface's `oper_status`. Bryan chose this rule from the list under "What ncv does not
+compare".
+
+- **The intent.** An interface rule may carry `oper_status: up` or `oper_status: down`, in any
+  case. Anything else is refused with `expected up or down`. `InterfaceLimit` is now
+  `InterfaceRule`, and the field is `Literal["up", "down"] | None`.
+- **The finding.** `_oper_status` in `policy.py` gives `V_OPER` at
+  `interface.<name>.oper_status` when the post capture's value, trimmed and with case ignored,
+  is not the wanted word. A null or blank status, or no record, is missing evidence and a
+  finding for either wanted state: a `down` rule does not pass when the interface is gone.
+  `before` is the pre capture's value, shown as context. It sits after `V_ERR` and before
+  `V_DRIFT`.
+- **A rule checks what it names.** A rule that names `oper_status` and neither limit checks the
+  status only. A rule that names a limit checks both counters, the unnamed one against 0, as
+  before. A rule that names none of the three checks both counters against 0, as before. The
+  plan review found why this matters: `Ethernet0/1.100` has null counters in all 12 of its
+  published records, so a status rule on it that also checked counters gave `V_ERR` in pre
+  against pre, and its no-change check could never pass.
+- **The name.** The plan said `V_LINK`. The review changed it: "link" already means the OSPF
+  link key and the R1-R2 link captures here, a loopback or subinterface is not a link, and in
+  all five captured changes the far end stayed up. The evidence shows an interface an operator
+  shut, never a failed link. Do not describe the rule as link-failure detection.
+- **The demo.** `intents/demo.yaml` names `oper_status: up` on both interface rules. r2's
+  interface is down in `fixtures/post`, which nothing reported before, so the demo gives 9
+  findings: `V_ADJ` 3, `V_ROUTE` 2, `V_ERR` 1, `V_OPER` 1, `V_DRIFT` 2. The demo's three files
+  in `docs/artifacts` were rebuilt. `intents/lab.yaml.example` names the field too.
+- **No recorded evidence changed.** No intent or expect file under `fixtures/lab-*` or
+  `scripts/lab` names `oper_status`, and a test holds that. Six sentences in the 2026-11-21 and
+  2026-12-19 run notes said the interface rules "check counters only"; they now say so in the
+  past tense, for that run's intent.
+
+Checked: on replay, with `oper_status` set on the recorded rule, the rule gives exactly one
+`V_OPER` in post, and none in pre or restored, for each of the five interfaces an operator shut
+down in a published run: R1 Ethernet0/1 on 2026-09-12 (two runs), R1 Ethernet0/1.100 on
+2026-11-21, and R1 Ethernet0/3 on 2026-11-21 and 2026-12-19. R3's interface, wanted `up`, gives
+none in any stage. The plan review also put a status rule on every interface of every intent
+device in all nine runs, wanting its pre status: 0 findings in pre, 5 in post, 0 in restored.
+The published captures hold only `up` (205 records) and `down` (77).
+
+Three tests now hold the demo's documents to its report, because the plan review showed that
+nothing failed when they were stale: the README's embedded report (the artifact with its
+Markdown escapes removed) and its count sentence, the README's policy table and the chart's
+`PALETTE` against the report's policy ids, and the demo count in `docs/artifacts/SOURCE.md`.
+
+Not verified: the rule in a live session. No intent named `oper_status` before a run, so no
+`V_OPER` finding was ever predicted. Any status word other than `up` and `down`: no capture
+holds one. NX-OS, as everywhere.
+
 ## Test count
 
-**1352 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
+**1399 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
 the 2 policy regressions from PR #1, the 21 that came with BGP support and feature
 selection, 3 covering report provenance and the version flag, 1 that loads both
 bundled intents so the lab template cannot rot unnoticed, 2 covering the interface shape
@@ -1835,21 +1898,33 @@ password from a user prompt and from an enable prompt, and the right one. In
 `tests/test_lab_scripts.py`, 2: the words for exit 4, and for a failed probe, wherever a script
 or the README explains them. That made 1352.
 
+PR #29 adds 47. In `tests/test_intent.py`, 18: the field loads as `up` or `down` in any case, a
+rule without it checks no status, six other values are refused with one message, three unquoted
+YAML booleans are refused, and four cases of which rules check counters. In
+`tests/test_policy.py`, 14: the wanted state passes in any case, the other state gives the exact
+finding, an interface gone from post is missing evidence for either wanted state, so is a null
+or blank status, a rule with no status gives no `V_OPER`, a status-only rule checks no counters,
+and a rule with a limit and a status can give both findings. In `tests/test_lab_evidence.py`,
+12: the replay on the five shut interfaces, R3's end in both second-platform runs and all three
+stages, and that no recorded intent names the field. In `tests/test_artifacts.py`, 3, the demo's
+documents. One existing test was renamed for five classes and one selects its `V_ERR` finding.
+That made 1399.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 1252 passed, 100 skipped (on Windows: 1162 passed, 190 skipped;
-                                       # with the lab extra installed: 1352 passed)
+python3 -m pytest                      # 1299 passed, 100 skipped (on Windows: 1209 passed, 190 skipped;
+                                       # with the lab extra installed: 1399 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
                                        # the rewrite swaps a CRLF checkout for LF)
 
 python3 -m ncv diff fixtures/pre fixtures/post --intent intents/demo.yaml --report output/ci
-# exits 1, 8 findings: V_ADJ 3, V_ROUTE 2, V_ERR 1, V_DRIFT 2
+# exits 1, 9 findings: V_ADJ 3, V_ROUTE 2, V_ERR 1, V_OPER 1, V_DRIFT 2
 
 python3 -m ncv diff fixtures/pre fixtures/pre --intent intents/demo.yaml --report output/clean
 # exits 0, 0 findings
@@ -1921,9 +1996,10 @@ python -m venv .venv
   unicast, and no other Genie release. Only the 2026-12-19 run stores OSPF neighbors by
   interface, with each neighbor on exactly one link. The no-change check
   shows a pre capture met every rule, not that two captures agreed; a restored comparison with 0
-  findings is not an identical lab; ncv's interface rules check error counters only, never
-  up/down; and a mechanism such as a timer expiry or a NOTIFICATION is claimed only where a pcap
-  shows it. Nothing in the repo may claim more than that evidence shows, and synthetic fixtures
+  findings is not an identical lab; no recorded run's intent named `oper_status`, so in every
+  published run the interface rules checked error counters only, and `V_OPER` is checked by
+  replay, never by a prediction made before a run; and a mechanism such as a timer expiry or a
+  NOTIFICATION is claimed only where a pcap shows it. Nothing in the repo may claim more than that evidence shows, and synthetic fixtures
   are never relabeled as captures.
 
 ## Open
@@ -2009,13 +2085,33 @@ What is open:
   reused positions with other bytes would still be marked. The five published marks are checked
   byte for byte in `tests/test_lab_evidence.py`. A new capture's marks are not, until a test
   like those is written for it. See "PR #26, retransmissions that TCP repacketized".
-- **What ncv does not compare**: OSPF DR and BDR roles, interface up/down (the interface rules
-  check error counters only), TCP connections and ports, config lines no rule names, and devices
-  the intent does not list. On 2026-11-21 each of these changed with no finding: the roles swapped
-  after recovery, R1 Ethernet0/3 went down, sessions came back on new ports, the ACL lines
-  appeared, and R2 lost three routes in the second-platform run. On 2026-12-19 two of them
-  happened again with no finding: R1 Ethernet0/3 went down, and R2 lost three routes. Whether
-  any of them should become a rule has not been decided.
+- **What ncv does not compare**: OSPF DR and BDR roles, TCP connections and ports, config lines
+  no rule names, and devices the intent does not list. An interface's up or down state is
+  compared only where an interface rule names `oper_status` (PR #29); no recorded intent does.
+  On 2026-11-21 each of these changed with no finding: the roles swapped after recovery, R1
+  Ethernet0/3 went down, sessions came back on new ports, the ACL lines appeared, and R2 lost
+  three routes in the second-platform run. On 2026-12-19 two of them happened again with no
+  finding: R1 Ethernet0/3 went down, and R2 lost three routes. Bryan's decision: the roles and
+  the TCP connections stay out. A role swap after recovery is normal OSPF, and a new port after
+  a reset is expected. If the question behind the second is "did a session reset between pre
+  and post while Established in both", that is another rule (session uptime or a reset
+  counter), and it waits for a lab because Genie's fields for it are not checked. The last two
+  become notes in the report, next.
+- **The report notes are planned and reviewed, not built**: every report gains a section "Not
+  checked by this intent" that names the devices in the snapshots that the intent does not
+  list, and counts, per intent device, the config lines that differ between the snapshots and
+  that no rule names. It gives counts and never lines, because a changed line can hold a
+  secret. The counts skip blank lines, lines that start with `!`, and the `Current
+  configuration : <n> bytes` line, and they keep duplicates, because a set misses an added
+  `shutdown` in three published runs. A device with no running-config in both snapshots reads
+  as not compared, never as no change. On the published runs the counts are 0 in every restored
+  comparison and 1 to 5 added lines on R1 in post, and R2 is the one unlisted device, in the two
+  second-platform runs. The ten reports in `docs/artifacts` change; the charts do not. The
+  report format stays 1.
+- **`V_OPER` has made no prediction before a run**: it is checked by replay only. A first live
+  check is one line in a next-run intent under `scripts/lab` (`oper_status: up` on R1
+  Ethernet0/3) with one more line in its expect file, merged before the session. Not done,
+  because no lab intent was to change in PR #29.
 - **`enable-check` has not run on the lab** (`scripts/lab/labctl.py`, `run-session.sh`): it is
   checked on Unicon 26.8's mock devices and against the text of the 2026-12-19 transcripts. The
   next session is the check: its first step line after the CML login check should end with

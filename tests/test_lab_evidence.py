@@ -15,11 +15,15 @@ import itertools
 import json
 import re
 import sys
+from dataclasses import replace
 
 import pytest
 from test_lab_scripts import _load_script
 
 from ncv.cli import main
+from ncv.intent import InterfaceRule, load_intent
+from ncv.policy import evaluate
+from ncv.snapshot import load_snapshot
 
 
 def _diff(root, tmp_path, run, before, after, intent, lab="lab-2026-09-12"):
@@ -40,13 +44,22 @@ def _diff(root, tmp_path, run, before, after, intent, lab="lab-2026-09-12"):
     return code, sorted((f["policy_id"], f["device"], f["path"]) for f in findings)
 
 
+# What each 2026-09-12 change comparison (pre vs post) gave, sorted as _diff sorts them.
+ROUTES_0912 = [
+    ("V_ROUTE", "R1", "routing.vrfs.default.routes.1.1.1.0/24"),
+    ("V_ROUTE", "R1", "routing.vrfs.default.routes.20.20.20.0/24"),
+]
+OSPF_0912 = [
+    ("V_ADJ", "R1", "ospf.neighbors.2.2.2.2"),
+    ("V_ADJ", "R2", "ospf.neighbors.1.1.1.1"),
+    *ROUTES_0912,
+]
+
+
 def test_route_run_catches_the_shut_link(root, tmp_path):
     code, findings = _diff(root, tmp_path, "routes", "pre", "post", "intent-routes.yaml")
     assert code == 1
-    assert findings == [
-        ("V_ROUTE", "R1", "routing.vrfs.default.routes.1.1.1.0/24"),
-        ("V_ROUTE", "R1", "routing.vrfs.default.routes.20.20.20.0/24"),
-    ]
+    assert findings == ROUTES_0912
 
 
 @pytest.mark.parametrize("after", ["pre", "restored"])
@@ -59,12 +72,7 @@ def test_route_run_is_clean_without_the_change(root, tmp_path, after):
 def test_ospf_run_catches_both_lost_adjacencies_and_routes(root, tmp_path):
     code, findings = _diff(root, tmp_path, "ospf", "pre", "post", "intent-ospf.yaml")
     assert code == 1
-    assert findings == [
-        ("V_ADJ", "R1", "ospf.neighbors.2.2.2.2"),
-        ("V_ADJ", "R2", "ospf.neighbors.1.1.1.1"),
-        ("V_ROUTE", "R1", "routing.vrfs.default.routes.1.1.1.0/24"),
-        ("V_ROUTE", "R1", "routing.vrfs.default.routes.20.20.20.0/24"),
-    ]
+    assert findings == OSPF_0912
 
 
 @pytest.mark.parametrize("after", ["pre", "restored"])
@@ -535,6 +543,102 @@ def test_cat8000v_post_capture_holds_r3_and_the_shut_link(root):
         "R2": {"vrfs": {"default": {"neighbors": {"1.1.1.1": {"state": "Established", "remote_as": 65001}}}}},
         "R3": {"vrfs": {"default": {"neighbors": {"10.1.3.1": {"state": "Idle", "remote_as": 65001}}}}},
     }
+
+
+# The oper_status rule, replayed on the published captures. No recorded intent names a status, so
+# each test sets one on the recorded intent in memory; nothing under fixtures/ changes.
+
+
+def _wanting(intent, device, name, wanted="up"):
+    """The intent with its rule for this interface wanting a status. An interface no rule names
+    gets a status-only rule, which checks no counters."""
+    target = (device, name)
+    rules = intent.interfaces
+    if target in [(rule.device, rule.name) for rule in rules]:
+        rules = tuple(
+            replace(rule, oper_status=wanted) if (rule.device, rule.name) == target else rule
+            for rule in rules
+        )
+    else:
+        rules = (*rules, InterfaceRule(device, name, oper_status=wanted, check_counters=False))
+    return replace(intent, interfaces=rules)
+
+
+def _replay(root, lab, run, intent, after):
+    """The findings of pre against one capture of the run, from the snapshots on disk."""
+    captures = root / "fixtures" / lab / run
+    return evaluate(intent, load_snapshot(captures / "pre"), load_snapshot(captures / after))
+
+
+# Every interface an operator shut in a published run, all on R1, with the run's recorded findings.
+SHUT_INTERFACES = [
+    pytest.param("lab-2026-09-12", "routes", "intent-routes.yaml", "Ethernet0/1", ROUTES_0912, id="routes"),
+    pytest.param("lab-2026-09-12", "ospf", "intent-ospf.yaml", "Ethernet0/1", OSPF_0912, id="ospf"),
+    pytest.param(
+        LAB_1121, "bgp-vrf", "intent-bgp-vrf.yaml", "Ethernet0/1.100", RUNS_1121["bgp-vrf"], id="bgp-vrf"
+    ),
+    pytest.param(
+        LAB_1121,
+        "second-platform-iosv",
+        "intent-second-platform-iosv.yaml",
+        "Ethernet0/3",
+        RUNS_1121["second-platform-iosv"],
+        id="second-platform-iosv",
+    ),
+    pytest.param(LAB_1219, RUN_1219, INTENT_1219, "Ethernet0/3", FINDINGS_1219, id=RUN_1219),
+]
+
+
+@pytest.mark.parametrize("lab,run,intent,name,recorded", SHUT_INTERFACES)
+def test_a_status_rule_on_each_shut_interface_adds_one_v_oper_to_the_recorded_findings(
+    root, lab, run, intent, name, recorded
+):
+    """R1's rule wants the shut interface up. In post that adds exactly one V_OPER, up then down,
+    to the findings the run recorded. In pre and in restored the interface was up, so those stay
+    clean. Ethernet0/1.100 has null counters in every capture, so its rule is status-only."""
+    wanting_up = _wanting(load_intent(root / "fixtures" / lab / intent), "R1", name)
+    findings = _replay(root, lab, run, wanting_up, "post")
+    (oper,) = [f for f in findings if f.policy_id == "V_OPER"]
+    assert (oper.device, oper.path, oper.before, oper.after) == (
+        "R1",
+        f"interface.{name}.oper_status",
+        "up",
+        "down",
+    )
+    assert sorted((f.policy_id, f.device, f.path) for f in findings if f is not oper) == recorded
+    for after in ("pre", "restored"):
+        assert _replay(root, lab, run, wanting_up, after) == [], after
+
+
+@pytest.mark.parametrize("capture", ["pre", "post", "restored"])
+@pytest.mark.parametrize(
+    "lab,run,intent,name",
+    [
+        pytest.param(
+            LAB_1121,
+            "second-platform-iosv",
+            "intent-second-platform-iosv.yaml",
+            "GigabitEthernet0/0",
+            id="second-platform-iosv",
+        ),
+        pytest.param(LAB_1219, RUN_1219, INTENT_1219, "GigabitEthernet1", id=RUN_1219),
+    ],
+)
+def test_r3s_end_of_the_shut_link_gives_no_v_oper_in_any_capture(root, lab, run, intent, name, capture):
+    """R3's end of the link R1 shut stayed up, so a rule that wants it up never fires."""
+    wanting_up = _wanting(load_intent(root / "fixtures" / lab / intent), "R3", name)
+    assert [f for f in _replay(root, lab, run, wanting_up, capture) if f.policy_id == "V_OPER"] == []
+
+
+def test_no_recorded_intent_names_an_oper_status(root):
+    """Every rule of every recorded intent names no status and checks its counters, as every
+    interface rule did before the status rule, so the published findings cannot have changed."""
+    paths = sorted((root / "fixtures").glob("lab-*/intent-*.yaml"))
+    assert len(paths) == 9
+    for path in paths:
+        rules = load_intent(path).interfaces
+        assert rules, path
+        assert all(rule.oper_status is None and rule.check_counters for rule in rules), path
 
 
 def _config_body(running):

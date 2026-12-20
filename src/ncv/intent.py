@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from ipaddress import ip_network
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
@@ -31,12 +31,21 @@ class Route:
     protocol: str
 
 
+OperStatus = Literal["up", "down"]
+
+
 @dataclass(frozen=True)
-class InterfaceLimit:
+class InterfaceRule:
+    """An interface rule checks what it names. A rule that names only oper_status checks the
+    status and no counters (check_counters False). Any other rule checks both counters against
+    its limits, 0 for a limit it leaves out. oper_status None means the status is not checked."""
+
     device: str
     name: str
-    max_in_errors: int
-    max_crc: int
+    max_in_errors: int = 0
+    max_crc: int = 0
+    oper_status: OperStatus | None = None
+    check_counters: bool = True
 
 
 @dataclass(frozen=True)
@@ -52,7 +61,7 @@ class Intent:
     devices: tuple[str, ...]
     adjacencies: tuple[Adjacency, ...] = field(default_factory=tuple)
     routes: tuple[Route, ...] = field(default_factory=tuple)
-    interfaces: tuple[InterfaceLimit, ...] = field(default_factory=tuple)
+    interfaces: tuple[InterfaceRule, ...] = field(default_factory=tuple)
     must_include: tuple[ConfigRule, ...] = field(default_factory=tuple)
     must_absent: tuple[ConfigRule, ...] = field(default_factory=tuple)
 
@@ -85,6 +94,15 @@ def _integer(raw: Any, where: str) -> int:
     if type(raw) is not int or raw < 0:
         raise ValueError(f"{where}: expected a non-negative integer")
     return raw
+
+
+def _oper_status(raw: Any, where: str) -> OperStatus:
+    """up or down, in any case and with spaces around it. Anything else is refused with one
+    message: another word, an empty string, null, a number, or a YAML boolean such as on or yes."""
+    wanted = raw.strip().lower() if isinstance(raw, str) else None
+    if wanted in ("up", "down"):
+        return wanted
+    raise ValueError(f"{where}.oper_status: expected up or down")
 
 
 def _device(raw: Any, where: str, devices: tuple[str, ...]) -> str:
@@ -180,13 +198,16 @@ def load_intent(path: str | Path) -> Intent:
     interfaces = []
     for i, item in enumerate(_list(data.get("interfaces", []), f"{where}.interfaces")):
         loc = f"{where}.interfaces[{i}]"
-        item = _mapping(item, loc, {"device", "name", "max_in_errors", "max_crc"})
+        item = _mapping(item, loc, {"device", "name", "max_in_errors", "max_crc", "oper_status"})
+        names_a_limit = "max_in_errors" in item or "max_crc" in item
         interfaces.append(
-            InterfaceLimit(
+            InterfaceRule(
                 _device(item.get("device"), f"{loc}.device", devices),
                 _text(item.get("name"), f"{loc}.name"),
                 _integer(item.get("max_in_errors", 0), f"{loc}.max_in_errors"),
                 _integer(item.get("max_crc", 0), f"{loc}.max_crc"),
+                oper_status=_oper_status(item["oper_status"], loc) if "oper_status" in item else None,
+                check_counters="oper_status" not in item or names_a_limit,
             )
         )
     cfg = _mapping(data.get("config", {}), f"{where}.config", {"must_include", "must_absent"})
