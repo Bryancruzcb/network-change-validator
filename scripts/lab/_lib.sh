@@ -95,7 +95,7 @@
 #   that os; otherwise says which of the two is wrong on stderr and returns 1.
 #   run-second-platform.sh and run-session.sh both call it before any login is asked for.
 # lab_not_reachable <text>
-#   Logs the text and exits 4: a run whose devices do not answer on the path it tests
+#   Logs the text and exits 4: a run whose devices cannot be reached on the path it tests
 #   (run-ssh-path.sh when the management addresses refuse or ignore port 22). That is a
 #   result about the sandbox, recorded before anything is captured or changed, not a run that
 #   stopped early, so a session table must not report it as exit 1 would be.

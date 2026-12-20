@@ -25,7 +25,7 @@ for the second-platform run, and `cml_lab.py remove-r3` takes them out again.
 | `run-session.sh` | A whole session with one login: `run-session.sh [name ...]` checks every name and the VPN, asks for the logins once (the routers' SSH login only when `ssh-path` is named), checks the CML login with `cml_lab.py check-login` and the enable password with `labctl.py enable-check`, then runs `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `ssh-path`, `second-platform:<platform>`, `reset`, or `remove-r3` in the order given (by default `probe ospf-deadtimer ibgp bgp-vrf reset`), and ends with a table of each run's exit status, what it means, and where its log is. Before any prompt it also checks the testbed file each named run needs. `reset` and `remove-r3` run `labctl.py reset` and `cml_lab.py remove-r3` with the logins it asked for. It drove the three sessions of 2026-11-21 and the session of 2026-12-19. |
 | `capture.sh` | One capture (`pre`, `post`, or `restored`) for a run driven by hand. |
 | `change.sh` | The planned change by hand: `apply` shuts R1 Ethernet0/1 and `undo` brings it back; `bgp-apply` shuts the R1 peer and `bgp-undo` brings it back; `holdtimer-apply` adds the BGP ACL and `holdtimer-undo` removes it; `deadtimer-apply` adds the OSPF ACL and `deadtimer-undo` removes it; `vrf-apply` shuts R1 Ethernet0/1.100 and `vrf-undo` brings it back; `r3-apply` shuts R1 Ethernet0/3, the link to R3, and `r3-undo` brings it back. |
-| `_lib.sh` | Sourced, not run: what new run scripts share. `lab_init` checks the VPN and the testbed file, asks for each login that is not set (through `lab_vpn_up` and `lab_logins`, which `run-session.sh` uses too) (again until it is not empty, and without `bash -x` printing it; the routers' SSH login too when the testbed names `NCV_SSH_PASS`), sets the capture and report paths (`NCV_STAMP` fixes the stamp), and installs an exit trap that stops a packet capture an early exit left running. Then `step`, `ctl`, `cap`, `snap`, `compare`, `lab_reset` (stops the run when `labctl.py reset` fails, naming `run-session.sh reset` as the way to retry it), `cap_start` and `cap_stop`, `expect_exit` and `expect_findings`, `lab_tcp` (a 3 s TCP test whose four outcomes are `open`, `refused`, `unreachable (<bash's reason>)`, and `no answer in 3 s`), `lab_takes_no_arguments` (`-h` prints the script's header and exits 0, any other argument exits 2), `lab_testbed_os` and `lab_r3_testbed_fits` (the R3 testbed checks `run-second-platform.sh` and `run-session.sh` share), `lab_not_reachable` (exit 4: the devices do not answer on the path a run tests), and `lab_finish`, which ends a run with exit 0 when every comparison gave its predicted exit and the change comparison its predicted findings, 3 when one did not, and warns if a password value reached the log. The four runs recorded before `_lib.sh` existed keep their own copy, since they reproduce recorded runs. |
+| `_lib.sh` | Sourced, not run: what new run scripts share. `lab_init` checks the VPN and the testbed file, asks for each login that is not set (through `lab_vpn_up` and `lab_logins`, which `run-session.sh` uses too) (again until it is not empty, and without `bash -x` printing it; the routers' SSH login too when the testbed names `NCV_SSH_PASS`), sets the capture and report paths (`NCV_STAMP` fixes the stamp), and installs an exit trap that stops a packet capture an early exit left running. Then `step`, `ctl`, `cap`, `snap`, `compare`, `lab_reset` (stops the run when `labctl.py reset` fails, naming `run-session.sh reset` as the way to retry it), `cap_start` and `cap_stop`, `expect_exit` and `expect_findings`, `lab_tcp` (a 3 s TCP test whose four outcomes are `open`, `refused`, `unreachable (<bash's reason>)`, and `no answer in 3 s`), `lab_takes_no_arguments` (`-h` prints the script's header and exits 0, any other argument exits 2), `lab_testbed_os` and `lab_r3_testbed_fits` (the R3 testbed checks `run-second-platform.sh` and `run-session.sh` share), `lab_not_reachable` (exit 4: the devices cannot be reached on the path a run tests), and `lab_finish`, which ends a run with exit 0 when every comparison gave its predicted exit and the change comparison its predicted findings, 3 when one did not, and warns if a password value reached the log. The four runs recorded before `_lib.sh` existed keep their own copy, since they reproduce recorded runs. |
 | `check_findings.py` | Compares a report's findings, as (policy, device, path), with an expected file: exit 0 when they are the same, 1 with a `missing:` or `unexpected:` line for each difference, 2 on bad usage or input it cannot read. `_lib.sh`'s `expect_findings` runs it. |
 | `compare_captures.py` | Whether two snapshots hold the same data: exit 0 when they do, 1 with a `<section>.<path>: <a> != <b>` line per difference (at most 40, then the count), 2 on bad usage or a section file it cannot read. It ignores `SOURCE.json` and `raw/`, compares running configs line by line, and never prints a config line that may hold a secret. |
 | `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, `expect-second-platform-<platform>.txt` | The predicted findings of each run's next change comparison, one `<policy> <device> <path>` per line, written before any capture exists. A path cannot hold a space, so a finding at a virtual or sham link, whose name holds one, cannot be written here. New captures key OSPF neighbors by interface, so each file is its recorded run's prediction with every OSPF path at the interface the intent names (for nxosv9000 and cat8000v, the IOSv run's, with R3's own interface; the cat8000v run recorded on 2026-12-19 was checked against these same findings). The run script checks its report against its file, and `tests/test_lab_scripts.py` reads the same file to pin the prediction and checks each OSPF line against the intent. A recorded run's prediction stays as made beside its evidence in `fixtures/lab-2026-11-21/` or `fixtures/lab-2026-12-19/`. |
@@ -1151,19 +1151,20 @@ again.
 Then it checks the enable password once with `labctl.py enable-check`: on R1 and then R2 it
 connects, sends `disable` and then `enable`, and disconnects. That is one exec command more than
 a connect sends, and no configuration. A connect alone seldom asks for the password: Unicon
-leaves a console in enable mode, and in the session that worked on 2026-12-19, 22 of 23
-connects found `#`. Earlier that day a wrong enable password stopped three starts at the probe;
-with no probe first, each run could have failed in turn at its own `labctl.py reset`. The check
-goes through `NCV_TESTBED` when it is set, else
+leaves a console in enable mode, and in the session that worked on 2026-12-19, 21 of 23
+connects found `#` and only one was asked for it. Earlier that day a wrong enable password
+stopped three starts at the probe; with no probe first, each run could have failed in turn at
+its own `labctl.py reset`. The check goes through `NCV_TESTBED` when it is set, else
 `testbeds/lab-r3.yaml` when the first name that reaches a router is
 `second-platform:<platform>`, else `testbeds/lab.yaml`. It runs before `probe` too. It is
 skipped when every name is `remove-r3`, and skipped with a step that says so when its testbed
 file is missing, since the runs that use that file cannot reach the routers either. Each router
 that passes prints `R1: the enable password was accepted` (or `R2`). When either fails, the
 session warns if a password value reached its log, prints `the enable check failed (see the
-lines above); nothing ran`, and exits 2. It adds about 28 s to a session: two connects of a few
-seconds each, and Unicon's 10 s wait after each disconnect. It has run only against Unicon's
-mock devices (`tests/test_labctl_unicon.py`), not yet against the lab.
+lines above); nothing ran`, and exits 2. Run by hand on Unicon's mock devices it took 25 to
+29 s: two connects of a few seconds each, and Unicon's 10 s wait after each disconnect. It has
+run only against those mocks (`tests/test_labctl_unicon.py` runs it with that wait set to 0),
+not yet against the lab.
 
 When a router refuses the enable password, every `labctl.py` command prints one line in place
 of Unicon's error, for example ``R1: the router refused the enable password (NCV_LAB_PASS). Its
@@ -1174,13 +1175,22 @@ sent, the console showed password prompts and nothing else, the shape of the fiv
 connects of 2026-12-19. The transcript itself is never printed, since a device that echoes what
 is typed would put the password in it. Any other failed connect prints the error as before,
 `R1: could not connect: <type>: <message>`, and `reset`, the setups, and the waits now end with
-that one line and exit 1 instead of a traceback. No transcript of a refused CML login exists, so
-that case keeps the generic line. One more case is known from a mock only: against an IOS-like mock,
-a connect right after a refusal found the console still at its password prompt and failed with
-`UniconAuthenticationError: Bad Password sent to device`, which prints the generic line. How
-long a real router holds that prompt is not known; on 2026-12-19 the retries came 14 and 18
-minutes later and found `R1>` and `R2>`. If that error follows a refusal, wait a minute and try
-again.
+that line and exit 1 instead of a traceback. The message is Unicon's own text, and the
+transcript rule does not cover it: on a mock it ran to a second line that quoted the output of
+a connect-time command. The password scan is what watches it: the probe, a run that reaches its
+end, the session's closing table, and a failed enable check each warn when a password value is
+in their log. A run that stops early does not scan its log. No transcript of a refused CML login
+exists, so that case keeps the generic line.
+
+What follows a refusal is known from mocks only. A router that refuses is left in user mode at
+its password prompt, where a connect that passed leaves it in enable mode. No run depends on the
+mode, since every connect sends `enable`. But against an IOS-like mock, a connect right after a
+refusal met that prompt and failed with the generic line, whatever password it was given. When
+the prompt was the third one and showed only after a key was pressed, the error was
+`UniconAuthenticationError: Bad Password sent to device`. In the three other cases tried, it was
+`CredentialsExhaustedError ... ['default']` again. How long a real router holds that prompt is
+not known; on 2026-12-19 the retries came 14 and 18 minutes later and found `R1>` and `R2>`. If
+either error follows a refusal, wait a minute and try again.
 
 The order a first session should use:
 

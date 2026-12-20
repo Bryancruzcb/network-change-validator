@@ -55,7 +55,7 @@ step "2/4 the CML controller: node definitions, images, and default-lab (read-on
 [ "${PIPESTATUS[0]}" -eq 0 ] || { failed=1; step "cml_lab.py could not log in or find the lab"; }
 
 step "3/4 the routers, through $testbed: read-only commands on R1 and R2"
-ctl probe || { failed=1; step "the probe could not connect to a router, or a router refused the enable password (the line above says which)"; }
+ctl probe || { failed=1; step "the probe could not connect to a router, or a router refused the enable password (that router's line in this step says which)"; }
 
 step "4/4 summary"
 case $open22 in

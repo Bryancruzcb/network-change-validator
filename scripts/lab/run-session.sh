@@ -13,13 +13,15 @@
 #
 # The enable check asks R1 and R2 for the enable password with `disable` and then `enable`, one
 # exec command more than a connect sends, and no configuration. A connect alone seldom asks:
-# Unicon leaves a console in enable mode, so in the session that worked on 2026-12-19, 22 of 23
-# connects found `#`. Earlier that day a wrong enable password stopped three starts at the probe;
-# with no probe first, each run could fail in turn at its own labctl.py reset. The check runs
-# before probe too, through NCV_TESTBED when it is set, else testbeds/lab-r3.yaml when the first
-# name that reaches a router is second-platform:<platform>, else testbeds/lab.yaml. It is
-# skipped when every name is remove-r3, and, with a step that says so, when that file is
-# missing. It takes about 28 s, and it has not yet run against the lab.
+# Unicon leaves a console in enable mode, so in the session that worked on 2026-12-19, 21 of 23
+# connects found `#` and only one was asked. Earlier that day a wrong enable password stopped
+# three starts at the probe; with no probe first, each run could fail in turn at its own
+# labctl.py reset. The check runs before probe too, through NCV_TESTBED when it is set, else
+# testbeds/lab-r3.yaml when the first name that reaches a router is second-platform:<platform>,
+# else testbeds/lab.yaml. It is skipped when every name is remove-r3, and, with a step that says
+# so, when that file is missing. Run by hand on Unicon's mock devices, the check took 25 to
+# 29 s, most of it Unicon's 10 s wait after each disconnect, and a router that refused was left
+# in user mode at its password prompt. It has not yet run against the lab.
 #
 # Every name is checked before any prompt: the platform of second-platform:<platform> and the
 # testbed file it needs (R3's os included), and testbeds/lab-ssh.yaml for ssh-path. The logins
@@ -185,7 +187,7 @@ if [ -n "$check_testbed" ]; then
   if [ ! -f "$check_testbed" ]; then
     step "no enable check: $check_testbed is missing, so the runs that use it cannot reach the routers either"
   else
-    step "checking the enable password once on R1 and R2 through $check_testbed (disable, then enable; a wrong one would fail every run)"
+    step "checking the enable password once on R1 and R2 through $check_testbed (disable, then enable; a wrong one could fail every run)"
     NCV_TESTBED=$check_testbed "$py" "$here/labctl.py" enable-check 2>&1 | tee -a "$log"
     if [ "${PIPESTATUS[0]}" -ne 0 ]; then
       if lab_log_holds_a_password; then

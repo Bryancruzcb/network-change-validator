@@ -581,7 +581,11 @@ def _refused(error: BaseException, transcript: str) -> bool:
 
 def connect_failure(name: str, error: BaseException, transcript: str) -> str:
     """The one line a failed connect prints: the refused enable password when the transcript
-    shows one, otherwise the type and message of the error, as before."""
+    shows one, otherwise the type and message of the error, as before. That message is Unicon's
+    own text, and unlike the refusal line it can carry console text: on a mock device it ran to
+    a second line that quoted a connect-time command's output. The scripts' password scan
+    (lab_log_holds_a_password) is what watches for a password in it, and a run that stops early
+    does not scan its log."""
     if _refused(error, transcript):
         return REFUSED_ENABLE.format(name=name)
     return f"{name}: could not connect: {type(error).__name__}: {error}"
@@ -774,10 +778,14 @@ def probe(tb) -> int:
 def enable_check(tb) -> int:
     """Ask R1 and then R2 for the enable password: connect, `disable`, `enable`, disconnect.
     A connect alone usually asks for none, since Unicon leaves a console in enable mode (in the
-    session that worked on 2026-12-19, 22 of 23 connects found `#`), so `disable` is sent first
-    to force the question. That is one exec command more than a connect sends, and no
-    configuration. Both routers are asked, since one being right says nothing about the other. A
-    router whose connect failed is not disconnected: Unicon has no connection to close."""
+    session that worked on 2026-12-19, 21 of 23 connects found `#` and one was asked for the
+    password), so `disable` is sent first to force the question. That is one exec command more
+    than a connect sends, and no configuration. Both routers are asked, since one being right
+    says nothing about the other. A router whose connect failed is not disconnected: Unicon has
+    no connection to close. A router that passes is left in enable mode, as after any connect.
+    One that refuses is left in user mode at its password prompt (seen on mock devices): the
+    next connect sends `enable` itself, so no run depends on the mode, but see the README for a
+    retry that meets that prompt."""
     failed = []
     for name in ROUTER_IDS:
         try:

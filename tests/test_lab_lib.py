@@ -750,8 +750,8 @@ def test_a_failed_tool_says_which_tool_failed_and_has_no_step_it_stopped_at(root
 
 
 # The enable password, checked once per session. Unicon leaves a console in enable mode, so a
-# connect alone usually asks for no password: on 2026-12-19, 22 of 23 connects found `#`. A wrong
-# one used to fail every run in turn, each at its own labctl.py reset.
+# connect alone usually asks for no password: on 2026-12-19, only 1 of 23 connects was asked.
+# With no probe first, a wrong one could fail every run in turn, each at its own labctl.py reset.
 
 
 def test_a_refused_enable_password_stops_the_session_before_any_run(root, tmp_path):

@@ -2737,6 +2737,45 @@ def test_the_session_defaults_to_the_runs_that_need_only_the_three_logins_and_ne
     assert re.findall(r"\$\{?NCV_\w+_PASS", text) == []  # no line ever expands a password
 
 
+def _flat(path):
+    """A script's or the README's text with its line breaks and comment marks taken out, so a
+    sentence that wraps still reads as one."""
+    return " ".join(path.read_text(encoding="utf-8").replace("\n#", "\n").split())
+
+
+def test_exit_4_is_worded_the_same_wherever_it_is_explained(root):
+    """On 2026-12-19 the management addresses answered ping and port 23 and refused port 22, so
+    "do not answer" stopped being exact. The line run-ssh-path.sh logs, its header, the session
+    table, and the README all say what the script tests: a TCP connect to port 22 on both."""
+    lab = root / "scripts" / "lab"
+    words = "the management addresses do not both accept TCP port 22"
+    texts = {name: _flat(lab / name) for name in ("run-ssh-path.sh", "run-session.sh", "README.md")}
+    assert {name: text.count(words) for name, text in texts.items()} == {
+        "run-ssh-path.sh": 3,  # its header twice, and the line it logs
+        "run-session.sh": 1,  # the session table's meaning
+        "README.md": 4,  # the script table, the SSH path, running a session, the exit table
+    }
+    for name, text in texts.items():
+        assert "addresses do not answer in this sandbox" not in text, name
+
+
+def test_a_failed_probe_names_the_enable_password_wherever_its_exit_1_is_explained(root):
+    """A probe's exit 1 used to read as the CML login or a console connection. On 2026-12-19 it
+    was the enable password, three times."""
+    lab = root / "scripts" / "lab"
+    probe, session, readme = (_flat(lab / name) for name in ("probe.sh", "run-session.sh", "README.md"))
+    asked = "or a router refuses the enable password when its connect asks for it"
+    three = "(the CML login, a console connection, or the enable password)"
+    assert asked in probe  # its header
+    assert 'step "the probe could not connect to a router, or a router refused the enable password' in probe
+    assert f"a probe that failed {three}" in session  # its header
+    assert asked in readme
+    assert f"a failed probe {three}" in readme
+    assert "(for `probe`: the CML login, a console connection, or the enable password failed;" in readme
+    for text in (probe, session, readme):
+        assert "CML login or a console connection failed" not in text
+
+
 def test_every_lab_script_has_a_readme_row_and_every_row_names_a_file(root):
     lab = root / "scripts" / "lab"
     readme = (lab / "README.md").read_text(encoding="utf-8")

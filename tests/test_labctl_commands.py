@@ -785,6 +785,7 @@ def test_probe_exits_1_when_it_cannot_connect_and_still_probes_the_other_router(
 # success : ['default']`, which reads like a failed CML login. The five console transcripts of
 # those connects (R1 and R2 at 18:16 and 18:30, R2 at 18:48) all have the shape below, between
 # Unicon's own marker lines; the timestamps and paths here are made up, and no password is in it.
+# The first prompt is the CML console server's own, for the CML login: it is not the router's.
 
 
 class CredentialsExhaustedError(Exception):
@@ -799,6 +800,7 @@ REFUSED_LINE = (
 _CONNECTED = """\
 2026-12-19 18:16:13,420: %UNICON-INFO: +++ {name} logfile /tmp/{name}-cli-20261219T181613419.log +++
 2026-12-19 18:16:13,420: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+developer@10.10.20.161's password:
 2026-12-19 18:16:13,561: %UNICON-INFO: connection to {name}
 Connecting to console for {name}
 Connected to CML terminalserver.
@@ -847,6 +849,17 @@ def test_enable_refused_reads_the_mock_refusal_with_its_escapes_and_echo(labctl)
     assert labctl.enable_refused(MOCK_REFUSAL) is True
 
 
+def test_enable_refused_reads_the_refusal_whatever_ends_its_lines(labctl):
+    """A pty gives `\\r\\n`: the transcript Unicon wrote for its mock device behind the tap held
+    both bytes. The extracts kept from 2026-12-19 had theirs stripped, so what the real files hold
+    is not known, and every ending is read the same."""
+    for ending in ("\r\n", "\r", "\r\r\n"):
+        for text in (refused_transcript("R1"), MOCK_REFUSAL):
+            assert labctl.enable_refused(text.replace("\n", ending)) is True
+        asked_once = _transcript("R1", _CONNECTED, "R1>\n", _MARKER, "enable\nPassword: \nR1#\n")
+        assert labctl.enable_refused(asked_once.replace("\n", ending)) is False
+
+
 def test_a_console_line_between_the_marker_and_enable_does_not_hide_the_refusal(labctl):
     text = _transcript("R1", _CONNECTED, "R1>\n", _MARKER, SYSLOG, "enable\n", "Password: \n" * 3)
     assert labctl.enable_refused(text) is True
@@ -854,15 +867,20 @@ def test_a_console_line_between_the_marker_and_enable_does_not_hide_the_refusal(
 
 def test_only_the_last_enable_marker_counts(labctl):
     """enable-check connects, then sends `disable` and `enable` itself: the refusal follows the
-    last marker. A connect that refused once and passed later does not count either."""
+    last marker. A connect that refused once and passed later does not count either, and an
+    `enable` typed before the last marker does not stand in for one typed after it."""
     passed_then_refused = _transcript(
         "R1", _CONNECTED, "R1#\n", _MARKER, "enable\nR1#\n", _MARKER, "enable\n", "Password: \n" * 3
     )
     refused_then_passed = _transcript(
         "R1", _CONNECTED, "R1>\n", _MARKER, "enable\n", "Password: \n" * 3, _MARKER, "enable\nR1#\n"
     )
+    asked_then_a_bare_prompt = _transcript(
+        "R1", _CONNECTED, "R1>\n", _MARKER, "enable\nPassword: \nR1#\n", _MARKER, "Password: \n"
+    )
     assert labctl.enable_refused(passed_then_refused) is True
     assert labctl.enable_refused(refused_then_passed) is False
+    assert labctl.enable_refused(asked_then_a_bare_prompt) is False
 
 
 @pytest.mark.parametrize(
@@ -881,6 +899,8 @@ def test_only_the_last_enable_marker_counts(labctl):
         refused_transcript("R1") + SYSLOG,
         # the marker, then prompts, but no `enable` before them
         _transcript("R1", _CONNECTED, _MARKER, "Password: \n"),
+        # the CML console server's own prompt last, even after `enable`: it is not the router's
+        _transcript("R1", _CONNECTED, "R1>\n", _MARKER, "enable\n", "developer@10.10.20.161's password: \n"),
     ],
     ids=[
         "empty",
@@ -890,6 +910,7 @@ def test_only_the_last_enable_marker_counts(labctl):
         "no-marker",
         "syslog-last",
         "no-enable-line",
+        "cml-server-prompt-last",
     ],
 )
 def test_enable_refused_is_false_for_every_other_shape(labctl, text):
