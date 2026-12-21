@@ -203,19 +203,24 @@ SHOWN = ((0, b"0123456789"), (20, b"abcdefghij"))
 
 def test_a_payload_is_counted_against_the_bytes_first_shown_across_the_holes(bgp_pcap):
     compare = bgp_pcap.compare_payload
-    assert compare(SHOWN, 0, b"0123456789") == (10, 0, ())
-    assert compare(SHOWN, 5, b"56789KLMNOPQRSTabcde") == (10, 0, ((10, b"KLMNOPQRST"),))  # spans the hole
-    assert compare(SHOWN, 5, b"56789KLMNOPQRSTabXde") == (10, 1, ((10, b"KLMNOPQRST"),))
-    assert compare(SHOWN, 0, b"0123456789" + b"-" * 10 + b"ABCDEFGHIJ") == (20, 10, ((10, b"-" * 10),))
-    assert compare(SHOWN, 12, b"inside") == (0, 0, ((12, b"inside"),))  # inside the hole
-    assert compare(SHOWN, -5, b"vwxyz01") == (2, 0, ((-5, b"vwxyz"),))  # below the first position
-    assert compare(SHOWN, 28, b"ijKLMNOPQRST") == (2, 0, ((30, b"KLMNOPQRST"),))  # past the last
+    assert compare(SHOWN, 0, b"0123456789") == (10, 0, None, ())
+    # spans the hole
+    assert compare(SHOWN, 5, b"56789KLMNOPQRSTabcde") == (10, 0, None, ((10, b"KLMNOPQRST"),))
+    # 5 bytes at 5..9, 10 new at 10..19, then "abXde" at 20..24: the X is at payload index
+    # 5 + 10 + 2 = 17, at position 22.
+    assert compare(SHOWN, 5, b"56789KLMNOPQRSTabXde") == (10, 1, 17, ((10, b"KLMNOPQRST"),))
+    # 10 equal bytes, 10 new, then 10 that all differ from "abcdefghij": the first is index 20.
+    assert compare(SHOWN, 0, b"0123456789" + b"-" * 10 + b"ABCDEFGHIJ") == (20, 10, 20, ((10, b"-" * 10),))
+    assert compare(SHOWN, 12, b"inside") == (0, 0, None, ((12, b"inside"),))  # inside the hole
+    assert compare(SHOWN, -5, b"vwxyz01") == (2, 0, None, ((-5, b"vwxyz"),))  # below the first position
+    assert compare(SHOWN, 28, b"ijKLMNOPQRST") == (2, 0, None, ((30, b"KLMNOPQRST"),))  # past the last
     assert compare(SHOWN, -2, b"..0123456789" + b"!" * 10 + b"abcdefghij!!") == (
         20,
         0,
+        None,
         ((-2, b".."), (10, b"!" * 10), (30, b"!!")),
     )
-    assert compare((), 7, KEEPALIVE) == (0, 0, ((7, KEEPALIVE),))
+    assert compare((), 7, KEEPALIVE) == (0, 0, None, ((7, KEEPALIVE),))
 
 
 def test_the_piece_helpers_do_not_change_their_input(bgp_pcap):
@@ -244,6 +249,14 @@ def _changed(payload, *at):
     return bytes(out)
 
 
+def _overlap(seen, size, different, byte):
+    """The overlap mark, written out once so each expectation reads as its four numbers."""
+    return (
+        f"(overlap: {seen} of {size} bytes at positions seen before, {different} of them different,"
+        f" the first at byte {byte})"
+    )
+
+
 @pytest.mark.parametrize(
     ("sends", "marks"),
     [
@@ -251,20 +264,21 @@ def _changed(payload, *at):
         ([(1000, UPDATE_21), (1000, UPDATE_21)], ["", "(retransmission)"]),
         ([(1000, KEEPALIVE), (1000, KEEPALIVE + OTHER_21)], ["", "(retransmission of 19 of 40 bytes)"]),
         (
-            [(1000, KEEPALIVE), (1000, _changed(KEEPALIVE, 18))],
-            ["", "(overlap: 19 of 19 bytes at positions seen before, 1 of them different)"],
+            [(1000, KEEPALIVE), (1000, _changed(KEEPALIVE, 18))],  # index 18, byte 19
+            ["", _overlap(19, 19, 1, 19)],
         ),
         (
-            [(1000, KEEPALIVE), (1000, _changed(KEEPALIVE, *range(19)))],
-            ["", "(overlap: 19 of 19 bytes at positions seen before, 19 of them different)"],
+            [(1000, KEEPALIVE), (1000, _changed(KEEPALIVE, *range(19)))],  # from index 0, byte 1
+            ["", _overlap(19, 19, 19, 1)],
         ),
         (
-            [(1000, KEEPALIVE), (1000, _changed(KEEPALIVE, 3, 17) + OTHER_21)],
-            ["", "(overlap: 19 of 40 bytes at positions seen before, 2 of them different)"],
+            [(1000, KEEPALIVE), (1000, _changed(KEEPALIVE, 3, 17) + OTHER_21)],  # index 3, byte 4
+            ["", _overlap(19, 40, 2, 4)],
         ),
         (
+            # 1000..1018 and 1038..1056 shown. The 57 bytes from 1000 differ at index 38 + 18 = 56.
             [(1000, KEEPALIVE), (1038, KEEPALIVE), (1000, KEEPALIVE * 2 + _changed(KEEPALIVE, 18))],
-            ["", "", "(overlap: 38 of 57 bytes at positions seen before, 1 of them different)"],
+            ["", "", _overlap(38, 57, 1, 57)],
         ),
         (
             [
@@ -273,16 +287,12 @@ def _changed(payload, *at):
                 (1000, KEEPALIVE),
                 (1000, _changed(KEEPALIVE, 18)),
             ],
-            [
-                "",
-                "(overlap: 19 of 19 bytes at positions seen before, 1 of them different)",
-                "(retransmission)",
-                "(overlap: 19 of 19 bytes at positions seen before, 1 of them different)",
-            ],
+            ["", _overlap(19, 19, 1, 19), "(retransmission)", _overlap(19, 19, 1, 19)],
         ),
         (
+            # one piece 1000..1037 shown; the 38 bytes from 1000 differ at 19 + 0 and 19 + 5
             [(1000, KEEPALIVE), (1019, KEEPALIVE), (1000, KEEPALIVE + _changed(KEEPALIVE, 0, 5))],
-            ["", "", "(overlap: 38 of 38 bytes at positions seen before, 2 of them different)"],
+            ["", "", _overlap(38, 38, 2, 20)],
         ),
     ],
     ids=[
@@ -567,6 +577,54 @@ def test_the_mark_of_a_segment_with_payload_still_covers_its_payload_only(bgp_pc
     assert _r1_marks(bgp_pcap, sends) == ["", "", RESENT, RESENT]
 
 
+def test_the_first_different_byte_counts_bytes_at_new_positions_before_it(bgp_pcap):
+    """The flow showed 1019 to 1037 only. 38 bytes from 1000: bytes 1 to 19 of the payload
+    (indexes 0 to 18) land on 1000 to 1018, which are new, and bytes 20 to 38 on 1019 to 1037.
+    Indexes 19 and 24 differ from what 1019 and 1024 first held, so the first different byte is
+    index 19, byte 19 + 1 = 20."""
+    sent = KEEPALIVE + _changed(KEEPALIVE, 0, 5)
+    assert sent[:19] == KEEPALIVE and [n for n in range(19, 38) if sent[n] != KEEPALIVE[n - 19]] == [19, 24]
+    marks = _r1_marks(bgp_pcap, [(1019, PSH_ACK, KEEPALIVE), (1000, PSH_ACK, sent)])
+    assert marks == ["", _overlap(19, 38, 2, 20)]
+
+
+def test_the_first_different_byte_counts_from_the_segments_own_first_byte(bgp_pcap):
+    """The flow showed 1000 to 1037 as one piece. 19 bytes from 1019 with index 4 changed: the
+    mark says byte 4 + 1 = 5 of this payload, not byte 24 of the piece it is set against
+    (1019 - 1000 + 4 + 1 = 24)."""
+    marks = _r1_marks(bgp_pcap, [(1000, PSH_ACK, KEEPALIVE * 2), (1019, PSH_ACK, _changed(KEEPALIVE, 4))])
+    assert marks == ["", _overlap(19, 19, 1, 5)]
+
+
+def test_the_first_different_byte_of_a_syns_payload_does_not_count_the_syn(bgp_pcap):
+    """The SYN uses 5000 and its payload 5001 to 5019. The same SYN again with index 2 of the
+    payload changed: byte 2 + 1 = 3. The SYN is not a payload byte, so it is not byte 1."""
+    marks = _r1_marks(bgp_pcap, [(5000, SYN, KEEPALIVE), (5000, SYN, _changed(KEEPALIVE, 2))])
+    assert marks == ["", _overlap(19, 19, 1, 3)]
+
+
+TWO_PIECES = [(1000, PSH_ACK, KEEPALIVE), (1038, PSH_ACK, KEEPALIVE)]  # 1000..1018 and 1038..1056
+
+
+def test_the_first_different_byte_can_lie_in_the_second_piece_seen(bgp_pcap):
+    """The flow showed 1000 to 1018 and 1038 to 1056, with a hole between. 57 bytes from 1000
+    whose last byte, index 56 at 1056, differs: 19 + 19 = 38 at positions seen, byte 57. The
+    19 bytes in the hole are new and are not counted as seen."""
+    sent = KEEPALIVE * 2 + _changed(KEEPALIVE, 18)
+    assert [n for n in range(57) if sent[n] != (KEEPALIVE * 3)[n]] == [56]
+    marks = _r1_marks(bgp_pcap, [*TWO_PIECES, (1000, PSH_ACK, sent)])
+    assert marks == ["", "", _overlap(38, 57, 1, 57)]
+
+
+def test_the_first_different_byte_is_the_lowest_when_two_pieces_differ(bgp_pcap):
+    """The same two pieces. 57 bytes from 1000 with index 3 changed, in the first piece, and
+    index 38 + 2 = 40, in the second. Two differ, and the first is byte 3 + 1 = 4, not 41."""
+    sent = _changed(KEEPALIVE, 3) + KEEPALIVE + _changed(KEEPALIVE, 2)
+    assert [n for n in range(57) if sent[n] != (KEEPALIVE * 3)[n]] == [3, 40]
+    marks = _r1_marks(bgp_pcap, [*TWO_PIECES, (1000, PSH_ACK, sent)])
+    assert marks == ["", "", _overlap(38, 57, 2, 4)]
+
+
 def test_a_syn_after_data_from_a_flow_seen_mid_way_starts_the_flow_over(bgp_pcap):
     """The capture begins mid-connection, so the flow has no SYN. A SYN on the same ports then
     opens a new connection whose first data sits at the old one's sequence numbers. Those bytes
@@ -592,7 +650,7 @@ def test_a_syn_after_data_from_a_flow_seen_mid_way_starts_the_flow_over(bgp_pcap
         (
             b"\x00",
             "  continuation of an earlier message"
-            "  (overlap: 1 of 1 bytes at positions seen before, 1 of them different)",
+            "  (overlap: 1 of 1 bytes at positions seen before, 1 of them different, the first at byte 1)",
         ),
         (b"\x04", "  continuation of an earlier message  (retransmission)"),
         (b"", ""),
@@ -834,8 +892,9 @@ def _model_marks(segments, seen):
     relative position, no ranges. The restart rule is the docstring's: a SYN whose number is not
     the flow's SYN starts the flow over. One cursor walks each segment the way RFC 9293 section
     3.4 orders it: it starts at the segment's number, stands on the SYN if there is one and
-    steps past it, steps over each payload byte, and then stands on the FIN. `seen` counts the
-    kinds of case met."""
+    steps past it, steps over each payload byte, and then stands on the FIN. The payload bytes
+    are numbered from 1 as the walk meets them, and the first one that differs gives the
+    overlap mark's byte. `seen` counts the kinds of case met."""
     flows, marks = {}, []
     for s in segments:
         key = (s.vlan, s.src, s.sport, s.dst, s.dport)
@@ -857,13 +916,17 @@ def _model_marks(segments, seen):
             carried.add((cursor % 2**32, "SYN"))
             cursor += 1
         old = different = 0
-        for byte in s.payload:
+        first_different, new_before = None, False  # the byte number counts from 1, never 0
+        for number, byte in enumerate(s.payload, start=1):
             position = cursor % 2**32
             if position in flow["bytes"]:
                 old += 1
-                different += flow["bytes"][position] != byte
+                if flow["bytes"][position] != byte:
+                    different += 1
+                    first_different = first_different or number
             else:
                 flow["bytes"][position] = byte
+                new_before = new_before or first_different is None
             cursor += 1
         if s.flags & FIN:
             carried.add((cursor % 2**32, "FIN"))
@@ -880,10 +943,12 @@ def _model_marks(segments, seen):
             if different:
                 mark = (
                     f"  (overlap: {old} of {size} bytes at positions seen before,"
-                    f" {different} of them different)"
+                    f" {different} of them different, the first at byte {first_different})"
                 )
                 seen["overlap, every position seen" if old == size else "overlap, some positions new"] += 1
                 seen["overlap, some of those bytes equal"] += different < old
+                seen["overlap, the first different byte is not the first byte"] += first_different > 1
+                seen["overlap, a byte at a new position comes before the first different byte"] += new_before
             elif old == size:
                 mark = "  (retransmission)"
                 seen["retransmission"] += 1
@@ -912,6 +977,8 @@ MODEL_FLOORS = {
     "overlap, every position seen": 200,
     "overlap, some positions new": 200,
     "overlap, some of those bytes equal": 200,
+    "overlap, the first different byte is not the first byte": 350,
+    "overlap, a byte at a new position comes before the first different byte": 200,
     "the same SYN or FIN again": 100,
     "a SYN with payload": 100,
     "a FIN with payload": 80,

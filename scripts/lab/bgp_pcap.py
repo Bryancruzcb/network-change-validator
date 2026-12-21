@@ -13,9 +13,10 @@ payload byte sits at a position seen before and equals the byte first seen there
 some of its bytes that way and adds new ones is marked `(retransmission of N of M bytes)`,
 without saying which of its bytes are the new ones. One with any byte that differs from the
 byte first seen at its position is marked `(overlap: N of M bytes at positions seen before, D
-of them different)` and is not called a retransmission: N of its M bytes sit at positions seen
-before, and D of those N differ. The bytes first seen stay the reference; a later segment
-never replaces them.
+of them different, the first at byte K)` and is not called a retransmission: N of its M bytes
+sit at positions seen before, D of those N differ, and the first that differs is byte K of the
+segment's payload, counted from 1. A SYN is not a payload byte and is not counted. The bytes
+first seen stay the reference; a later segment never replaces them.
 
 `(retransmission)` means the same positions and the same bytes, which is what a resend looks
 like. It is not proof of one: a BGP KEEPALIVE is the same 19 bytes every time, so a new
@@ -60,10 +61,10 @@ and the first holds only part of its segment, so neither is read. When the captu
 fragments of TCP, the report ends with one line that counts them: `IPv4 fragments of TCP left
 out, because this tool does not put fragments together: N`.
 
-No published capture holds a SYN or FIN with payload, a segment with both, or an IPv4
-fragment, so the record of a flag that rides on payload, the two numbers of a SYN and FIN on
-one segment, and the fragment line have met no capture. They are checked on frames built in
-the tests only.
+No published capture holds a SYN or FIN with payload, a segment with both, an overlap mark, or
+an IPv4 fragment, so the record of a flag that rides on payload, the two numbers of a SYN and
+FIN on one segment, the mark's byte K, and the fragment line have met no capture. They are
+checked on frames built in the tests only.
 
 Like the rest of scripts/lab this stays outside ncv, and it needs only the standard library.
 Usage: bgp_pcap.py <file.pcap>
@@ -294,14 +295,18 @@ def flag_names(flags: int) -> str:
 Piece = tuple[int, bytes]  # a sequence position, and the payload bytes first seen from it on
 
 
-def compare_payload(first: Sequence[Piece], start: int, payload: bytes) -> tuple[int, int, tuple[Piece, ...]]:
+def compare_payload(
+    first: Sequence[Piece], start: int, payload: bytes
+) -> tuple[int, int, int | None, tuple[Piece, ...]]:
     """Set `payload`, whose first byte sits at position `start`, against `first`, the pieces a
     flow has shown so far (sorted, never overlapping). The result: how many of the payload's
     positions were seen before, how many of those hold a byte other than the one first seen
-    there, and the payload's bytes at positions not seen before, as new pieces. Nothing in
-    `first` is replaced, so the bytes first seen stay the reference."""
+    there, the index in `payload` (counted from 0) of the lowest byte that differs, or None
+    when none does, and the payload's bytes at positions not seen before, as new pieces.
+    Nothing in `first` is replaced, so the bytes first seen stay the reference."""
     end = start + len(payload)
     old = different = 0
+    where: int | None = None
     fresh: list[Piece] = []
     at = start  # the first position of the payload not yet counted
     for low, data in first:
@@ -317,11 +322,14 @@ def compare_payload(first: Sequence[Piece], start: int, payload: bytes) -> tuple
         was, now = data[at - low : stop - low], payload[at - start : stop - start]
         old += stop - at
         if was != now:
-            different += sum(a != b for a, b in zip(was, now, strict=True))
+            spots = [n for n, (a, b) in enumerate(zip(was, now, strict=True)) if a != b]
+            different += len(spots)
+            if where is None:  # the pieces go upward, so the first one to differ holds the lowest
+                where = at - start + spots[0]  # `now` begins at payload index at - start
         at = stop
     if at < end:
         fresh.append((at, payload[at - start :]))
-    return old, different, tuple(fresh)
+    return old, different, where, tuple(fresh)
 
 
 def with_pieces(first: Sequence[Piece], fresh: Sequence[Piece]) -> tuple[Piece, ...]:
@@ -354,11 +362,15 @@ class Flow:
     flag_keys: frozenset[tuple[int, int]] = frozenset()
 
 
-def payload_mark(old: int, different: int, size: int) -> str:
+def payload_mark(old: int, different: int, where: int | None, size: int) -> str:
     """The mark for a payload of `size` bytes, of which `old` sit at positions seen before and
-    `different` of those hold a byte other than the one first seen there."""
+    `different` of those hold a byte other than the one first seen there. `where` is the index,
+    counted from 0, of the first that differs, and the mark gives it counted from 1."""
     if different:
-        return f"  (overlap: {old} of {size} bytes at positions seen before, {different} of them different)"
+        return (
+            f"  (overlap: {old} of {size} bytes at positions seen before, {different} of them different,"
+            f" the first at byte {where + 1})"
+        )
     if old == size:
         return "  (retransmission)"
     return f"  (retransmission of {old} of {size} bytes)" if old else ""
@@ -397,8 +409,8 @@ def next_flow(flow: Flow | None, seg: Segment) -> tuple[str, Flow]:
     fresh: tuple[Piece, ...] = ()
     if seg.payload:
         start = relative_seq(seg.seq, flow.base) + (1 if seg.flags & SYN else 0)
-        old, different, fresh = compare_payload(flow.first, start, seg.payload)
-        mark = payload_mark(old, different, len(seg.payload))
+        old, different, where, fresh = compare_payload(flow.first, start, seg.payload)
+        mark = payload_mark(old, different, where, len(seg.payload))
     else:
         mark = "  (retransmission)" if keys and keys <= flow.flag_keys else ""
     if fresh or not keys <= flow.flag_keys:
@@ -417,8 +429,9 @@ def describe_segments(segments: list[Segment]) -> list[str]:
     sits at a position seen before and equals the byte first seen there: the same positions
     and the same bytes, which is what a resend looks like, not proof of one.
     `(retransmission of N of M bytes)` means N of the M were seen before, all equal.
-    `(overlap: N of M bytes at positions seen before, D of them different)` means D of those N
-    differ. A partial mark does not say which of the segment's bytes are the new ones, and the
+    `(overlap: N of M bytes at positions seen before, D of them different, the first at byte K)`
+    means D of those N differ, and the first of them is byte K of the payload, counted from 1.
+    A partial mark does not say which of the segment's bytes are the new ones, and the
     mark covers the payload only, not a SYN or FIN flag on the same segment. The capture cannot
     count bytes it never showed: a resend of bytes sent before the capture began, or whose
     original never reached the capture point, gets no mark, or a partial mark when the segment
