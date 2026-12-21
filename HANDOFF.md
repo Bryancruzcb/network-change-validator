@@ -16,18 +16,21 @@ done and published, and so are the script fixes that session asked for. Bryan th
 things from the list of what ncv does not compare, and both are built: an interface status rule
 (PR #29) and two notes in the report (PR #30). He then asked for a third note, the interfaces
 whose status changed with no status rule naming them, and it is built too (PR #31). He then said
-"do what is left": the next lab run is prepared (PR #32) and waits for him to run it, the
-pcap tools now compare bytes (PR #33), and the report's notes say more (PR #34). The ideas
-that were left are triaged at the end of "Open". What is left is under "Open", and most
-of it waits for a lab.
+"do what is left": the next lab run is prepared (PR #32), the
+pcap tools now compare bytes (PR #33), and the report's notes say more (PR #34). He ran that
+lab session on 2026-12-20, and it gave the ten findings predicted. It is not published yet:
+publishing it is the next step (step 9). Asked about the first of the ideas that were his
+call, he said "Use code spans", and every value ncv read is now a code span in `report.md`
+(PR #35). The ideas that were left are triaged at the end of "Open". What is left is under
+"Open", and most of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #34 (2026-12-19 and 2026-12-20): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #35 (2026-12-19 and 2026-12-20): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
 intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding,
-packet summaries whose marks compare bytes, and notes that say which snapshot lacks a device's
-data. There are 2290 tests and no open PRs. The lab
-session ran on 2026-12-19 from
+packet summaries whose marks compare bytes, notes that say which snapshot lacks a device's
+data, and report values written as code spans. There are 2820 tests and no open PRs. The
+published lab session ran on 2026-12-19 from
 18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
 0, and the run gave exactly the nine findings predicted. It was also the first run on real
 devices of `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and
@@ -40,7 +43,10 @@ PR #31: its list is checked by replaying the same captures. Nor did PR #32: its
 prediction is checked on synthetic snapshots and by replaying the 2026-12-19 captures, and its
 script changes on stand-ins for the lab. Nor did PR #33: its marks are checked on the four
 published packet captures, whose summaries came out unchanged. Nor did PR #34: its notes are
-checked by replaying the published captures and on snapshots built in the tests.
+checked by replaying the published captures and on snapshots built in the tests. Nor did PR
+#35: its code spans are checked with a Markdown parser, and through GitHub's Markdown API on
+made-up values. A second lab session ran on 2026-12-20, on `main` at `8827097`, before PR #35
+merged. It is not published yet: see step 9.
 
 **Next steps, in order.**
 
@@ -66,17 +72,23 @@ checked by replaying the published captures and on snapshots built in the tests.
    probably because of its AMD host) and the SSH path (the sandbox routers have SSH off). Also
    `add-r3`'s link-packet check from CML statistics: build it only if CML 2.7's API field names
    can be checked, as PR #15 checked its own.
-9. *The next lab session* (needs Bryan). Prepared in PR #32 and not run. The sandbox reservation
-   ends 2026-12-21 at 17:37. With the VPN up, in the WSL lab clone: `git checkout main`, `git
-   pull --ff-only`, then `bash scripts/lab/run-session.sh probe second-platform:cat8000v
-   remove-r3`. It predicts ten findings, the tenth a `V_OPER` on R1 `Ethernet0/3`. It would be
-   the first run on a device of the status rule, of the report's notes in a run's log, of
-   `labctl.py enable-check`, and of the session's file check and exit-trap scan. Publish it as
-   PR #27 published its run, whatever it shows. See "PR #32, the next run predicts a status
-   finding".
+9. *The next lab session.* Prepared in PR #32, and run. Bryan ran it on 2026-12-20 from 19:57
+   to 20:10 PT: `bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3` in the
+   WSL lab clone at `8827097`. All three steps exited 0, and the change comparison gave exactly
+   the ten findings predicted, the tenth a `V_OPER` on R1 `Ethernet0/3`. The enable password
+   check accepted the password on R1 and R2, and the run's log printed the report's notes. Its
+   captures are in the lab clone under `captures/second-platform-20261220-1957-2` and its logs
+   under `output/lab/`. *It is not published yet. Publishing it is the next step:* as PR #27
+   published its run, into `fixtures/lab-2026-12-20`. Until then, every sentence in this file
+   that says the status rule, the notes in a run's log, or `enable-check` has not run on a
+   device was written before that session. The sandbox reservation ends 2026-12-21 at 17:37.
+   See "PR #32, the next run predicts a status finding".
 10. *The small ideas the reviews left* (no lab). Done in PRs #32, #33, and #34 where they
     needed no lab and no decision of Bryan's. The rest are triaged at the end of "Open": his
     call, waiting for a lab, left for a reason, or small and open.
+11. *Values as code spans* (no lab). The first of the ideas that were Bryan's call. He was
+    asked, and answered "Use code spans", then "Build code spans". Done in PR #35. See "PR
+    #35, values as code spans".
 
 **Decisions already made.** Do not reopen these:
 
@@ -97,7 +109,7 @@ checked by replaying the published captures and on snapshots built in the tests.
   `~/ncv-verify` inside WSL is a test clone made on 2026-12-20, so that a branch can be tested
   while the lab clone stays on `main` for a session. It borrows the lab clone's `.venv` through
   a link and must be run with `PYTHONPATH=src`. It holds nothing to keep.
-- Windows has no `python3`: use `.venv/Scripts/python.exe`. On Windows 190 tests skip, among them
+- Windows has no `python3`: use `.venv/Scripts/python.exe`. On Windows 230 tests skip, among them
   `tests/test_live_unicon.py`, `tests/test_lab_lib.py`, and the replays of Genie's own OSPF data;
   run those in WSL.
 - On 2026-11-20 a password pasted into a hidden prompt in an embedded terminal did not arrive.
@@ -123,13 +135,13 @@ checked by replaying the published captures and on snapshots built in the tests.
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 2290. The `dev` extra now holds `markdown-it-py`. In an
-environment made before PR #34, run `pip install -e ".[dev]"` again, or the 221 render tests
-skip. In CI they fail in place of skipping. Lab runs: "Running a session" in
+`.venv/bin/python -m pytest` runs all 2820. The `dev` extra now holds `markdown-it-py`. In an
+environment made before PR #34, run `pip install -e ".[dev]"` again, or the tests that parse
+`report.md` skip (`tests/test_report_render.py` and `tests/test_code_spans.py`). In CI they fail in place of skipping. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
-**Left for Bryan.** The lab session in step 9, before the reservation ends. Whether to find
-another lab for NX-OS and the SSH path. The decision in step
+**Left for Bryan.** Nothing for step 9: he ran the session, and publishing it needs nothing
+more from him. Whether to find another lab for NX-OS and the SSH path. The decision in step
 7 is made. Any further lab session needs him to reserve the sandbox, connect its VPN, and type the
 logins.
 
@@ -263,6 +275,13 @@ model mix after each run.
   temporary files. A second reading that imports nothing from ncv, and a parse of
   `report.md` with a Markdown library, are tests now. It went in as a fast-forward. See
   "PR #34, notes that say more".
+- PR #35 writes every value ncv read as a Markdown code span in `report.md`: the intent id in
+  the title, a finding's device and path, each value its reason quotes, and each name and
+  status in the notes. ncv's own words stay plain text. A reason now comes in parts
+  (`Finding.why_parts`) that tell the two apart. A run of more than 32 backticks is cut to
+  32, because GitHub reads no code span fence longer than 80. `report.json` is the same byte
+  for byte, and the format stays 1. It went in as a fast-forward. See "PR #35, values as
+  code spans".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -1901,8 +1920,9 @@ hold `up` and `down` only. How GitHub renders a hostile name or status: pandoc's
 `commonmark` readers kept the three-level list for 125 hostile texts in five positions, and
 pandoc is not GitHub. Inside its own list item a name or status can still render as more than
 text: a URL, `www.` text, or an email address as a link, `~~x~~` struck through, `:smile:` as
-an emoji, and `$x$` as math. PR #34 tried GitHub's own renderer and stopped the strikethrough:
-see "How GitHub renders a name in a report" under "Open".
+an emoji, and `$x$` as math. PR #34 tried GitHub's own renderer and stopped the strikethrough.
+PR #35 wrote every value as a code span, which stops the rest: see "How GitHub renders a
+value in a report" under "Open".
 
 ### PR #32, the next run predicts a status finding
 
@@ -2099,9 +2119,112 @@ exact name matching, the skipped-line rule, what "not compared" means, the cap o
 set of escaped characters.
 
 GitHub's own renderer, tried by the orchestrator through GitHub's Markdown API with made-up
-names: see "How GitHub renders a name in a report" under "Open".
+names: see "How GitHub renders a value in a report" under "Open", which PR #35 rewrote.
 
 Not verified: any note in a lab session. A page GitHub serves, as against its API.
+
+### PR #35, values as code spans
+
+On 2026-12-20 Bryan was asked whether to write names as code spans, the first idea under
+"Bryan's call". He asked what a code span is and what the real benefit is. He was told: a
+report pasted into a GitHub comment, PR, or job summary can then never ping a person, link to
+an issue, or show a checkbox because of how a device is named; ordinary names such as `R1`
+never did that anyway; the look of every report changes; and `report.json` does not change. He
+answered "Build code spans".
+
+The rule. In `report.md`, every value ncv read from an intent or a snapshot is one Markdown
+code span: the intent id in the title, a finding's device, each value its reason quotes, an
+unlisted device's name, and each device name, interface name, and status in the notes. A
+finding's path is one code span too, because a path can hold a name ncv read. ncv's own words
+stay plain text, escaped as before: the headings, the policy id, the fixed words of a reason,
+counts, `none`, `not compared (...)`, `not reported`, the counters mark, `(blank)`, and
+`(blank name)`. `report.json` is the same byte for byte, the format stays 1, and `ncv diff`
+prints and exits as before.
+
+How it is built:
+
+- `src/ncv/policy.py`. A reason is still one string, `Finding.why`. A finding now also holds
+  it in parts, `Finding.why_parts`: a `Words` part is ncv's own wording, and a bare `str` part
+  is text ncv read. The mark is on ncv's words, so a part somebody forgets to mark becomes one
+  more code span, never plain text. `_say(template, *values)` builds the parts from a template
+  with `{}` holes, and `_join` gives `why`. All 17 reason wordings are built this way and read
+  as they did. `why_parts` is left out of equality and of `repr`. A `Finding` built with a bare
+  `why` has no parts, and its whole reason is written as one code span.
+- `Finding.__post_init__` refuses parts that `report.md` could not write safely: parts that do
+  not join to `why`, parts that are not a tuple, a part that is neither `str` nor `Words`, a
+  `Words` with no text or with text that is not a `str`, two values side by side (two code
+  spans with nothing between them merge), and a `Words` that puts `$` against a value (GitHub
+  reads `$`, a code span, `$` as math). No reason `evaluate` builds can meet a refusal: no
+  template has two holes side by side, and no wording holds `$`.
+- `findings_to_dicts` writes the seven keys by name (`JSON_FIELDS`) and still deep-copies the
+  evidence, so `why_parts` never reaches `report.json`.
+- `src/ncv/report.py`. `_code(value, blank=..., cell=...)` writes one value: kept to one line,
+  each run of more than `MAX_BACKTICK_RUN` (32) backticks cut to 32, trimmed, then a fence one
+  backtick longer than the longest run inside, a space on each side when the value starts or
+  ends with a backtick, and in a table cell a backslash before each `|`. A value with nothing
+  left reads `blank` as plain text. `_one_line` is the cleaning `_escape` used to do first,
+  shared by both. `_row` writes a finding's row. `_name` is a one-line wrapper. `_escape` is
+  now for ncv's own words only. The rule for a leading `-`, `+`, or number is gone: a list
+  item opens with a backtick now.
+- `tests/second_reading.py` has its own code span writer, a loop that counts backticks, and
+  writes the notes and the `V_OPER` rows with it.
+
+What changes for a reader besides the code spans: a blank device reads `(blank name)` and a
+blank path, intent id, or quoted value reads `(blank)`, in the title and the table as in the
+notes; each value is trimmed on its own; and a run of more than 32 backticks is cut. A status
+that holds the note's own words, such as `not reported`, now reads apart from them.
+
+What was tried on GitHub, always through its Markdown API with made-up values, in both of its
+modes (plain Markdown, and GitHub Flavored Markdown with `octocat/Hello-World` as context):
+
+- Before the plan: 58 values as code spans in a heading, a table row, and three levels of
+  list, 116 renders. Every render held its 12 code spans with the value as its text, and no
+  mention, issue or commit link, math, checkbox, footnote, emoji, link, strikethrough, or
+  image. The same values as plain text gave mentions, issue links, math, checkboxes, and
+  links, so the check can fail.
+- The plan review: 122 more values, the long runs, and colours, in 48 renders. It found the
+  one way out: GitHub reads no code span fence longer than 80 backticks, so a value with a
+  run of 80 or more broke out, and in the second mode the rest of it rendered mentions and
+  issue links. markdown-it-py reads any length, so no local test could see it. The cut at 32
+  closes it: runs of 33, 80, and 200 then stayed inside. It also found that a code span
+  holding a colour (`#0969DA`, `rgb(9, 105, 218)`) gets a small swatch in the second mode,
+  which is no link and no mention.
+- After the build: 118 whole reports from ncv's own code at `7b18cbd`, holding 3,540 code
+  spans, 236 renders. 86 put one text in every place a status-rule report quotes it. 32 put
+  one text in every rule and snapshot value of a report with 14 findings over 13 reason
+  wordings. Each `<code>` text GitHub returned equals what markdown-it-py reads, in order; the
+  counts of headings, tables, rows, cells, lists, and items match; and none of the forms
+  above appeared. The texts include mentions, issue and commit references, `$x$`, `[ ] x`,
+  pipes, backslashes, and runs of 31, 32, 33, 79, 80, and 200 backticks.
+- The code review: 8 renders. Lone backslashes in a table's code spans read right. Math
+  needs `$` on both sides of a code span, so the refusal is a little stricter than needed.
+  One report of 493 findings with 1,927 code spans read the same as markdown-it-py reads it.
+
+What the reviews found. The plan review (Fable) found the 80-backtick limit; that
+`_code(x, blank="(blank name)")` inside an f-string is a syntax error on Python 3.10 and 3.11,
+which CI runs; that marking the values would fail open where marking ncv's words fails
+closed; and the tests and README lines the plan had not named. The code review (Fable) found
+no wrong output and no crash. It planted 127 bugs, one at a time, in a copy outside the repo.
+Ten real ones passed the builder's suite: a refusal planted inside `_say` for a value holding
+`$` (no test sent hostile values through `evaluate` for every wording), three in the second
+reading's writer (its random pools hold no backtick), five in `_escape` (no value reaches it
+now), and one type check. It also found an assertion that could not fail and three sentences
+that were not exact. Commit `5d1d67f` closes all of them, and every real planted bug fails
+the final suite. The review also built 2,880 hostile reports through `evaluate`: no exception,
+every finding had parts, and `report.json` equalled `main`'s byte for byte, as it did on 209
+replays of the demo and of every published day's snapshots with every intent there.
+
+Checked on both sides: Windows 2590 passed and 230 skipped, WSL 2820 passed, lint clean, and
+the artifacts rebuild rewrites nothing. The ten `docs/artifacts/*.md` reports changed by code
+spans only, and no `.json` or `.svg` changed. Commit 1 alone (`1eec605`) changes no report
+byte: 2121 passed on Windows and 2351 in WSL.
+
+Not verified: a page GitHub serves. The API is not one. CI appends the demo `report.md` to
+each job's summary, which is such a page, and it shows ordinary names only. Nor any renderer
+other than markdown-it-py 4.4.0 and that API. Nothing here touched a lab.
+
+Model mix for this step: 1 opus (the build), 2 fable (the plan review, and the code review
+with its fixes).
 
 ## Test count
 
@@ -2413,14 +2536,26 @@ unknown policy id refused, and missing evidence in place of an exception for odd
 of the five, the guard on the chart's two sentences, and the README's wordings and keys held
 to built reports. That made 2290.
 
+PR #35 adds 530. `tests/test_code_spans.py` is new, 392: the writer alone read back through
+the parser, in a list and in a table cell; 300 seeded random reports, each read against its
+twin built from plain values, so that nothing a value holds reaches the page outside a code
+span or changes the shape; every reason wording with 26 hostile values in every quoted place;
+and ncv's own words, when they hold markup, read back as text. In `tests/test_policy.py`, 88:
+the 17 reason wordings pinned as literals (written first, and green on `main`), their parts,
+each refusal, `_say`, the seven keys of `findings_to_dicts` and its copying, and the same 17
+wordings from hostile values. In `tests/test_report.py`, 49: the exact text `_code` writes,
+the placeholders, a bare `why` as one code span, no line with a run of more than 33 backticks,
+and `_escape` one character at a time. In `tests/test_second_reading.py`, 1: the second
+reading's writer held to `_code` on 3,242 values. That made 2820.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 2190 passed, 100 skipped (on Windows: 2060 passed, 230 skipped;
-                                       # with the lab extra installed: 2290 passed)
+python3 -m pytest                      # 2720 passed, 100 skipped (on Windows: 2590 passed, 230 skipped;
+                                       # with the lab extra installed: 2820 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2628,17 +2763,17 @@ What is open:
   the intent does not list is not compared. The published captures hold `up` and `down` only,
   from IOS XE and IOS. And an expect file cannot predict the note, because
   `scripts/lab/check_findings.py` reads findings only.
-- **How GitHub renders a name in a report** (`src/ncv/report.py`): tried on 2026-12-20
-  through GitHub's Markdown API, with made-up names in 282 renders. The list and the table
-  kept their shape every time, and no name became a heading, emphasis, strikethrough, or
-  code. In a file view a name that looks like a URL or an email address becomes a link. In a
-  comment-style view with the repository as context, which is how a job summary is rendered,
-  a mention (`@name`), an issue number (`#1`), or a commit hash also becomes a link, `$x$`
-  renders as math, and a name that starts with `[ ]` shows a checkbox. GitHub applies those
-  after it reads the Markdown, so no escape stops them. `:smile:` stayed text in both views.
-  Names written as code spans would stop all of these, and that changes the look of every
-  report line, so it is Bryan's call. The API is not the site: a page GitHub serves was not
-  looked at.
+- **How GitHub renders a value in a report** (`src/ncv/report.py`): since PR #35 every value
+  ncv read is a code span, so on GitHub it shows as the text it holds. Tried on 2026-12-20
+  through GitHub's Markdown API with made-up values, in both of its modes; the counts are in
+  "PR #35, values as code spans". What is left open. The API is not the site: a page GitHub
+  serves was not looked at, and the CI job summary, which shows the demo report, is the first
+  one that could be. A code span that holds a colour gets a small swatch in the comment-style
+  mode. A run of more than 32 backticks is cut to 32, because GitHub reads no fence longer
+  than 80, so `report.md` does not show such a value exactly and `report.json` does. A value
+  made only of characters that show nothing and that `strip()` keeps, such as U+3164 or
+  U+2800, reads as a code span that looks empty. No renderer but markdown-it-py 4.4.0 and that
+  API was tried, and another could have a lower limit on a fence's length.
 - **`V_OPER`'s first prediction is made and has not run** (PR #32): the next second-platform
   run's intent wants R1 `Ethernet0/3` up, and its expect file holds the `V_OPER` line, on every
   platform. It is checked on synthetic snapshots and by replaying the 2026-12-19 captures. The
@@ -2739,15 +2874,17 @@ or PR #17, nor the console check, settled:
   give a false warning. No 2026-11-21 or 2026-12-19 log has the warning.
 
 Ideas the reviews left, triaged on 2026-12-20. Bryan said "do what is left", and PRs #32, #33,
-and #34 built the ones that needed no lab and no decision of his. What remains, by what it
-waits for.
+and #34 built the ones that needed no lab and no decision of his. He then decided the first of
+his calls, code spans, and PR #35 built it. What remains, by what it waits for.
 
 Bryan's call:
 
-- Device names, interface names, and statuses written as code spans in `report.md`. On GitHub
-  it would stop a name from rendering as a link, a mention, math, or a checkbox (see "How
-  GitHub renders a name in a report" above), and it changes the look of every report line.
-  From PR #30's and PR #31's reviews.
+- The policy id as a code span too, so the file reads `V_ADJ` where it now reads `V\_ADJ`,
+  and the README's demo block could be the report byte for byte. It changes the look of one
+  more column. From PR #35's plan review.
+- A finding's path in parts, as its reason is, so the path's own words are plain text and
+  only the names in it are code spans. It changes the look of the path column and adds a
+  field to `Finding`. From PR #35's code review.
 - Whether a run's prediction should cover the report's notes. Since PR #32 a run's log prints
   them, and `check_findings.py` reads findings only. From PR #31's reviews.
 - Each device's capture start and end in `SOURCE.json`, so that "read about a minute after the
@@ -2798,7 +2935,7 @@ Looked at and left, each for its reason:
   Their paths live in their own scripts, and a copy in `run-session.sh` would be a second
   place to keep in step. From PR #28's reviews.
 
-Small, with no lab and no decision needed, from the reviews of PRs #32 to #34:
+Small, with no lab and no decision needed, from the reviews of PRs #32 to #35:
 
 - The intent and expect file parsed before any prompt, not only found (PR #32).
 - A row in the session table for a run that an unset variable stopped, which bash 5.3 exits
@@ -2816,3 +2953,16 @@ Small, with no lab and no decision needed, from the reviews of PRs #32 to #34:
 - The names of the interfaces with no status in `report.json`, not only their count (PR #34).
 - The config size line's rule limited to ASCII digits (PR #34).
 - `markdown-it-py` pinned: 4.2 and 4.4 differ on a heading's trailing no-break space (PR #34).
+- A placeholder for a value made only of characters that show nothing and that `strip()`
+  keeps, such as U+3164 or U+2800. The list of such characters has no clear end (PR #35).
+- A long backtick run written exactly, through `<code>` and entities. It needs a second
+  writer and its own renders, and `report.json` already holds the exact value (PR #35).
+- The `$` refusal narrowed: GitHub reads math only with `$` on both sides of a code span.
+  No wording holds `$`, so nothing is gained today (PR #35).
+- Backticks in the second reading's random pools. It shifts all 2,040 seeded cases, and a
+  test already holds its writer to `_code` (PR #35).
+- `why_parts` required by type for every finding `evaluate` makes. Tests assert it today
+  (PR #35).
+- The cleaned-value helper the tests write three times, shared (PR #35).
+- The second reading extended from the `V_OPER` rows to every reason form (PR #35).
+- `why_parts` in `report.json`. It changes the format, so it is also his call (PR #35).
