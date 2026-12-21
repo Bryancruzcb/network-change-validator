@@ -24,7 +24,13 @@ FIN flag on the same segment. A SYN uses one sequence number itself, so the payl
 counts from the number above the SYN's (RFC 9293, section 3.1). The capture cannot count bytes
 it never showed: a resend of bytes sent before the capture began, or whose original never
 reached the capture point, gets no mark, or a partial mark when the segment also carries bytes
-the capture did show. A SYN or FIN without payload is marked when the same one came before.
+the capture did show.
+
+Every SYN and FIN is recorded at the sequence number it uses, with or without payload. A SYN
+uses its segment's number. A FIN comes after the segment's last payload byte and uses the next
+number (RFC 9293, section 3.4). A segment without payload is marked `(retransmission)` when
+each SYN and FIN it carries was recorded before, so a FIN first sent with data and sent again
+alone is marked.
 
 Three more limits. A TCP keep-alive probe uses the sequence number one below the next new byte
 (RFC 9293, section 3.8.4). With no payload it is a bare ACK and gets no mark. With the one
@@ -52,9 +58,12 @@ IPv4 fragments are not put together. A fragment is a packet with its more-fragme
 or a fragment offset above 0 (RFC 791, section 3.1). One after the first holds no TCP header,
 and the first holds only part of its segment, so neither is read. When the capture holds
 fragments of TCP, the report ends with one line that counts them: `IPv4 fragments of TCP left
-out, because this tool does not put fragments together: N`. No published capture holds an
-IPv4 fragment, so the fragment line has met no capture. It is checked on frames built in the
-tests only.
+out, because this tool does not put fragments together: N`.
+
+No published capture holds a SYN or FIN with payload, a segment with both, or an IPv4
+fragment, so the record of a flag that rides on payload, the two numbers of a SYN and FIN on
+one segment, and the fragment line have met no capture. They are checked on frames built in
+the tests only.
 
 Like the rest of scripts/lab this stays outside ncv, and it needs only the standard library.
 Usage: bgp_pcap.py <file.pcap>
@@ -341,7 +350,8 @@ class Flow:
     base: int  # the first sequence number seen; positions count from it
     syn: int | None  # the sequence number of the connection's SYN, if one was seen
     first: tuple[Piece, ...] = ()  # the payload bytes first seen, by position: sorted, not overlapping
-    flag_keys: frozenset[tuple[int, int]] = frozenset()  # (seq, SYN|FIN bits) of payload-free ones
+    # (sequence number, SYN or FIN) of each SYN and FIN seen, with or without payload
+    flag_keys: frozenset[tuple[int, int]] = frozenset()
 
 
 def payload_mark(old: int, different: int, size: int) -> str:
@@ -354,28 +364,46 @@ def payload_mark(old: int, different: int, size: int) -> str:
     return f"  (retransmission of {old} of {size} bytes)" if old else ""
 
 
+def flag_positions(seg: Segment) -> frozenset[tuple[int, int]]:
+    """(sequence number, SYN or FIN) for each SYN and FIN that seg carries, at the number each
+    one uses. A SYN comes before the segment's first payload byte and a FIN after its last, and
+    each uses one number (RFC 9293, section 3.4). When SYN is set, the segment's number is the
+    SYN's (RFC 9293, sections 3.1 and 3.4). So for a segment at S with n payload bytes: without
+    a SYN, the bytes use S to S+n-1 and a FIN uses S+n; with a SYN, the SYN uses S, the bytes
+    S+1 to S+n, and a FIN S+n+1. Sequence numbers count modulo 2**32, so a FIN after a byte at
+    2**32 - 1 uses 0."""
+    keys = set()
+    if seg.flags & SYN:
+        keys.add((seg.seq, SYN))
+    if seg.flags & FIN:
+        keys.add(((seg.seq + (1 if seg.flags & SYN else 0) + len(seg.payload)) % 2**32, FIN))
+    return frozenset(keys)
+
+
 def next_flow(flow: Flow | None, seg: Segment) -> tuple[str, Flow]:
     """The mark for seg, and its flow with seg added.
 
     A segment with payload is marked by how many of its payload positions the flow showed
-    before and whether each of those holds the byte first seen there. Its bytes at new
-    positions join the flow's; its bytes at old ones change nothing. The payload of a SYN
-    starts one position above the SYN's number, which the SYN itself uses. A SYN or FIN without
-    payload is marked when the same one came before. A bare ACK uses no sequence space, so it is
-    never marked. A SYN whose number differs from the flow's SYN starts a new connection on the
-    same ports, which starts the flow over."""
+    before and whether each of those holds the byte first seen there, and by nothing else. Its
+    bytes at new positions join the flow's; its bytes at old ones change nothing. The payload
+    of a SYN starts one position above the SYN's number, which the SYN itself uses. Every SYN
+    and FIN is recorded at the number it uses (flag_positions), with or without payload. A
+    segment without payload is marked when each SYN and FIN it carries was recorded before. A
+    bare ACK uses no sequence space, so it is never marked. A SYN whose number differs from the
+    flow's SYN starts a new connection on the same ports, which starts the flow over."""
     if flow is None or (seg.flags & SYN and seg.seq != flow.syn):
         flow = Flow(base=seg.seq, syn=seg.seq if seg.flags & SYN else None)
+    keys = flag_positions(seg)
+    fresh: tuple[Piece, ...] = ()
     if seg.payload:
         start = relative_seq(seg.seq, flow.base) + (1 if seg.flags & SYN else 0)
         old, different, fresh = compare_payload(flow.first, start, seg.payload)
         mark = payload_mark(old, different, len(seg.payload))
-        return mark, replace(flow, first=with_pieces(flow.first, fresh)) if fresh else flow
-    if seg.flags & (SYN | FIN):
-        key = (seg.seq, seg.flags & (SYN | FIN))
-        mark = "  (retransmission)" if key in flow.flag_keys else ""
-        return mark, replace(flow, flag_keys=flow.flag_keys | {key})
-    return "", flow
+    else:
+        mark = "  (retransmission)" if keys and keys <= flow.flag_keys else ""
+    if fresh or not keys <= flow.flag_keys:
+        flow = replace(flow, first=with_pieces(flow.first, fresh), flag_keys=flow.flag_keys | keys)
+    return mark, flow
 
 
 def describe_segments(segments: list[Segment]) -> list[str]:

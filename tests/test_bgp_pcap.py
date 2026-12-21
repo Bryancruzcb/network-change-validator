@@ -481,10 +481,10 @@ def test_the_payload_of_a_syn_counts_from_one_above_the_syns_number(bgp_pcap):
 
 
 def test_a_syn_or_fin_sent_again_is_marked_whatever_other_flags_it_carries(bgp_pcap):
-    """The same SYN or FIN is told by its sequence number and its SYN and FIN bits alone. A SYN
-    sent first with the ECN bits (ECE and CWR, RFC 3168) and again without them is one SYN sent
-    twice, and a FIN with ACK and then without is one FIN. A FIN at a SYN's number is not that
-    SYN again."""
+    """The same SYN or FIN is told by the sequence number it uses and which of the two flags it
+    is, and by nothing else. A SYN sent first with the ECN bits (ECE and CWR, RFC 3168) and
+    again without them is one SYN sent twice, and a FIN with ACK and then without is one FIN. A
+    FIN at a SYN's number is not that SYN again."""
     flow = "1.1.1.1:11000 -> 1.1.1.2:179"
     ece_cwr = 0xC0
     capture = _pcap(
@@ -503,6 +503,68 @@ def test_a_syn_or_fin_sent_again_is_marked_whatever_other_flags_it_carries(bgp_p
         f"   3.000  {flow}  [FIN,ACK]",
         f"   4.000  {flow}  [FIN]  (retransmission)",
     ]
+
+
+RESENT = "(retransmission)"
+FIN_PSH_ACK = FIN | PSH_ACK  # 0x01 | 0x18 = 0x19
+
+
+def _r1_marks(bgp_pcap, sends):
+    """The mark of each (seq, flags, payload) R1 sends on one flow, one second apart."""
+    capture = _pcap([(float(n), _frame(R1, 11000, R2, 179, *send)) for n, send in enumerate(sends)])
+    return [_mark(line) for line in bgp_pcap.summarize(capture)]
+
+
+def test_a_fin_that_rides_on_payload_uses_the_number_after_the_last_payload_byte(bgp_pcap):
+    """RFC 9293, section 3.4: a FIN comes after the last data byte of its segment. The segment
+    starts at 1000 and carries 19 bytes, which use 1000 to 1018 (1000 + 19 - 1), so its FIN
+    uses 1019 (1000 + 19). A FIN alone at 1019 is that FIN again. A FIN alone at 1018, at 1020,
+    or at the segment's own number 1000 is another FIN."""
+    assert FIN_PSH_ACK == 0x19 and len(KEEPALIVE) == 19
+    sends = [(1000, FIN_PSH_ACK, KEEPALIVE)] + [(seq, FIN_ACK) for seq in (1018, 1019, 1020, 1000)]
+    assert _r1_marks(bgp_pcap, sends) == ["", "", RESENT, "", ""]
+
+
+def test_a_syn_that_rides_on_payload_is_the_same_syn_when_it_comes_again_alone(bgp_pcap):
+    """When SYN is set, the segment's number is the SYN's (RFC 9293, section 3.1), here 5000,
+    with or without payload after it."""
+    assert _r1_marks(bgp_pcap, [(5000, SYN, KEEPALIVE), (5000, SYN), (5000, SYN)]) == ["", RESENT, RESENT]
+
+
+def test_a_fin_on_a_syn_with_payload_uses_the_number_above_both(bgp_pcap):
+    """The SYN uses 5000, its 19 payload bytes 5001 to 5019, and the FIN the next number,
+    5000 + 1 + 19 = 5020. A FIN alone at 5019 is another FIN; one at 5020 is this one again,
+    and so is a SYN alone at 5000."""
+    sends = [(5000, SYN | FIN, KEEPALIVE), (5019, FIN_ACK), (5020, FIN_ACK), (5000, SYN)]
+    assert _r1_marks(bgp_pcap, sends) == ["", "", RESENT, RESENT]
+
+
+def test_a_fin_after_payload_that_ends_at_the_top_of_the_sequence_space_uses_0(bgp_pcap):
+    """19 bytes from 2**32 - 19 = 4294967277 use 4294967277 to 4294967295, the highest number
+    there is. Sequence numbers count modulo 2**32 (RFC 9293, section 3.4), so the FIN uses
+    (4294967277 + 19) % 2**32 = 4294967296 % 2**32 = 0."""
+    top = 4294967277
+    assert top == 2**32 - 19
+    sends = [(top, FIN_PSH_ACK, KEEPALIVE), (top, FIN_ACK), (0, FIN_ACK)]
+    assert _r1_marks(bgp_pcap, sends) == ["", "", RESENT]
+
+
+def test_a_syn_and_fin_on_one_segment_without_payload_use_two_numbers(bgp_pcap):
+    """The SYN uses 7000 and the FIN 7001. After a SYN alone at 7000, a segment with SYN and FIN
+    at 7000 brings a FIN not seen before, so it is not marked: every flag it carries must have
+    been seen. The same pair again is marked, and so is a FIN alone at 7001. A FIN alone at
+    7000 is neither. Before flags were recorded one by one, the pair was one key, and the FIN
+    alone at 7001 was not marked."""
+    sends = [(7000, SYN), (7000, SYN | FIN), (7000, SYN | FIN), (7001, FIN), (7000, FIN)]
+    assert _r1_marks(bgp_pcap, sends) == ["", "", RESENT, RESENT, ""]
+
+
+def test_the_mark_of_a_segment_with_payload_still_covers_its_payload_only(bgp_pcap):
+    """A FIN alone at 1019, then the 19 bytes below it, 1000 to 1018, with that same FIN. Those
+    bytes are new, so the segment is not marked, though its FIN was seen. Then the same bytes
+    without a FIN, every one seen before, and the FIN alone again: both marked."""
+    sends = [(1019, FIN_ACK), (1000, FIN_PSH_ACK, KEEPALIVE), (1000, PSH_ACK, KEEPALIVE), (1019, FIN_ACK)]
+    assert _r1_marks(bgp_pcap, sends) == ["", "", RESENT, RESENT]
 
 
 def test_a_syn_after_data_from_a_flow_seen_mid_way_starts_the_flow_over(bgp_pcap):
@@ -729,7 +791,9 @@ def _model_case(rng, segment):
     """One random list of segments. Two cases in three put the window on the 2**32 wrap, just
     below it or at 0, and the third anywhere. Offsets fall on both sides of the first
     segment's. SYNs reuse two numbers, so the same SYN comes again and a new one comes after
-    data. Some SYNs and FINs carry payload, and bare ACKs and RSTs come in between. Payloads are
+    data. FINs reuse two numbers in the same way: a FIN segment with 7 payload bytes starts 7
+    below its FIN's number, so a FIN first sent with data comes again alone. Some SYNs and FINs
+    carry payload, and bare ACKs and RSTs come in between. Payloads are
     cut from two fixed streams over three byte values, with a byte flipped now and then, so a
     resend is often equal, partly different, or wholly different, which random bytes over 256
     values would almost never give."""
@@ -739,6 +803,7 @@ def _model_case(rng, segment):
     keys = sorted(MODEL_KEYS, key=lambda _: rng.random())[: _uniform(rng, 1, 3)]
     streams = [bytes(_one_of(rng, b"\x00\x01\xff") for _ in range(2 * WINDOW + 24)) for _ in range(2)]
     syns = [_uniform(rng, -WINDOW, WINDOW) for _ in range(2)]
+    fins = [_uniform(rng, -WINDOW + 7, WINDOW) for _ in range(2)]  # + 7: room for 7 bytes below
     segments = []
     for n in range(_uniform(rng, 5, 40)):
         vlan, src, sport, dst, dport = _one_of(rng, keys)
@@ -746,7 +811,8 @@ def _model_case(rng, segment):
         if roll < 0.12:
             offset, flags, size = _one_of(rng, syns), SYN, _one_of(rng, [0, 0, 0, 5])
         elif roll < 0.2:
-            offset, flags, size = _uniform(rng, -WINDOW, WINDOW), FIN_ACK, _one_of(rng, [0, 0, 7])
+            size = _one_of(rng, [0, 0, 7])
+            offset, flags = _one_of(rng, fins) - size, FIN_ACK
         elif roll < 0.27:
             offset, flags, size = _uniform(rng, -WINDOW, WINDOW), _one_of(rng, [ACK, RST]), 0
         else:
@@ -763,11 +829,13 @@ def _model_case(rng, segment):
 
 def _model_marks(segments, seen):
     """The mark each segment should get, worked out without the code under test. Per flow, one
-    dict from the absolute sequence number, modulo 2**32, to the byte first seen there, the
-    (seq, SYN and FIN bits) of payload-free SYNs and FINs, and the SYN's number: no base, no
+    dict from the absolute sequence number, modulo 2**32, to the byte first seen there, a set of
+    the (number, "SYN" or "FIN") of every SYN and FIN seen, and the SYN's number: no base, no
     relative position, no ranges. The restart rule is the docstring's: a SYN whose number is not
-    the flow's SYN starts the flow over. The first payload byte of a SYN sits one above the
-    SYN's number, as RFC 9293 section 3.1 has it. `seen` counts the kinds of case met."""
+    the flow's SYN starts the flow over. One cursor walks each segment the way RFC 9293 section
+    3.4 orders it: it starts at the segment's number, stands on the SYN if there is one and
+    steps past it, steps over each payload byte, and then stands on the FIN. `seen` counts the
+    kinds of case met."""
     flows, marks = {}, []
     for s in segments:
         key = (s.vlan, s.src, s.sport, s.dst, s.dport)
@@ -775,24 +843,39 @@ def _model_marks(segments, seen):
         if flow is None or (s.flags & SYN and s.seq != flow["syn"]):
             seen["a new SYN on a flow that carried data"] += bool(flow and flow["bytes"])
             syn = s.seq if s.flags & SYN else None
-            flow = flows[key] = {"syn": syn, "first": s.seq, "bytes": {}, "flags": set(), "sides": set()}
+            flow = flows[key] = {
+                "syn": syn,
+                "first": s.seq,
+                "bytes": {},
+                "flags": set(),
+                "sides": set(),
+                "rode": set(),  # the flags first seen on a segment with payload
+            }
         mark = ""
+        cursor, carried = s.seq, set()
+        if s.flags & SYN:
+            carried.add((cursor % 2**32, "SYN"))
+            cursor += 1
+        old = different = 0
+        for byte in s.payload:
+            position = cursor % 2**32
+            if position in flow["bytes"]:
+                old += 1
+                different += flow["bytes"][position] != byte
+            else:
+                flow["bytes"][position] = byte
+            cursor += 1
+        if s.flags & FIN:
+            carried.add((cursor % 2**32, "FIN"))
         if s.payload:
             seen["payload below the flow's first sequence number"] += (s.seq - flow["first"]) % 2**32 >= 2**31
             side = "top" if s.seq > 2**32 - 4 * WINDOW else "bottom" if s.seq < 4 * WINDOW else None
             if side:
                 seen["payload on both sides of the 2**32 wrap in one flow"] += bool(flow["sides"] - {side})
                 flow["sides"].add(side)
-            old = different = 0
-            first_byte = s.seq + (1 if s.flags & SYN else 0)
             seen["a SYN with payload"] += bool(s.flags & SYN)
-            for offset, byte in enumerate(s.payload):
-                position = (first_byte + offset) % 2**32
-                if position in flow["bytes"]:
-                    old += 1
-                    different += flow["bytes"][position] != byte
-                else:
-                    flow["bytes"][position] = byte
+            seen["a FIN with payload"] += bool(s.flags & FIN)
+            flow["rode"] |= carried - flow["flags"]
             size = len(s.payload)
             if different:
                 mark = (
@@ -809,12 +892,13 @@ def _model_marks(segments, seen):
                 seen["partial retransmission"] += 1
             else:
                 seen["no position seen"] += 1
-        elif s.flags & (SYN | FIN):
-            flag_key = (s.seq, s.flags & (SYN | FIN))
-            if flag_key in flow["flags"]:
-                mark = "  (retransmission)"
-                seen["the same SYN or FIN again"] += 1
-            flow["flags"].add(flag_key)
+        elif carried and carried <= flow["flags"]:
+            mark = "  (retransmission)"
+            seen["the same SYN or FIN again"] += 1
+            rode = {name for _, name in carried & flow["rode"]}
+            seen["a SYN alone that first rode on payload"] += "SYN" in rode
+            seen["a FIN alone that first rode on payload"] += "FIN" in rode
+        flow["flags"] |= carried
         marks.append(mark)
     return marks
 
@@ -830,6 +914,9 @@ MODEL_FLOORS = {
     "overlap, some of those bytes equal": 200,
     "the same SYN or FIN again": 100,
     "a SYN with payload": 100,
+    "a FIN with payload": 80,
+    "a SYN alone that first rode on payload": 20,
+    "a FIN alone that first rode on payload": 10,
     "a new SYN on a flow that carried data": 50,
     "payload below the flow's first sequence number": 200,
     "payload on both sides of the 2**32 wrap in one flow": 50,
