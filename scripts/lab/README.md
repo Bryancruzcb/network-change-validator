@@ -32,7 +32,7 @@ the second-platform run, and `cml_lab.py remove-r3` takes them out again.
 | `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, `expect-second-platform-<platform>.txt` | The predicted findings of each run's next change comparison, one `<policy> <device> <path>` per line, written before any capture exists. A path cannot hold a space, so a finding at a virtual or sham link, whose name holds one, cannot be written here. New captures key OSPF neighbors by interface, so each file is its recorded run's prediction with every OSPF path at the interface the intent names (for nxosv9000 and cat8000v, the IOSv run's, with R3's own interface). Each second-platform file also predicts `V_OPER R1 interface.Ethernet0/3.oper_status`, from its intent's status rule: ten findings where the 2026-11-21 and 2026-12-19 runs predicted and gave nine. The 2026-12-20 Catalyst 8000V run predicted and gave the ten. With an IOSv or NX-OS R3 that finding is checked on synthetic snapshots and by replay only. The run script checks its report against its file, and `tests/test_lab_scripts.py` reads the same file to pin the prediction and checks each OSPF line against the intent. A recorded run's prediction stays as made beside its evidence in `fixtures/lab-2026-11-21/`, `fixtures/lab-2026-12-19/`, or `fixtures/lab-2026-12-20/`. |
 | `intent-second-platform-<platform>.yaml` | The intent each platform's next second-platform run reads. For cat8000v it is the intent the 2026-12-20 run read, whose copy stays beside that run's evidence. For iosv it is the recorded run's intent with one line added: `oper_status: up` on R1's Ethernet0/3 rule. The nxosv9000 one is a draft, written from Genie's NX-OS data with no capture to copy from, and names the same status. Each may be corrected before a run, never after one. |
 | `sweep.sh` | `sweep.sh <word> [<word> ...]` searches the repository for sentences a published run may have made false: each word given (the old count word and its ordinal) as a whole word, and a fixed list of phrases, in any case, untracked files included, leaving out `HANDOFF.md`, the SVGs under `docs/artifacts`, and itself. Exit 0 with the hits, or with `no hits`; 2 on bad usage; any other failure of `git grep` passes through. See "Publishing a run", step 11. |
-| `labctl.py` | The lab actions the scripts above call: `setup-ospf`, `shut`, `noshut`, `wait-full`, `wait-gone`, `setup-bgp`, `bgp-shut`, `bgp-noshut`, `wait-bgp-up`, `wait-bgp-down`, `setup-bgp-fast`, `check-hold-time`, `bgp-block`, `bgp-unblock`, `setup-ospf-fast`, `check-dead-time`, `ospf-block`, `ospf-unblock`, `wait-ospf-lost`, `setup-ibgp`, `wait-ibgp-up`, `wait-ibgp-down`, `check-ibgp-hold-time`, `wait-vrf-gone`, `setup-vrf`, `wait-vrf-bgp-up`, `wait-vrf-bgp-down`, `check-vrf-hold-time`, `vrf-shut`, `vrf-noshut`, `setup-r3-link`, `wait-r3-up`, `wait-r3-down`, `r3-shut`, `r3-noshut`, `reset`, which removes what these scripts add from both routers, `probe`, which only reads, and `enable-check`, which asks each router for the enable password by sending disable and then enable and first ran against the lab on 2026-12-20, where R1 and R2 accepted the password. It first met a refusal on real routers on 2026-12-21, when the routers refused the enable password in three starts. When a router refuses the enable password, every command says so in one line and exits 1 (see "A whole session with one login"). The R3 commands touch R1 alone: R3 is configured only by the day-0 configuration cml_lab.py gives it when it adds the node. |
+| `labctl.py` | The lab actions the scripts above call: `setup-ospf`, `shut`, `noshut`, `wait-full`, `wait-gone`, `setup-bgp`, `bgp-shut`, `bgp-noshut`, `wait-bgp-up`, `wait-bgp-down`, `setup-bgp-fast`, `check-hold-time`, `bgp-block`, `bgp-unblock`, `setup-ospf-fast`, `check-dead-time`, `ospf-block`, `ospf-unblock`, `wait-ospf-lost`, `setup-ibgp`, `wait-ibgp-up`, `wait-ibgp-down`, `check-ibgp-hold-time`, `wait-vrf-gone`, `setup-vrf`, `wait-vrf-bgp-up`, `wait-vrf-bgp-down`, `check-vrf-hold-time`, `vrf-shut`, `vrf-noshut`, `setup-r3-link`, `wait-r3-up`, `wait-r3-down`, `r3-shut`, `r3-noshut`, `reset`, which removes what these scripts add from both routers, `probe`, which only reads, and `enable-check`, which asks each router for the enable password by sending disable and then enable and first ran against the lab on 2026-12-20, where R1 and R2 accepted the password. `enable-check` first met a refusal on real routers on 2026-12-21, when the routers refused the enable password in three starts. When a router refuses the enable password, every command says so in one line and exits 1 (see "A whole session with one login"). The R3 commands touch R1 alone: R3 is configured only by the day-0 configuration cml_lab.py gives it when it adds the node. |
 | `sanitize_capture.py` | Copies a run's stage directories (`pre/`, `post/`, `restored/`, or the SSH path run's `console/` and `ssh/`: each subdirectory holding a `config.json`) for publishing with passwords, keys, communities, and certificate bodies replaced and `raw/` left out. It exits 2 with its usage when the run holds no stage, and checks the source before it creates anything, so a refused run leaves no half-made destination; a certificate body with no `quit` refuses the run the same way, by line number only. Besides the forms the sandbox routers carried, it knows the IOS, IOS XE, and NX-OS secret forms listed in its docstring, written from Cisco's documentation (the docstring names the two that rest on weaker sources), and under any other keyword it replaces a hash, a type 7 string that holds a letter, a type 6 string that ends in `AAB`, any quoted string after a `7` that stands alone as a word, and a long quoted base64 string after such a `6`. A plaintext secret under a keyword it does not know still passes, as does a type 7 string of digits only there, so read every copy before publishing it. Of those forms only `license udi` has met a capture: on the Catalyst 8000V R3 of 2026-12-19 it removed the serial. The 2026-11-21 NX-OS attempt stopped before any capture. On the IOSv R3 of 2026-11-21 and the Catalyst 8000V R3 of 2026-12-19, its `username ... secret` rule replaced the `username admin` line, and on the Catalyst 8000V R3 its certificate rule removed the body of the `certificate ca 01` under `SLA-TrustPoint`. |
 | `bgp_pcap.py` | Lists the BGP messages in a pcap of the lab link: TCP flags, each message by name, with NOTIFICATION error codes spelled out, and retransmissions. A segment is marked `(retransmission)` when all its payload bytes sit at sequence positions seen before on the same flow (VLAN, addresses, and ports) in the capture and equal the bytes first seen there, also when TCP resent them in a larger segment, and `(retransmission of N of M bytes)` when only some do. A segment with a byte that differs from the one first seen at its position is marked `(overlap: N of M bytes at positions seen before, D of them different, the first at byte K)` instead, where K counts the bytes of the segment's payload from 1. No published capture holds an overlap mark. A SYN or FIN without payload is marked `(retransmission)` when the same one came before at the sequence number it uses, also when it first rode on a segment with payload. It stops with exit 2 at a frame the capture cut short. It reads no IPv4 fragment and ends with a line that counts the fragments of TCP, when there are any. |
 | `link_pcap.py` | One timeline of the OSPF packets and BGP segments in a pcap of the lab link: each OSPF packet by type (a hello's timers, DR, BDR, and neighbor list; a database description's flags; an update's LSA count) and each BGP segment as `bgp_pcap.py` shows it, tagged with its VLAN when it has one. It reads no IPv4 fragment and ends with a line for each of TCP and OSPF that counts its fragments, when there are any. |
@@ -1288,8 +1288,8 @@ the 2026-12-19 and 2026-12-20 sessions used, `bash scripts/lab/run-session.sh pr
 three times, in the lab clone at `8974c33` on `main` (ncv 0.1.0; Genie, Unicon, and pyATS 26.8
 on Python 3.12.14). For the first start the operator typed a made-up password on purpose. For
 the second and third the operator was asked to type the routers' enable password, and the
-routers refused the enable password both times. What was typed is not known, so why the second
-and third starts were refused is not known either. No start that day had its enable password
+routers refused what was typed both times. What was typed is not known, so why the second and
+third starts were refused is not known either. No start that day had its enable password
 accepted. Each start's log is seven lines: the session and CML login steps, `the CML login was
 accepted`, the enable check step, ``R1: the router refused the enable password (NCV_LAB_PASS).
 Its console answered and asked for it after `enable`, so the CML login worked.``, the same line
@@ -1324,32 +1324,40 @@ Unicon's own banner lines, and showed every other line as its length. No passwor
 - In every transcript the lines the device printed end with CR LF, and Unicon's own lines end
   with LF.
 
-What follows a refusal differs between the mocks and these routers. On Unicon's mock devices a
-device that refuses is left in user mode at its password prompt, where a connect that passed
-leaves it in enable mode. Against an IOS-like mock, a connect right after a refusal met that
-prompt and failed with the generic line, whatever password it was given. When the prompt was the
-third one and showed only after a key was pressed, the error was `UniconAuthenticationError: Bad
-Password sent to device`. In the three other cases tried, it was `CredentialsExhaustedError ...
-['default']` again. On R1 and R2 no connect met a console left at its password prompt, and
-neither error was seen. R1's start 1 transcript was last written at 12:29:26 and its next
-connect opened at 12:30:14, about 48 s later. R2's was last written at 12:29:42 and its next
-connect opened at 12:30:28, about 46 s later. Each console was then back at its plain user
-prompt, and that start, with a password the routers also refused, was refused at the connect
-with the same line. Start 3 came 20 minutes after start 2. On 2026-12-19 the retries came 14
-and 18 minutes later and found `R1>` and `R2>`. After the check both consoles are in user mode,
-where the earlier sessions had left them in enable mode. No run depends on the mode, since every
-connect sends `enable`.
+What was seen after a refusal is not the same on the mocks and on these routers. On the mocks it
+was seen at a connect right after the refusal, and on the routers about 46 to 48 s after it. On
+Unicon's mock devices a device that refuses is left in user mode at its password prompt, where a
+connect that passed leaves it in enable mode. Against an IOS-like mock, a connect right after a
+refusal met that prompt and failed with the generic line, whatever password it was given. When
+the prompt was the third one and showed only after a key was pressed, the error was
+`UniconAuthenticationError: Bad Password sent to device`. In the three other cases tried, it was
+`CredentialsExhaustedError ... ['default']` again. R1's start 1 transcript was last written at
+12:29:26 and its next connect opened at 12:30:14, about 48 s later. R2's was last written at
+12:29:42 and its next connect opened at 12:30:28, about 46 s later. Each console was then back
+at its plain user prompt, and that start, with a password the routers also refused, was refused
+at the connect with the same line. Start 3 came about 20 minutes after start 2 and went the same
+way. So on R1 and R2 no connect met a console left at its password prompt, and neither error was
+seen. That does not disprove what the mocks showed. Both start 1 transcripts end at the third
+`Password:`, and what the routers printed after it is not known. So how long a real console
+stays at that prompt is not known: the next thing seen is the plain user prompt, about 46 to
+48 s later. On 2026-12-19 the retries came 14 and 18 minutes later and found `R1>` and `R2>`.
+The check left both consoles in user mode, where the earlier sessions had left them in enable
+mode. No run depends on the mode, since every connect sends `enable`.
 
 What the 2026-12-21 check does not show: a start right after a refusal whose password is
 accepted, since all three starts were refused; a retry sooner than about 46 s after a refusal;
 what the routers printed after the third `Password:`; the password warning, since no log has
-one and a made-up password of letters matched no log text; anything on R3, on IOSv, or on
-NX-OS, since only R1 and R2 were in the lab; and why the second and third starts were refused.
+one and the made-up password matched no log text; anything on R3, on IOSv, or on NX-OS, since
+only R1 and R2 were in the lab; and why the second and third starts were refused.
 
-So after a refusal, wait a minute and start again. On R1 and R2 each console was back at its
-plain user prompt about 46 to 48 s after a refusal, and neither mock error was seen. Nothing is
-known about a sooner retry, and nothing shows that a start right after a refusal works when its
-password is accepted.
+So after a refusal, wait a minute and start again. The reason to wait rests on the mocks: there
+a connect right after a refusal met the password prompt and failed, whatever password it was
+given. The length of the wait rests on R1 and R2: about 46 to 48 s after a refusal each console
+was back at its plain user prompt, and no shorter wait was tried that day. Neither rests on a
+start that worked. No start on 2026-12-21 had its enable password accepted, so the check does
+not show that a start after a refusal works, a minute later or sooner. If a start soon after a
+refusal fails with the generic line and one of the two errors above, that is what the mocks did:
+wait and start again.
 
 The order a first session should use:
 

@@ -293,13 +293,13 @@ The first real run followed this runbook with a few differences worth knowing:
     failed (see the lines above); nothing ran`. The probe never ran, nothing in the lab was
     changed, and no capture was taken.
   - For the first start a made-up password was typed on purpose. For the second and third the
-    operator was asked to type the routers' enable password, and the routers refused the
-    enable password again. What was typed is not known, so why is not known either.
+    operator was asked to type the routers' enable password, and the routers refused what was
+    typed. What was typed is not known, so why they refused is not known either.
   - In the first start `enable-check` sent `disable` and then `enable`, and each console
     printed `Password:` three times with no enable prompt. About 46 to 48 s after that
     refusal, at the second start's connect, each console was back at its plain user prompt,
     not at a password prompt, and Unicon's own connect met the same three prompts. The third
-    start, 20 minutes after the second, went the same way.
+    start, about 20 minutes after the second, went the same way.
   - Not shown: a start right after a refusal whose password is accepted, since no start that
     day had its password accepted; a retry sooner than about 46 s after a refusal; and
     anything on R3, on IOSv, or on NX-OS.
