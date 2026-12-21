@@ -360,9 +360,9 @@ def test_a_resend_across_the_middle_of_the_sequence_space_is_marked(bgp_pcap):
 
 def test_a_position_is_a_signed_32_bit_distance_that_changes_sign_at_2_31(bgp_pcap):
     """relative_seq at its edges, with 2**31 = 2147483648 written out. Up to 2**31 - 1 past the
-    base reads as after it; 2**31 past reads as 2**31 before it. No RFC sets this edge: RFC 9293
-    section 3.4 has the space hold 2**32 numbers and the arithmetic run modulo 2**32, and reading
-    the distance as signed is this tool's own choice."""
+    base reads as after it; 2**31 past reads as 2**31 before it. RFC 9293 section 3.4 has the
+    arithmetic on sequence numbers run modulo 2**32. Reading the distance from a flow's first
+    number as signed is this tool's own choice, and this test pins where the sign changes."""
     position = bgp_pcap.relative_seq
     assert position(1000, 1000) == 0
     assert position(999, 1000) == -1
@@ -615,6 +615,15 @@ def test_the_mark_of_a_segment_with_payload_still_covers_its_payload_only(bgp_pc
     assert _r1_marks(bgp_pcap, sends) == ["", "", RESENT, RESENT]
 
 
+def test_a_fin_added_to_bytes_seen_before_is_recorded_though_the_segment_adds_no_byte(bgp_pcap):
+    """The 19 bytes at 1000 to 1018, then the same 19 bytes again with a FIN, which uses 1019
+    (1000 + 19). The second segment is marked for its payload, every byte of it seen before. It
+    adds no byte to the flow, and its FIN is recorded all the same: the FIN alone at 1019 is
+    then marked."""
+    sends = [(1000, PSH_ACK, KEEPALIVE), (1000, FIN_PSH_ACK, KEEPALIVE), (1019, FIN_ACK)]
+    assert _r1_marks(bgp_pcap, sends) == ["", RESENT, RESENT]
+
+
 def test_the_first_different_byte_counts_bytes_at_new_positions_before_it(bgp_pcap):
     """The flow showed 1019 to 1037 only. 38 bytes from 1000: bytes 1 to 19 of the payload
     (indexes 0 to 18) land on 1000 to 1018, which are new, and bytes 20 to 38 on 1019 to 1037.
@@ -824,6 +833,62 @@ def test_a_packet_is_a_fragment_when_more_fragments_is_set_or_its_offset_is_abov
         assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}"]
     else:
         assert bgp_pcap.summarize(capture) == ["no TCP segments to or from port 179", TCP_LEFT_OUT + "1"]
+
+
+@pytest.mark.parametrize("bit", range(16))
+def test_each_bit_of_the_flags_and_offset_word_alone_is_read_as_rfc_791_names_it(bgp_pcap, bit):
+    """RFC 791, section 3.1, counts the bits from the most significant. In the 16-bit word, bit 0
+    (0x8000) is reserved, bit 1 (0x4000) is don't fragment, bit 2 (0x2000) is more fragments, and
+    bits 3 to 15 (0x1000 down to 0x0001) are the 13 bits of the fragment offset. A packet with
+    bit 0 alone or bit 1 alone is whole. With any one of the other 14 alone it is a fragment, so
+    no single bit of the offset can drop out of the mask unseen."""
+    word = 0x8000 >> bit
+    capture = _pcap([(1.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE, flags_and_offset=word))])
+    if bit < 2:
+        assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}"]
+    else:
+        assert bgp_pcap.summarize(capture) == ["no TCP segments to or from port 179", TCP_LEFT_OUT + "1"]
+
+
+def test_a_fragment_inside_a_vlan_tag_is_left_out_and_counted_too(bgp_pcap):
+    """In a frame with an 802.1Q tag the IPv4 header starts 4 bytes later, and the flags and
+    offset word moves with it. A tagged whole segment is read. A tagged first fragment, with
+    more fragments set, and a tagged later one, at offset 185 units, are left out and counted."""
+    later_data = b"\x00\xb3" + bytes(range(38))  # begins 0x00B3, 179, where a TCP header has its port
+    capture = _pcap(
+        [
+            (1.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE, vlan=100, flags_and_offset=0x4000)),
+            (2.0, _frame(R1, 11000, R2, 179, 1019, PSH_ACK, KEEPALIVE, vlan=100, flags_and_offset=0x2000)),
+            (3.0, _ipv4_frame(R1, R2, 6, later_data, vlan=100, flags_and_offset=0x00B9)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}", TCP_LEFT_OUT + "2"]
+
+
+def _with_one_option_word(frame):
+    """An untagged frame from _frame with 4 bytes of IPv4 options put in: the header length
+    goes from 5 words of 4 bytes to 6 (0x45 to 0x46), the total length goes up by 4, and the 4
+    option bytes follow the 20 fixed bytes. The tool skips options by the header length and
+    reads none of them."""
+    ip = 14  # the Ethernet header is 14 bytes
+    (total,) = struct.unpack_from("!H", frame, ip + 2)
+    assert frame[ip] == 0x45 and len(frame) == ip + total  # no tag, no padding
+    header = b"\x46" + frame[ip + 1 : ip + 2] + struct.pack("!H", total + 4) + frame[ip + 4 : ip + 20]
+    return frame[:ip] + header + b"\x01\x01\x01\x00" + frame[ip + 20 :]
+
+
+def test_a_header_with_ipv4_options_is_judged_by_the_same_two_bytes(bgp_pcap):
+    """IPv4 options come after the 20 fixed bytes of the header, so the flags and offset word
+    stays at bytes 6 and 7 and only the TCP header moves, by 4 bytes here. A whole packet with
+    options is read, and a first fragment with options is left out and counted."""
+    plain = _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE, flags_and_offset=0x4000)
+    cut = _frame(R1, 11000, R2, 179, 1019, PSH_ACK, KEEPALIVE, flags_and_offset=0x2000)
+    whole, first = _with_one_option_word(plain), _with_one_option_word(cut)
+    assert len(whole) == len(plain) + 4 and whole[14 + 6 : 14 + 8] == b"\x40\x00"
+    assert bgp_pcap.summarize(_pcap([(1.0, whole), (2.0, first)])) == [
+        f"   0.000  {KEEPALIVE_LINE}",
+        TCP_LEFT_OUT + "1",
+    ]
 
 
 def test_tcp_fragments_are_left_out_and_counted_on_a_last_line(bgp_pcap):

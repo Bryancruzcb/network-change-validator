@@ -314,6 +314,32 @@ def test_fragments_of_tcp_and_of_ospf_are_left_out_and_counted_one_line_each(lin
     ]
 
 
+def test_tagged_fragments_are_left_out_and_counted_and_bgp_pcap_counts_those_of_tcp_only(link_pcap):
+    """The same Hello and its two fragments inside an 802.1Q tag, VLAN 100, where the IPv4
+    header starts 4 bytes later, and a tagged later fragment of TCP. link_pcap.py reads the
+    whole Hello and counts the fragments of both protocols. bgp_pcap.py, on the same capture,
+    counts the one of TCP and says nothing of OSPF."""
+    first, rest = RFC2328_HELLO[:40], RFC2328_HELLO[40:]
+    later_tcp = _ipv4_frame(R1, R2, 6, b"\x00\xb3" + bytes(range(38)), vlan=100, flags_and_offset=0x00B9)
+    capture = _pcap(
+        [
+            (1.0, _ospf_frame(R1, ALL_SPF_ROUTERS, RFC2328_HELLO, vlan=100)),
+            (2.0, _ospf_frame(R1, ALL_SPF_ROUTERS, first, vlan=100, flags_and_offset=0x2000)),
+            (2.1, _ospf_frame(R1, ALL_SPF_ROUTERS, rest, vlan=100, flags_and_offset=0x0005)),
+            (3.0, later_tcp),
+        ]
+    )
+    assert link_pcap.summarize(capture) == [
+        f"   0.000  vlan 100  1.1.1.1 -> 224.0.0.5  {RFC2328_HELLO_READS}",
+        TCP_LEFT_OUT + "1",
+        OSPF_LEFT_OUT + "2",
+    ]
+    assert link_pcap.bgp_pcap.summarize(capture) == [
+        "no TCP segments to or from port 179",
+        TCP_LEFT_OUT + "1",
+    ]
+
+
 def test_with_tcp_fragments_alone_both_tools_give_the_same_report(link_pcap):
     whole = _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)
     with_bgp = _pcap([(1.0, whole), (2.0, LATER_TCP)])

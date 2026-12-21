@@ -29,9 +29,9 @@ the capture did show.
 
 Every SYN and FIN is recorded at the sequence number it uses, with or without payload. A SYN
 uses its segment's number. A FIN comes after the segment's last payload byte and uses the next
-number (RFC 9293, section 3.4). A segment without payload is marked `(retransmission)` when
-each SYN and FIN it carries was recorded before, so a FIN first sent with data and sent again
-alone is marked.
+number (RFC 9293, section 3.4). A segment without payload that carries a SYN or a FIN is marked
+`(retransmission)` when each one it carries was recorded before, so a FIN first sent with data
+and sent again alone is marked.
 
 Three more limits. A TCP keep-alive probe uses the sequence number one below the next new byte
 (RFC 9293, section 3.8.4). With no payload it is a bare ACK and gets no mark. With the one
