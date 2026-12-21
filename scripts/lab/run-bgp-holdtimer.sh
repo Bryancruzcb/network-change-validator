@@ -13,7 +13,8 @@
 # Packet evidence: right before the change, scripts/lab/cml_capture.py starts a capture of
 # TCP port 179 on the R1-R2 link through the CML API, with the CML login given below; at the
 # end it saves captures/bgp-holdtimer-<stamp>/link.pcap and scripts/lab/bgp_pcap.py lists the
-# BGP messages in it. If the capture cannot start, the run goes on without one.
+# BGP messages in it. When bgp_pcap.py exits with anything but 0, a step says there is no packet
+# summary and names the tool's exit. If the capture cannot start, the run goes on without one.
 # NCV_PCAP=0 skips it.
 #
 # Asks for the logins once, so the passwords stay in this terminal. Stops before touching
@@ -85,5 +86,7 @@ fi
 if [ -f "$run/link.pcap" ]; then
   step "packet summary of $run/link.pcap"
   "$py" "$here/bgp_pcap.py" "$run/link.pcap" 2>&1 | tee "$out-pcap.txt" | tee -a "$log"
+  pcap_rc=${PIPESTATUS[0]}
+  [ "$pcap_rc" -eq 0 ] || step "no packet summary: bgp_pcap.py exited $pcap_rc, and $out-pcap.txt holds what it printed instead"
 fi
 step "done: captures in $run, reports and log in output/lab/"

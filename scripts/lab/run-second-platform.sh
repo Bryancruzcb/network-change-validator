@@ -22,16 +22,17 @@
 #
 # Checks the platform against cml_lab.py's table, that the testbed (NCV_TESTBED, default
 # testbeds/lab-r3.yaml, copied from testbeds/cml-console-r3.yaml.example) gives R3 that platform's
-# pyATS os, and that the platform's intent and expect file exist, all before asking for any login
-# (run-session.sh makes the same three checks before its own prompts). Then: returns R1 and R2 to
-# the shipped configuration, adds R3, sets up OSPF and eBGP between R1 and R2 and R1's side of the
-# R3 link, waits until R1 sees R3 as its OSPF neighbor FULL and its BGP peer with a prefix
-# learned, pre capture of all three routers, no-change check against the platform's intent
-# (intent-second-platform-<platform>.yaml), then the change: `shutdown` on R1 Ethernet0/3. R1
-# drops OSPF and BGP at once; R3, judged from R1 only, is given its 4 s dead interval and 9 s hold
-# time as a fixed 15 s wait. Post capture and compare, `no shutdown`, wait for R3 again, restored
-# capture and compare. Every platform's intent is the next run's, in scripts/lab, and so are the
-# predicted findings of the change comparison, in
+# pyATS os, and that the platform's intent and expect file exist and can be read (check_inputs.py
+# loads the intent with ncv's loader and reads the expect file with check_findings.py's reader),
+# all before asking for any login (run-session.sh makes the same three checks before its own
+# prompts). Then: returns R1 and R2 to the shipped configuration, adds R3, sets up OSPF and eBGP
+# between R1 and R2 and R1's side of the R3 link, waits until R1 sees R3 as its OSPF neighbor FULL
+# and its BGP peer with a prefix learned, pre capture of all three routers, no-change check against
+# the platform's intent (intent-second-platform-<platform>.yaml), then the change: `shutdown` on R1
+# Ethernet0/3. R1 drops OSPF and BGP at once; R3, judged from R1 only, is given its 4 s dead
+# interval and 9 s hold time as a fixed 15 s wait. Post capture and compare, `no shutdown`, wait
+# for R3 again, restored capture and compare. Every platform's intent is the next run's, in
+# scripts/lab, and so are the predicted findings of the change comparison, in
 # scripts/lab/expect-second-platform-<platform>.txt, with the OSPF paths keyed by interface as new
 # captures are. Each may be corrected before a run, never after one. Each intent holds one line
 # the 2026-11-21 and 2026-12-19 runs' intents did not: R1 Ethernet0/3's rule wants the interface
@@ -69,8 +70,8 @@ lab_r3_testbed_fits "$platform" "$r3_os" || exit 2
 
 # Every platform's intent and prediction for its next run are here in scripts/lab; a recorded
 # run's stay beside its evidence as made. The intent is first read at step 6 and the prediction
-# at step 9, after R3 has booted, so a missing one stops the run here instead, before lab_init
-# asks for a login and before anything is reset.
+# at step 9, after R3 has booted, so a missing one, or one its reader cannot read, stops the run
+# here instead, before lab_init asks for a login and before anything is reset.
 intent=scripts/lab/intent-second-platform-$platform.yaml
 lab_second_platform_files "$platform" || exit 2
 

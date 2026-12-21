@@ -18,7 +18,7 @@
 # header.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-usage="usage: sweep.sh <word> [<word> ...]: the old count word and its ordinal, letters only, for example sweep.sh nine ninth"
+usage="usage: sweep.sh <word> [<word> ...]: the old count word and its ordinal, letters only, for example sweep.sh ten tenth"
 
 case ${1:-} in
   -h | --help) awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$here/${0##*/}"; exit 0 ;;

@@ -47,7 +47,7 @@
 #   the 2026-09-12 attempt to reach the management addresses left open. The probe answered it on
 #   2026-11-21: every test of ports 22 and 23 gave "no answer in 3 s". On 2026-12-19, in a new
 #   reservation, port 22 gave "refused" and port 23 "open", the first time lab_tcp gave either
-#   on the sandbox.
+#   on the sandbox. On 2026-12-20, in the same reservation, both ports gave the same.
 # step <text>                          a timestamped line on the terminal and in the log
 # ctl <args>                           labctl.py, logged, returning its exit code
 # cap <args>                           cml_capture.py, logged, returning its exit code
@@ -64,7 +64,9 @@
 #   skips it; when it cannot start, the run goes on without one.
 # cap_stop
 #   When a capture is running: saves it as $run/link.pcap, sets capturing=0, and prints
-#   link_pcap.py's reading of it to $out-pcap.txt and the log.
+#   link_pcap.py's reading of it to $out-pcap.txt and the log. When link_pcap.py exits with
+#   anything but 0, as it does with 2 for a capture it refuses, it then logs a step that says
+#   there is no packet timeline, with the tool's exit and that file, and the run goes on.
 # lab_cleanup
 #   The EXIT trap: stops a capture that is still running, so a run that stops early never
 #   leaves one running on the link for the next run to trip over. Then, last, because cap_stop
@@ -74,7 +76,9 @@
 # lab_warn_if_log_holds_a_password
 #   When the value of NCV_CML_PASS, NCV_LAB_PASS, or NCV_SSH_PASS is in the log, logs a step
 #   that says so and not to publish the log, without printing the value; otherwise says
-#   nothing. run-session.sh, which has no exit trap, calls it too.
+#   nothing. The scan looks for the exact value anywhere in the log, so a short or common
+#   password also matches ordinary text, and the step says that too. run-session.sh, which has
+#   no exit trap, calls it too.
 # expect_exit <label> <wanted> <got>
 #   Logs "<label> exit=<got>"; when it is not the predicted exit, logs that too and sets
 #   unexpected=1. Call it after each comparison: baseline 0, change 1, restored 0.
@@ -115,9 +119,13 @@
 # lab_second_platform_files <platform>
 #   True when scripts/lab/intent-second-platform-<platform>.yaml and
 #   scripts/lab/expect-second-platform-<platform>.txt both exist, read from the repository
-#   root; otherwise names each missing one on stderr and returns 1. The run first reads them
-#   after R3 has booted, so run-second-platform.sh and run-session.sh both call it after
-#   lab_r3_testbed_fits, before any login is asked for.
+#   root, and can be read: check_inputs.py loads the intent with ncv's loader and reads the
+#   expect file with check_findings.py's reader. Otherwise it returns 1: a missing file is named
+#   on stderr and nothing is read, and a file that cannot be read gets check_inputs.py's line,
+#   which names the file and the reason and quotes nothing from it. When check_inputs.py cannot
+#   run at all, one line says so. The run first reads them after R3 has booted, so
+#   run-second-platform.sh and run-session.sh both call it after lab_r3_testbed_fits, before any
+#   login is asked for.
 # lab_not_reachable <text>
 #   Logs the text and exits 4: a run whose devices cannot be reached on the path it tests
 #   (run-ssh-path.sh when the management addresses refuse or ignore port 22). That is a
@@ -265,7 +273,14 @@ lab_second_platform_files() {
   for file in "scripts/lab/intent-second-platform-$platform.yaml" "scripts/lab/expect-second-platform-$platform.txt"; do
     [ -f "$file" ] || { echo "$file is missing, and the $platform run needs it; nothing was changed." >&2; missing=1; }
   done
-  [ "$missing" -eq 0 ]
+  [ "$missing" -eq 0 ] || return 1
+  "${py:-${NCV_PYTHON:-.venv/bin/python}}" "$here/check_inputs.py" \
+    "scripts/lab/intent-second-platform-$platform.yaml" "scripts/lab/expect-second-platform-$platform.txt"
+  case $? in
+    0) return 0 ;;
+    2) return 1 ;;
+    *) echo "could not run scripts/lab/check_inputs.py; is the .venv set up?" >&2; return 1 ;;
+  esac
 }
 
 lab_not_reachable() {
@@ -291,6 +306,7 @@ cap_start() {
 }
 
 cap_stop() {
+  local rc
   [ "$capturing" -eq 1 ] || return 0
   capturing=0
   step "packet capture: stop and save $run/link.pcap"
@@ -298,6 +314,8 @@ cap_stop() {
   if [ -f "$run/link.pcap" ]; then
     step "packet timeline of $run/link.pcap"
     "$py" "$here/link_pcap.py" "$run/link.pcap" 2>&1 | tee "$out-pcap.txt" | tee -a "$log"
+    rc=${PIPESTATUS[0]}
+    [ "$rc" -eq 0 ] || step "no packet timeline: link_pcap.py exited $rc, and $out-pcap.txt holds what it printed instead"
   fi
 }
 
@@ -362,7 +380,7 @@ lab_log_holds_a_password() {
 
 lab_warn_if_log_holds_a_password() {
   if lab_log_holds_a_password; then
-    step "a password value appears in $log; do not publish it"
+    step "a password value appears in $log; do not publish it (a short or common password also matches ordinary text)"
   fi
 }
 

@@ -9,7 +9,8 @@ itself up to lab_init, with `ip` replaced so the VPN check fails, to pin the che
 before asking for any login. Others run run-session.sh from a copy of scripts/lab whose run
 scripts are stand-ins that log how they were called and exit as a test tells them, with an
 interpreter stand-in for labctl.py and cml_lab.py (only `platform-os` reaches the real
-cml_lab.py, which reads its platform table without a login or a call). The probe runs from a
+cml_lab.py, which reads its platform table without a login or a call, and check_inputs.py runs
+for real on the copy's intent and expect files). The probe runs from a
 copy with the same interpreter stand-in, and sweep.sh in a new repository of its own. Two tests
 run a whole session, `run-session.sh probe second-platform:cat8000v remove-r3`, with every
 script the real one and only the lab replaced: the tools that reach it log their calls, and
@@ -34,6 +35,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 LOGINS = ("NCV_CML_USER", "NCV_CML_PASS", "NCV_LAB_PASS", "NCV_SSH_USER", "NCV_SSH_PASS")
+# The step lab_warn_if_log_holds_a_password logs, for the log it names.
+WARNING = (
+    "a password value appears in {}; do not publish it"
+    " (a short or common password also matches ordinary text)"
+)
 PRELUDE = """\
 source "$T_LIB"
 py=$T_PY here=$T_HERE run=$T_RUN out=$T_OUT log=$T_LOG unexpected=0 capturing=0
@@ -62,6 +68,12 @@ def _bash(root, tmp_path, script, env=None, stdin="", trace=False):
 def _log(tmp_path):
     path = tmp_path / "run.log"
     return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def _pythonpath(root):
+    """PYTHONPATH with this checkout's src first, so check_inputs.py, which a script runs with the
+    interpreter it is given, imports this ncv however ncv was installed."""
+    return os.pathsep.join(filter(None, [str(root / "src"), os.environ.get("PYTHONPATH")]))
 
 
 def test_expect_exit_logs_each_exit_and_flags_only_an_unpredicted_one(root, tmp_path):
@@ -232,7 +244,7 @@ def test_lab_finish_warns_when_a_password_appears_in_the_log_and_never_prints_it
     env = {"NCV_CML_PASS": secret, "NCV_LAB_PASS": ""}  # an empty password matches nothing
     result = _bash(root, tmp_path, "trap lab_cleanup EXIT; lab_finish", env, trace=True)
     assert result.returncode == 0
-    warning = f"a password value appears in {tmp_path / 'run.log'}; do not publish it"
+    warning = WARNING.format(tmp_path / "run.log")
     assert result.stdout.count(warning) == 1
     assert result.stdout.index("done: captures in ") < result.stdout.index(warning)
     assert _log(tmp_path).count(warning) == 1
@@ -257,7 +269,9 @@ def test_lab_finish_says_nothing_about_passwords_the_log_does_not_hold(root, tmp
         ("expect_exit change 1 0; lab_finish", 3),
         ("lab_finish", 0),
         ("exit 2", 2),
-        (': "${T_UNSET:?stopped by an unset variable}"', None),  # bash's own status, 127 in 5.3
+        # bash's own status, as seen in WSL's bash 5.3.9: 127 here, under `bash -c` without `set -e`,
+        # as this test runs it; 1 under `bash -c` after `set -euo pipefail`, and 1 from a script file.
+        (': "${T_UNSET:?stopped by an unset variable}"', None),
         ("kill -INT $$; sleep 1", None),  # Ctrl-C: bash runs its exit trap, then dies of the signal
     ],
 )
@@ -275,7 +289,7 @@ def test_a_run_that_stops_anywhere_scans_its_log_once_and_keeps_its_exit(root, t
     result = _bash(root, tmp_path, script, {"NCV_LAB_PASS": secret})
     assert result.returncode == untrapped.returncode
     assert "not-reached" not in result.stdout
-    warning = f"a password value appears in {tmp_path / 'run.log'}; do not publish it"
+    warning = WARNING.format(tmp_path / "run.log")
     assert result.stdout.count(warning) == 1
     assert result.stdout.rstrip().endswith(warning)
     assert secret not in result.stdout + result.stderr
@@ -368,6 +382,7 @@ def test_a_run_that_stops_early_stops_its_capture_on_the_way_out_and_keeps_its_e
     summary = root / "fixtures" / "lab-2026-11-20" / "bgp-holdtimer-pcap" / "summary.txt"
     pcap_text = (tmp_path / "out-pcap.txt").read_text(encoding="utf-8")
     assert pcap_text.splitlines() == summary.read_text(encoding="utf-8").splitlines()
+    assert "no packet timeline" not in log
 
 
 def test_a_capture_stopped_at_the_end_is_not_stopped_again_on_exit(root, tmp_path):
@@ -376,6 +391,31 @@ def test_a_capture_stopped_at_the_end_is_not_stopped_again_on_exit(root, tmp_pat
     log = _log(tmp_path)
     assert log.count("cap stop ") == 1
     assert "stopping it" not in log
+    assert "no packet timeline" not in log
+
+
+NO_TIMELINE = "no packet timeline: link_pcap.py exited 2, and {}-pcap.txt holds what it printed instead"
+
+
+@pytest.mark.parametrize(("ending", "code"), [("cap_stop; lab_finish", 0), ("exit 1", 1)])
+def test_a_capture_link_pcap_refuses_gets_one_step_that_says_so_and_the_run_keeps_its_exit(
+    root, tmp_path, ending, code
+):
+    """link_pcap.py exits 2 on a file that is not a pcap, and its one line lands in the run's
+    -pcap.txt. cap_stop then logs one step that names the exit and that file, on the screen and in
+    the log, whether the run stops the capture itself and ends with lab_finish (exit 0) or stops
+    early and its exit trap stops it (exit 1)."""
+    not_a_pcap = tmp_path / "not-a.pcap"
+    not_a_pcap.write_bytes(b"not a capture\n")
+    result = _bash(
+        root, tmp_path, FAKE_CAP + f'cap_start "ip proto 89"; {ending}', {"T_PCAP": str(not_a_pcap)}
+    )
+    assert result.returncode == code
+    step = NO_TIMELINE.format(tmp_path / "out")
+    log = _log(tmp_path)
+    assert (log.count(step), result.stdout.count(step)) == (1, 1)
+    assert (tmp_path / "out-pcap.txt").read_text(encoding="utf-8") == "link_pcap.py: not a pcap file\n"
+    assert log.index("link_pcap.py: not a pcap file") < log.index(step)
 
 
 # Each run script ends with cap_stop whether or not a capture started, so with none running it
@@ -485,7 +525,10 @@ def _second_platform(root, tmp_path, platform, testbed):
     fake_ip.chmod(0o755)
     env = {key: value for key, value in os.environ.items() if key not in LOGINS}
     env.update(
-        NCV_PYTHON=sys.executable, NCV_TESTBED=str(testbed), PATH=f"{bin_dir}{os.pathsep}{env['PATH']}"
+        NCV_PYTHON=sys.executable,
+        NCV_TESTBED=str(testbed),
+        PATH=f"{bin_dir}{os.pathsep}{env['PATH']}",
+        PYTHONPATH=os.pathsep.join(filter(None, [str(root / "src"), env.get("PYTHONPATH")])),
     )
     script = root / "scripts" / "lab" / "run-second-platform.sh"
     command = ["bash", str(script), *([platform] if platform else [])]
@@ -606,7 +649,8 @@ def test_a_script_that_takes_no_arguments_refuses_one_before_anything_else(root,
 # stand-in told to fail first writes the steps lab_cleanup adds after the failing step when a
 # packet capture was running, as a real run that stops early after cap_start does, and then the
 # password warning lab_cleanup adds last. With $T_CODES/<name>-no-capture it writes only the
-# warning, as lab_cleanup does when no capture was running.
+# warning, as lab_cleanup does when no capture was running. With $T_CODES/<name>-unset it turns
+# on `set -u` after its two steps and reads a variable nothing set, so bash stops it there.
 SESSION_RUNS = {
     "probe.sh": "probe",
     "run-ospf-deadtimer.sh": "ospf-deadtimer",
@@ -622,6 +666,10 @@ mkdir -p output/lab
 log="output/lab/{run}-$NCV_STAMP.log"
 printf '== 12:00:00 1/2 setup\\n== 12:00:01 2/2 the step it stopped at\\n' >> "$log"
 [ ! -f "$T_CODES/{run}-interrupt" ] || kill -INT "$PPID"
+if [ -f "$T_CODES/{run}-unset" ]; then
+  set -uo pipefail
+  echo "$T_NEVER_SET"
+fi
 if [ -f "$T_CODES/{run}" ]; then
   if [ ! -f "$T_CODES/{run}-no-capture" ]; then
     pcap="captures/{run}-$NCV_STAMP/link.pcap"
@@ -629,7 +677,8 @@ if [ -f "$T_CODES/{run}" ]; then
     printf '== 12:00:03 packet capture: stop and save %s\\n' "$pcap" >> "$log"
     printf '== 12:00:04 packet timeline of %s\\n' "$pcap" >> "$log"
   fi
-  printf '== 12:00:05 a password value appears in %s; do not publish it\\n' "$log" >> "$log"
+  warning="a password value appears in $log; do not publish it"
+  printf '== 12:00:05 %s (a short or common password also matches ordinary text)\\n' "$warning" >> "$log"
   exit "$(cat "$T_CODES/{run}")"
 fi
 exit 0
@@ -640,6 +689,7 @@ echo "py $script $*" >> "$T_CALLS"
 code() { if [ -f "$T_CODES/$1" ]; then exit "$(cat "$T_CODES/$1")"; fi; exit 0; }
 case "$script $1" in
   "cml_lab.py platform-os") exec "$T_REAL_PY" "$T_REAL_LAB/cml_lab.py" "$@" ;;
+  "check_inputs.py "*) exec "$T_REAL_PY" "$T_REAL_LAB/check_inputs.py" "$@" ;;
   "cml_lab.py check-login") echo "the CML login was accepted"; code check-login ;;
   "labctl.py reset") echo "R1: nothing to reset"; code reset ;;
   "labctl.py enable-check")
@@ -672,12 +722,15 @@ def _session(
     testbeds=None,
     extra_env=None,
     without=(),
+    files=None,
 ):
     """Run a copy of run-session.sh with stand-ins; returns (process, calls, session log).
     `testbeds` maps a file name to the text to put in the copy's testbeds/; without a
     `lab.yaml` there, a session whose first run reaches R1 and R2 through it skips the enable
     check. `extra_env` adds to the environment. `without` names files left out of the copy's
-    scripts/lab."""
+    scripts/lab, and `files` maps a file name to the text to put there in its place. Only
+    `platform-os` and check_inputs.py reach the real scripts, and the calls returned leave them
+    out."""
     lab = tmp_path / "scripts" / "lab"
     lab.mkdir(parents=True)
     (tmp_path / "testbeds").mkdir()
@@ -690,6 +743,8 @@ def _session(
         for path in (root / "scripts" / "lab").glob(pattern):
             if path.name not in without:
                 shutil.copy(path, lab / path.name)
+    for name, text in (files or {}).items():
+        (lab / name).write_text(text, encoding="utf-8")
     for script, run in SESSION_RUNS.items():
         (lab / script).write_text(STAND_IN_RUN.format(run=run), encoding="utf-8")
     bin_dir = tmp_path / "bin"
@@ -711,6 +766,7 @@ def _session(
         T_CODES=str(code_dir),
         T_REAL_PY=sys.executable,
         T_REAL_LAB=str(root / "scripts" / "lab"),
+        PYTHONPATH=os.pathsep.join(filter(None, [str(root / "src"), env.get("PYTHONPATH")])),
         **(extra_env or {}),
     )
     command = ["bash", *(["-x"] if trace else []), str(lab / "run-session.sh"), *names]
@@ -718,7 +774,8 @@ def _session(
     session_log = tmp_path / "output" / "lab" / "session-t.log"
     logged = session_log.read_text(encoding="utf-8") if session_log.exists() else ""
     called = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
-    return result, [line for line in called if "platform-os" not in line], logged
+    real = ("platform-os", "check_inputs.py")
+    return result, [line for line in called if not any(name in line for name in real)], logged
 
 
 def _row(text, name, code):
@@ -816,6 +873,18 @@ def test_where_it_stopped_names_the_failing_step_not_the_password_warning_after_
     assert runlog.splitlines()[-1].startswith("== 12:00:05 a password value appears in ")
     assert "packet capture" not in runlog
     assert _after(logged, _row(logged, "ibgp", 1)) == "where it stopped: 12:00:01 2/2 the step it stopped at"
+
+
+def test_a_run_that_an_unset_variable_stops_shows_as_stopped_early_with_where_it_stopped(root, tmp_path):
+    """The session runs each run script as a file, and bash stops a file that reads an unset
+    variable under `set -u` with exit 1, so the table reads it as any run that stopped early."""
+    result, calls, logged = _session(root, tmp_path, ["ibgp"], {"ibgp-unset": 1})
+    assert result.returncode == 3
+    assert "T_NEVER_SET: unbound variable" in result.stderr
+    (row,) = [line for line in logged.splitlines() if line.startswith("ibgp ")]
+    assert row.split()[:2] == ["ibgp", "1"]
+    assert row.endswith("stopped early")
+    assert _after(logged, row) == "where it stopped: 12:00:01 2/2 the step it stopped at"
 
 
 def test_the_session_stops_at_the_first_exit_2_and_prints_the_rest_as_a_command(root, tmp_path):
@@ -934,6 +1003,45 @@ def test_the_session_refuses_a_second_platform_run_whose_intent_or_expect_file_i
     assert not (tmp_path / "output").exists()
 
 
+# A second-platform file that is there but that its reader cannot read, with the reason
+# check_inputs.py gives for it after its own name and the file's.
+UNREADABLE_CAT8000V_FILES = [
+    pytest.param(
+        "expect-second-platform-cat8000v.txt",
+        "V_ADJ R1\n",
+        "not an expect file check_findings.py can read (line 1: expected '<policy> <device> <path>')",
+        id="a bad expect line",
+    ),
+    pytest.param(
+        "intent-second-platform-cat8000v.yaml",
+        "intent_id: [x\n",
+        "not an intent ncv can load (not valid YAML at line 2, column 1)",
+        id="a broken intent",
+    ),
+]
+
+
+@pytest.mark.parametrize(("name", "text", "reason"), UNREADABLE_CAT8000V_FILES)
+def test_the_session_refuses_a_second_platform_run_whose_intent_or_expect_file_cannot_be_read(
+    root, tmp_path, name, text, reason
+):
+    """check_inputs.py reads both files after the platform check, before any prompt, and nothing
+    runs after it: no login is asked for and no log is written."""
+    names = ["probe", "second-platform:cat8000v", "remove-r3"]
+    testbeds = {**_lab_testbed(root), "lab-r3.yaml": _testbeds(root, r3_os="iosxe")["lab-r3.yaml"]}
+    result, calls, logged = _session(root, tmp_path, names, testbeds=testbeds, files={name: text})
+    assert result.returncode == 2
+    assert result.stderr == f"check_inputs.py: scripts/lab/{name}: {reason}\n"
+    assert result.stdout == ""
+    assert (calls, logged) == ([], "")
+    assert (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines() == [
+        "py cml_lab.py platform-os cat8000v",
+        "py check_inputs.py scripts/lab/intent-second-platform-cat8000v.yaml"
+        " scripts/lab/expect-second-platform-cat8000v.txt",
+    ]
+    assert not (tmp_path / "output").exists()
+
+
 def test_remove_r3_runs_cml_lab_py_into_the_session_log(root, tmp_path):
     result, calls, logged = _session(root, tmp_path, ["remove-r3"])
     assert result.returncode == 0
@@ -972,7 +1080,7 @@ def test_a_failed_enable_check_still_warns_when_a_password_reached_the_log(root,
         root, tmp_path, ["ibgp"], {"enable-check": 1}, testbeds=_lab_testbed(root), extra_env=env
     )
     assert result.returncode == 2
-    assert "a password value appears in output/lab/session-t.log; do not publish it" in logged
+    assert WARNING.format("output/lab/session-t.log") in logged
     assert logged.index("do not publish it") < logged.index("the enable check failed")
 
 
@@ -984,7 +1092,7 @@ def test_the_session_warns_once_under_its_table_when_a_password_reached_its_own_
         root, tmp_path, ["reset"], testbeds=_lab_testbed(root), extra_env={"T_LEAK": "1"}
     )
     assert result.returncode == 0
-    warning = "a password value appears in output/lab/session-t.log; do not publish it"
+    warning = WARNING.format("output/lab/session-t.log")
     assert logged.count(warning) == 1
     assert logged.index("session t: 1 of 1 named runs ran") < logged.index(warning)
     assert logged.splitlines()[-1].endswith(warning)
@@ -1035,11 +1143,14 @@ def test_the_enable_check_is_skipped_with_a_step_that_says_why_when_its_testbed_
     assert "no enable check: testbeds/lab.yaml is missing" in logged
 
 
-def _second_platform_copy(root, tmp_path, platform, without):
+def _second_platform_copy(root, tmp_path, platform, without, files=None):
     """run-second-platform.sh from a copy of scripts/lab with no fixtures/ beside it and the
-    file `without` (a path under the copy's root) removed, up to lab_init as above."""
+    file `without` (a path under the copy's root) removed, up to lab_init as above. `files` maps
+    a path under the copy's root to the text to put there in its place."""
     shutil.copytree(root / "scripts" / "lab", tmp_path / "copy" / "scripts" / "lab")
     (tmp_path / "copy" / without).unlink(missing_ok=True)
+    for name, text in (files or {}).items():
+        (tmp_path / "copy" / name).write_text(text, encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "ip").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
@@ -1047,7 +1158,10 @@ def _second_platform_copy(root, tmp_path, platform, without):
     env = {key: value for key, value in os.environ.items() if key not in LOGINS}
     testbed = _r3_testbed(root, tmp_path, {"nxosv9000": None, "cat8000v": "iosxe", "iosv": "ios"}[platform])
     env.update(
-        NCV_PYTHON=sys.executable, NCV_TESTBED=str(testbed), PATH=f"{bin_dir}{os.pathsep}{env['PATH']}"
+        NCV_PYTHON=sys.executable,
+        NCV_TESTBED=str(testbed),
+        PATH=f"{bin_dir}{os.pathsep}{env['PATH']}",
+        PYTHONPATH=os.pathsep.join(filter(None, [str(root / "src"), env.get("PYTHONPATH")])),
     )
     script = tmp_path / "copy" / "scripts" / "lab" / "run-second-platform.sh"
     return subprocess.run(
@@ -1083,22 +1197,81 @@ def test_the_second_platform_run_needs_nothing_from_fixtures(root, tmp_path, pla
     assert result.stdout == "The sandbox VPN is not connected. Start openconnect first.\n"
 
 
-def test_lab_second_platform_files_names_each_missing_file_and_returns_1(root, tmp_path):
+@pytest.mark.parametrize(("name", "text", "reason"), UNREADABLE_CAT8000V_FILES)
+def test_the_second_platform_run_stops_before_any_login_when_its_intent_or_expect_file_cannot_be_read(
+    root, tmp_path, name, text, reason
+):
+    result = _second_platform_copy(root, tmp_path, "cat8000v", "fixtures/none", {f"scripts/lab/{name}": text})
+    assert result.returncode == 2
+    assert result.stderr == f"check_inputs.py: scripts/lab/{name}: {reason}\n"
+    assert result.stdout == ""  # no VPN check, so no login either
+
+
+def _iosv_pair(root, tmp_path, **texts):
+    """The committed iosv intent and expect file in tmp_path's scripts/lab, with a file named in
+    `texts` (by `intent` or `expect`) holding that text instead."""
     lab = tmp_path / "scripts" / "lab"
     lab.mkdir(parents=True)
-    (lab / "expect-second-platform-iosv.txt").write_text("V_ADJ R1 x\n", encoding="utf-8")
+    for kind, name in (
+        ("intent", "intent-second-platform-iosv.yaml"),
+        ("expect", "expect-second-platform-iosv.txt"),
+    ):
+        shutil.copy(root / "scripts" / "lab" / name, lab / name)
+        if kind in texts:
+            (lab / name).write_text(texts[kind], encoding="utf-8")
+
+
+def test_lab_second_platform_files_names_each_missing_file_and_returns_1(root, tmp_path):
+    """iosv has both files, as committed, and they can be read; cat8000v has neither."""
+    _iosv_pair(root, tmp_path)
     script = (
         'cd "$T_ROOT"; lab_second_platform_files iosv; echo "rc=$?"; '
         'lab_second_platform_files cat8000v; echo "rc=$?"'
     )
-    (lab / "intent-second-platform-iosv.yaml").write_text("intent_id: x\n", encoding="utf-8")
-    result = _bash(root, tmp_path, script, {"T_ROOT": str(tmp_path)})
+    result = _bash(root, tmp_path, script, {"T_ROOT": str(tmp_path), "PYTHONPATH": _pythonpath(root)})
     assert result.stdout.splitlines() == ["rc=0", "rc=1"]
     assert result.stderr.splitlines() == [
         f"scripts/lab/{name} is missing, and the cat8000v run needs it; nothing was changed."
         for name in ("intent-second-platform-cat8000v.yaml", "expect-second-platform-cat8000v.txt")
     ]
     assert _log(tmp_path) == ""
+
+
+@pytest.mark.parametrize(
+    ("kind", "text", "line"),
+    [
+        (
+            "expect",
+            "V_ADJ R1 x\nV_ADJ R1\n",
+            "scripts/lab/expect-second-platform-iosv.txt: not an expect file check_findings.py can read"
+            " (line 2: expected '<policy> <device> <path>')",
+        ),
+        (
+            "intent",
+            "intent_id: x\n",
+            "scripts/lab/intent-second-platform-iosv.yaml: not an intent ncv can load"
+            " (devices: expected a list)",
+        ),
+    ],
+)
+def test_lab_second_platform_files_returns_1_with_check_inputs_line_for_a_file_it_cannot_read(
+    root, tmp_path, kind, text, line
+):
+    _iosv_pair(root, tmp_path, **{kind: text})
+    script = 'cd "$T_ROOT"; lab_second_platform_files iosv; echo "rc=$?"'
+    result = _bash(root, tmp_path, script, {"T_ROOT": str(tmp_path), "PYTHONPATH": _pythonpath(root)})
+    assert result.stdout.splitlines() == ["rc=1"]
+    assert result.stderr == f"check_inputs.py: {line}\n"
+    assert _log(tmp_path) == ""
+
+
+def test_lab_second_platform_files_says_so_when_check_inputs_cannot_run(root, tmp_path):
+    """An interpreter that is not there: bash gives 127, which is neither of check_inputs.py's exits."""
+    _iosv_pair(root, tmp_path)
+    script = 'cd "$T_ROOT"; py=$T_ROOT/no-python; lab_second_platform_files iosv; echo "rc=$?"'
+    result = _bash(root, tmp_path, script, {"T_ROOT": str(tmp_path)})
+    assert result.stdout.splitlines() == ["rc=1"]
+    assert result.stderr.splitlines()[-1] == "could not run scripts/lab/check_inputs.py; is the .venv set up?"
 
 
 def _probe(root, tmp_path, leak):
@@ -1143,7 +1316,7 @@ def test_the_probe_scans_its_log_once_through_its_exit_trap(root, tmp_path, leak
     no longer scans, or it would warn twice."""
     result = _probe(root, tmp_path, leak)
     assert result.returncode == 0, result.stdout + result.stderr
-    warning = "a password value appears in output/lab/probe-t.log; do not publish it"
+    warning = WARNING.format("output/lab/probe-t.log")
     assert result.stdout.count(warning) == (1 if leak else 0)
     last = result.stdout.splitlines()[-1]
     assert last.endswith(warning) if leak else "done: the log is output/lab/probe-t.log" in last
@@ -1155,7 +1328,7 @@ def test_the_probe_scans_its_log_once_through_its_exit_trap(root, tmp_path, leak
 # cml_lab.py log the call to $T_CALLS and exit 0, or with the code in $T_CODES/<command>, first
 # printing the enable password when T_LEAK is set, as a tool's error text might. `ncv snapshot`
 # copies that stage of the published 2026-12-19 capture. What needs no lab runs for real:
-# cml_lab.py platform-os, ncv diff, and check_findings.py.
+# cml_lab.py platform-os, ncv diff, check_findings.py, and check_inputs.py.
 LAB_PYTHON = """#!/usr/bin/env bash
 if [ "$1" = -m ]; then
   [ "$3" = snapshot ] || exec "$T_REAL_PY" "$@"
@@ -1166,7 +1339,7 @@ if [ "$1" = -m ]; then
 fi
 tool=${1##*/}
 case "$tool $2" in
-  "cml_lab.py platform-os" | "check_findings.py "*) exec "$T_REAL_PY" "$@" ;;
+  "cml_lab.py platform-os" | "check_findings.py "* | "check_inputs.py "*) exec "$T_REAL_PY" "$@" ;;
 esac
 shift
 echo "$tool $*" >> "$T_CALLS"
@@ -1286,7 +1459,7 @@ def test_the_whole_session_minus_the_lab_shows_where_a_run_stopped_and_warns_onc
     assert calls == [*LIVE_CALLS[: LIVE_CALLS.index("labctl.py r3-noshut") + 1], "cml_lab.py remove-r3"]
     lines = run_log.splitlines()
     assert f"10 findings, as {NEXT_CAT8000V_EXPECT} predicts" in lines  # it stopped after the change
-    warning = "a password value appears in output/lab/second-platform-t-2.log; do not publish it"
+    warning = WARNING.format("output/lab/second-platform-t-2.log")
     assert lines[-1].endswith(warning)
     assert [warning in line for line in lines].count(True) == 1
     assert result.stdout.count("a password value appears in ") == 1
@@ -1307,7 +1480,7 @@ def test_the_whole_session_minus_the_lab_warns_once_after_a_run_that_finished(ro
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls == LIVE_CALLS
     lines = run_log.splitlines()
-    warning = "a password value appears in output/lab/second-platform-t-2.log; do not publish it"
+    warning = WARNING.format("output/lab/second-platform-t-2.log")
     done = "done: captures in captures/second-platform-t-2, reports and log in output/lab/"
     assert lines[-2].endswith(done) and lines[-1].endswith(warning)
     assert [warning in line for line in lines].count(True) == 1

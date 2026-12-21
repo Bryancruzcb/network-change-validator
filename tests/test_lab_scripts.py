@@ -3059,6 +3059,79 @@ def test_both_second_platform_entry_points_check_its_two_files_with_one_helper_b
     assert 'expect_findings change "$out-change" "scripts/lab/expect-second-platform-$platform.txt"' in run
 
 
+def test_the_second_platform_file_check_reads_both_files_with_check_inputs_once_both_exist(root):
+    """The helper names a missing file and stops there, so a missing one is all stderr says, and
+    reads both with check_inputs.py only when both exist. Exit 2 is check_inputs.py's refusal,
+    whose lines are already on stderr; any other exit means it could not run."""
+    helper = _lib_function(root, "lab_second_platform_files")
+    found, read = helper.index('[ "$missing" -eq 0 ] || return 1\n'), helper.index('"$here/check_inputs.py"')
+    assert found < read
+    assert '"${py:-${NCV_PYTHON:-.venv/bin/python}}" "$here/check_inputs.py" \\\n' in helper
+    assert (
+        '    "scripts/lab/intent-second-platform-$platform.yaml"'
+        ' "scripts/lab/expect-second-platform-$platform.txt"\n' in helper
+    )
+    assert helper.endswith(
+        "  case $? in\n"
+        "    0) return 0 ;;\n"
+        "    2) return 1 ;;\n"
+        '    *) echo "could not run scripts/lab/check_inputs.py; is the .venv set up?" >&2; return 1 ;;\n'
+        "  esac\n}\n"
+    )
+
+
+def test_both_pcap_pipes_log_a_step_when_the_tool_exits_with_anything_but_0(root):
+    """cap_stop in _lib.sh, and run-bgp-holdtimer.sh, which keeps its own copy of the pipe, take the
+    tool's exit on the line right after the pipe, so nothing in between can change PIPESTATUS. The
+    holdtimer run cannot run under test, so its lines are held here by their text. Its `rc` holds
+    the no-change check's exit, so the pipe's exit has a name of its own. Step 3 of publishing a
+    run names both steps."""
+    cap_stop = _lib_function(root, "cap_stop")
+    assert cap_stop.startswith("\ncap_stop() {\n  local rc\n")
+    assert (
+        '    "$py" "$here/link_pcap.py" "$run/link.pcap" 2>&1 | tee "$out-pcap.txt" | tee -a "$log"\n'
+        "    rc=${PIPESTATUS[0]}\n"
+        '    [ "$rc" -eq 0 ] || step "no packet timeline: link_pcap.py exited $rc, and $out-pcap.txt holds'
+        ' what it printed instead"\n'
+    ) in cap_stop
+    holdtimer = (root / "scripts" / "lab" / "run-bgp-holdtimer.sh").read_text(encoding="utf-8")
+    assert (
+        '  "$py" "$here/bgp_pcap.py" "$run/link.pcap" 2>&1 | tee "$out-pcap.txt" | tee -a "$log"\n'
+        "  pcap_rc=${PIPESTATUS[0]}\n"
+        '  [ "$pcap_rc" -eq 0 ] || step "no packet summary: bgp_pcap.py exited $pcap_rc, and $out-pcap.txt'
+        ' holds what it printed instead"\n'
+    ) in holdtimer
+    assert holdtimer.count("pcap_rc") == 3
+    readme = " ".join((root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8").split())
+    publishing = readme[readme.index("## Publishing a run") :]
+    step = publishing[publishing.index(" 3. The sanitizer") : publishing.index(" 4. Keep the run's intent")]
+    assert 'holds a "no packet timeline" or "no packet summary" step, that file is not a summary' in step
+
+
+def test_the_sweep_example_is_the_count_word_of_the_runs_published_now(root):
+    """sweep.sh's usage line, its header, and step 11 of the README give one example: the old count
+    word and its ordinal, as the next publication sweeps them. So the example's count word is the
+    number of runs published now, and the three cannot drift apart."""
+    lab = root / "scripts" / "lab"
+    script = (lab / "sweep.sh").read_text(encoding="utf-8")
+    readme = (lab / "README.md").read_text(encoding="utf-8")
+    step = readme[readme.index("\n11. Sweep for sentences") : readme.index("\n12. ")]
+    found = [
+        re.search(r'^usage=".*, for example sweep\.sh ([a-z]+) ([a-z]+)"$', script, re.M),
+        re.search(
+            r"^# Give the old count word and its ordinal, for example `sweep\.sh ([a-z]+) ([a-z]+)`",
+            script,
+            re.M,
+        ),
+        re.search(r"for example `bash scripts/lab/sweep\.sh ([a-z]+) ([a-z]+)`", step),
+    ]
+    assert all(found), found
+    examples = {match.groups() for match in found}
+    assert len(examples) == 1, examples
+    ((word, _),) = examples
+    assert COUNT_WORDS[word] == len(list((root / "fixtures").glob("lab-*/*/pre")))
+
+
 def _sweep_phrases(root):
     """The phrases sweep.sh searches for besides the count words, one per line of its array."""
     text = (root / "scripts" / "lab" / "sweep.sh").read_text(encoding="utf-8")

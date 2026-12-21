@@ -27,8 +27,9 @@
 #
 # Every name is checked before any prompt. For second-platform:<platform> that is the platform,
 # the testbed file it needs (R3's os included), and the platform's intent and expect file in
-# scripts/lab; for ssh-path, testbeds/lab-ssh.yaml. The logins last only while this script
-# runs, so the follow-up commands that need them are names here too: reset and remove-r3.
+# scripts/lab, which must exist and be readable by check_inputs.py; for ssh-path,
+# testbeds/lab-ssh.yaml. The logins last only while this script runs, so the follow-up commands
+# that need them are names here too: reset and remove-r3.
 # -h prints this header.
 #
 # Names, run in the order given:

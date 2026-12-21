@@ -148,7 +148,8 @@ PROBE_COMMANDS = (
     # nobody recorded why. On 2026-11-21 they gave no answer on ports 22 and 23 within 3 s and
     # no ping reply, and `show ip ssh` on both routers reported SSH disabled with no host keys.
     # On 2026-12-19, in a new reservation, they refused port 22, accepted port 23, and answered
-    # ping, and `show ip ssh` still reported SSH disabled with no host keys.
+    # ping, and `show ip ssh` still reported SSH disabled with no host keys. On 2026-12-20, in the
+    # same reservation, the probe read the same.
     "show ip interface brief",
     "show vrf",
     "show ip route vrf Mgmt-intf",
