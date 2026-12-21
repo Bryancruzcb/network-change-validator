@@ -222,7 +222,9 @@ these configs are the sanitizer's fixed point. No packet capture was taken in th
   not been seen in a lab session.
 - `enable-check` met no refusal. What it does when a router refuses is checked on Unicon's mock
   devices and against the text of the 2026-12-19 transcripts only. It says "accepted" when
-  Unicon reached enable mode.
+  Unicon reached enable mode. On 2026-12-21, in three starts that took no capture, the routers
+  refused the enable password and `enable-check` printed its refusal line for each router; the
+  enable-check part of `scripts/lab/README.md` records that check.
 - One character count from one boot of one image. The refusal below 100 characters and the
   branches for a missing or unreadable console log have not run on a real CML.
 - No new image and no new topology. A second capture of the same data adds no new shape: OSPF

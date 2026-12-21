@@ -851,8 +851,9 @@ def test_enable_refused_reads_the_mock_refusal_with_its_escapes_and_echo(labctl)
 
 def test_enable_refused_reads_the_refusal_whatever_ends_its_lines(labctl):
     """A pty gives `\\r\\n`: the transcript Unicon wrote for its mock device behind the tap held
-    both bytes. The extracts kept from 2026-12-19 had theirs stripped, so what the real files hold
-    is not known, and every ending is read the same."""
+    both bytes. The extracts kept from 2026-12-19 had theirs stripped. In the real transcripts of
+    2026-12-21 the lines the device printed end with `\\r\\n` and Unicon's own lines with `\\n`.
+    Every ending is read the same."""
     for ending in ("\r\n", "\r", "\r\r\n"):
         for text in (refused_transcript("R1"), MOCK_REFUSAL):
             assert labctl.enable_refused(text.replace("\n", ending)) is True

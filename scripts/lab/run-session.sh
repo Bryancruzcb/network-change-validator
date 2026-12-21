@@ -20,10 +20,13 @@
 # testbeds/lab-r3.yaml when the first name that reaches a router is second-platform:<platform>,
 # else testbeds/lab.yaml. It is skipped when every name is remove-r3, and, with a step that says
 # so, when that file is missing. Run by hand on Unicon's mock devices, the check took 25 to
-# 29 s, most of it Unicon's 10 s wait after each disconnect, and a router that refused was left
-# in user mode at its password prompt. It first ran against the lab on 2026-12-20: it printed
-# that the enable password was accepted, once for R1 and once for R2. No router refused, so
-# what a refusal leaves is still known from the mocks only.
+# 29 s, most of it Unicon's 10 s wait after each disconnect, and a mock device that refused was
+# left in user mode at its password prompt. It first ran against the lab on 2026-12-20: it
+# printed that the enable password was accepted, once for R1 and once for R2. It first met a
+# refusal on real routers on 2026-12-21, when the routers refused the enable password in three
+# starts: each time it printed the refusal line for R1 and R2, and nothing ran. About 46 to 48 s
+# after a refusal each console was back at its plain user prompt, not at a password prompt.
+# Nothing is known of a sooner retry (scripts/lab/README.md has the details).
 #
 # Every name is checked before any prompt. For second-platform:<platform> that is the platform,
 # the testbed file it needs (R3's os included), and the platform's intent and expect file in

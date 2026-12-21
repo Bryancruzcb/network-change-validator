@@ -43,7 +43,8 @@ or testbeds/lab.yaml under the repository root when NCV_TESTBED is unset or empt
 this is run from. `probe` changes nothing: it only reads, and it leaves out `show running-config`,
 which holds the passwords. `enable-check` sends `disable` and then `enable` to each router, one
 exec command more than a connect sends, and no configuration; it first ran against the lab on
-2026-12-20, where R1 and R2 accepted the password.
+2026-12-20, where R1 and R2 accepted the password. It first met a refusal on real routers on
+2026-12-21, when the routers refused the enable password in three starts.
 When a router refuses the enable password, every command prints one line that says so instead of
 Unicon's CredentialsExhaustedError, which a wrong CML login also gives, and exits 1 with no
 traceback. The check-* commands print each show command and the raw text they parsed
@@ -785,9 +786,11 @@ def enable_check(tb) -> int:
     than a connect sends, and no configuration. Both routers are asked, since one being right
     says nothing about the other. A router whose connect failed is not disconnected: Unicon has
     no connection to close. A router that passes is left in enable mode, as after any connect.
-    One that refuses is left in user mode at its password prompt (seen on mock devices): the
-    next connect sends `enable` itself, so no run depends on the mode, but see the README for a
-    retry that meets that prompt."""
+    One that refuses is left in user mode. On a mock device the console stayed at its password
+    prompt. On R1 and R2 on 2026-12-21 each console was back at its plain user prompt about 46
+    to 48 s after a refusal; nothing is known of a sooner retry. The next connect sends `enable`
+    itself, so no run depends on the mode, but see the README for a retry that meets a password
+    prompt."""
     failed = []
     for name in ROUTER_IDS:
         try:

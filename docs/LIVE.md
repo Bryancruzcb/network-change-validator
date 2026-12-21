@@ -158,8 +158,8 @@ The first real run followed this runbook with a few differences worth knowing:
     Unicon's console transcript. `run-session.sh` asks R1 and R2 for the enable password once,
     with `labctl.py enable-check`, before any run. That check first ran against the lab on
     2026-12-20, where it printed that the enable password was accepted, once for R1 and once
-    for R2. It has met a refusal on Unicon's mock devices only. A wrong CML login still prints
-    the generic `could not connect` line.
+    for R2. It first met a refusal on real routers on 2026-12-21 (below). A wrong CML login
+    still prints the generic `could not connect` line.
   - Pasting a password into a hidden prompt in an embedded terminal did not deliver it;
     typing it, or pasting in Windows Terminal, did. Prove the CML login by hand first:
     `ssh -tt developer@10.10.20.161 "open /default-lab/R1/0"` should reach `R1>`. Keep the
@@ -284,6 +284,25 @@ The first real run followed this runbook with a few differences worth knowing:
   - After the change comparison's verdict, the log printed its report's notes: R2 not listed,
     one config line added on R1, and no interface listed.
   - `remove-r3` took R3 out, and there was again no `reset` step.
+- A check with no capture, on 2026-12-21, used the same reservation. It was the first time
+  `labctl.py enable-check` met a refusal on real routers. `scripts/lab/README.md` has the full
+  account, under "A whole session with one login".
+  - `run-session.sh probe` was started three times, at 12:29, 12:30, and 12:50 (Pacific time,
+    from the collector's clock). Each time the CML login was accepted and the routers refused
+    the enable password. Each log reads the refusal line for R1 and R2, then `the enable check
+    failed (see the lines above); nothing ran`. The probe never ran, nothing in the lab was
+    changed, and no capture was taken.
+  - For the first start a made-up password was typed on purpose. For the second and third the
+    operator was asked to type the routers' enable password, and the routers refused the
+    enable password again. What was typed is not known, so why is not known either.
+  - In the first start `enable-check` sent `disable` and then `enable`, and each console
+    printed `Password:` three times with no enable prompt. About 46 to 48 s after that
+    refusal, at the second start's connect, each console was back at its plain user prompt,
+    not at a password prompt, and Unicon's own connect met the same three prompts. The third
+    start, 20 minutes after the second, went the same way.
+  - Not shown: a start right after a refusal whose password is accepted, since no start that
+    day had its password accepted; a retry sooner than about 46 s after a refusal; and
+    anything on R3, on IOSv, or on NX-OS.
 - The scripts that drove the runs, and the sanitizer that prepared their evidence for
   publishing, are in [scripts/lab](../scripts/lab/README.md).
 
