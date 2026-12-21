@@ -48,6 +48,14 @@ are skipped by header length, each frame is cut at the IPv4 total length so Ethe
 never read as data, and a segment whose payload does not start with a BGP marker (the middle of
 a message split across segments) is shown as a continuation instead of being reassembled.
 
+IPv4 fragments are not put together. A fragment is a packet with its more-fragments flag set
+or a fragment offset above 0 (RFC 791, section 3.1). One after the first holds no TCP header,
+and the first holds only part of its segment, so neither is read. When the capture holds
+fragments of TCP, the report ends with one line that counts them: `IPv4 fragments of TCP left
+out, because this tool does not put fragments together: N`. No published capture holds an
+IPv4 fragment, so the fragment line has met no capture. It is checked on frames built in the
+tests only.
+
 Like the rest of scripts/lab this stays outside ncv, and it needs only the standard library.
 Usage: bgp_pcap.py <file.pcap>
 """
@@ -57,7 +65,7 @@ from __future__ import annotations
 import socket
 import struct
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -170,10 +178,43 @@ def ipv4_packet(frame: bytes) -> tuple[int | None, bytes] | None:
     return (vlan, ip) if len(ip) >= 20 else None
 
 
+# Bytes 6 and 7 of the IPv4 header (RFC 791, section 3.1): 3 flag bits, then a 13-bit fragment
+# offset in units of 8 bytes. 0x8000 is the reserved bit and 0x4000 don't fragment; neither makes
+# a fragment.
+MORE_FRAGMENTS = 0x2000
+FRAGMENT_OFFSET = 0x1FFF
+
+
+def is_fragment(ip: bytes) -> bool:
+    """Whether an IPv4 packet is a fragment: its more-fragments flag is set, or its fragment
+    offset is above 0 (RFC 791, section 3.1). Only a packet with both at 0 is whole."""
+    (flags_and_offset,) = struct.unpack_from("!H", ip, 6)
+    return bool(flags_and_offset & (MORE_FRAGMENTS | FRAGMENT_OFFSET))
+
+
+def fragment_lines(frames: Sequence[tuple[float, bytes]], protocols: Mapping[int, str]) -> list[str]:
+    """For each protocol in `protocols` (IPv4 protocol number to name) with fragments among the
+    frames, in the mapping's order, one line that counts them. A fragment is counted whatever
+    its ports, since one after the first shows none. Other protocols are not counted."""
+    counts = dict.fromkeys(protocols, 0)
+    for _, frame in frames:
+        packet = ipv4_packet(frame)
+        if packet is not None and packet[1][9] in counts and is_fragment(packet[1]):
+            counts[packet[1][9]] += 1
+    return [
+        f"IPv4 fragments of {name} left out, because this tool does not put fragments together:"
+        f" {counts[number]}"
+        for number, name in protocols.items()
+        if counts[number]
+    ]
+
+
 def tcp_segment(time: float, frame: bytes) -> Segment | None:
-    """Decode Ethernet, IPv4, and TCP; None unless the frame is TCP to or from port 179."""
+    """Decode Ethernet, IPv4, and TCP; None unless the frame is a whole IPv4 packet of TCP to or
+    from port 179. A fragment is never read as TCP: one after the first holds no TCP header,
+    and the first holds only part of its segment."""
     packet = ipv4_packet(frame)
-    if packet is None or packet[1][9] != IPPROTO_TCP:
+    if packet is None or packet[1][9] != IPPROTO_TCP or is_fragment(packet[1]):
         return None
     vlan, ip = packet
     header_len = (ip[0] & 0x0F) * 4
@@ -368,15 +409,18 @@ def describe_segments(segments: list[Segment]) -> list[str]:
 
 
 def summarize(data: bytes) -> list[str]:
-    """The report: one line per BGP-port segment in the capture, oldest first."""
-    segments = [s for s in (tcp_segment(t, frame) for t, frame in pcap_frames(data)) if s]
+    """The report: one line per BGP-port segment in the capture, oldest first, then the count of
+    IPv4 fragments of TCP left out, when there are any."""
+    frames = pcap_frames(data)
+    left_out = fragment_lines(frames, {IPPROTO_TCP: "TCP"})
+    segments = [s for s in (tcp_segment(t, frame) for t, frame in frames) if s]
     if not segments:
-        return ["no TCP segments to or from port 179"]
+        return ["no TCP segments to or from port 179", *left_out]
     start = segments[0].time
     return [
         f"{seg.time - start:8.3f}  {text}"
         for seg, text in zip(segments, describe_segments(segments), strict=True)
-    ]
+    ] + left_out
 
 
 def main(argv: list[str]) -> int:

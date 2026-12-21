@@ -22,7 +22,10 @@ covers the payload only, not a SYN or FIN flag on the same segment. The capture 
 bytes it never showed: a resend of bytes sent before the capture began, or whose original
 never reached the capture point, gets no mark, or a partial mark when the segment also carries
 bytes the capture did show. A frame the capture cut short stops the read with exit 2, as in
-bgp_pcap.py, whose frame reader this script uses.
+bgp_pcap.py, whose frame reader this script uses. An IPv4 fragment of TCP or OSPF is left out
+and counted on a last line, one line for each protocol, as in bgp_pcap.py:
+`IPv4 fragments of OSPF left out, because this tool does not put fragments together: N`. A
+first fragment of OSPF holds only part of its packet, and a later one holds no OSPF header.
 
 Every OSPF body ends at the packet length in the OSPF header, not at the end of the IPv4
 payload. IOS XE runs link-local signaling (RFC 5613) and appends an LLS block after the OSPF
@@ -64,11 +67,12 @@ NOTHING = "no OSPF packets or BGP segments"
 
 
 def ospf_packet(frame: bytes) -> tuple[int | None, str, str, bytes] | None:
-    """(VLAN id or None, source, destination, the OSPF bytes) for an IPv4 protocol 89 frame,
-    else None. The bytes are cut at the IPv4 total length by bgp_pcap's frame walk, so they
-    may still carry an LLS block after the OSPF packet; describe_ospf cuts that off."""
+    """(VLAN id or None, source, destination, the OSPF bytes) for a whole IPv4 packet of protocol
+    89, else None; an IPv4 fragment is never read as OSPF. The bytes are cut at the IPv4 total
+    length by bgp_pcap's frame walk, so they may still carry an LLS block after the OSPF packet;
+    describe_ospf cuts that off."""
     packet = bgp_pcap.ipv4_packet(frame)
-    if packet is None or packet[1][9] != IPPROTO_OSPF:
+    if packet is None or packet[1][9] != IPPROTO_OSPF or bgp_pcap.is_fragment(packet[1]):
         return None
     vlan, ip = packet
     header_len = (ip[0] & 0x0F) * 4
@@ -112,10 +116,13 @@ def describe_ospf(data: bytes) -> str:
 
 
 def summarize(data: bytes) -> list[str]:
-    """The report: one line per OSPF packet and per BGP-port segment, oldest first. For a
-    capture of untagged BGP alone it is exactly bgp_pcap.summarize's report."""
+    """The report: one line per OSPF packet and per BGP-port segment, oldest first, then one
+    line for each of TCP and OSPF that counts its IPv4 fragments left out, when there are any.
+    For a capture of untagged BGP alone it is exactly bgp_pcap.summarize's report."""
     events: list[tuple[float, int | None, str | bgp_pcap.Segment]] = []
-    for time, frame in bgp_pcap.pcap_frames(data):
+    frames = bgp_pcap.pcap_frames(data)
+    left_out = bgp_pcap.fragment_lines(frames, {bgp_pcap.IPPROTO_TCP: "TCP", IPPROTO_OSPF: "OSPF"})
+    for time, frame in frames:
         segment = bgp_pcap.tcp_segment(time, frame)
         if segment:
             events.append((time, segment.vlan, segment))
@@ -125,7 +132,7 @@ def summarize(data: bytes) -> list[str]:
             vlan, src, dst, ospf = packet
             events.append((time, vlan, f"{src} -> {dst}  {describe_ospf(ospf)}"))
     if not events:
-        return [NOTHING]
+        return [NOTHING, *left_out]
     # A BGP segment's description depends on the segments before it (retransmissions), so the
     # BGP ones are described together and then put back in their places.
     segments = [what for _, _, what in events if isinstance(what, bgp_pcap.Segment)]
@@ -136,7 +143,7 @@ def summarize(data: bytes) -> list[str]:
         text = next(described) if isinstance(what, bgp_pcap.Segment) else what
         tag = f"vlan {vlan}  " if vlan is not None else ""
         lines.append(f"{time - start:8.3f}  {tag}{text}")
-    return lines
+    return lines + left_out
 
 
 def main(argv: list[str]) -> int:

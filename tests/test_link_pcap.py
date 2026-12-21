@@ -17,7 +17,7 @@ import struct
 import sys
 
 import pytest
-from test_bgp_pcap import KEEPALIVE, PSH_ACK, _frame, _pcap
+from test_bgp_pcap import KEEPALIVE, PSH_ACK, TCP_LEFT_OUT, _frame, _ipv4_frame, _pcap
 
 R1, R2 = "1.1.1.1", "1.1.1.2"
 ALL_SPF_ROUTERS = "224.0.0.5"
@@ -65,14 +65,15 @@ def _hello(router_id, dr, bdr, neighbors, hello=1, dead=4):
     return _ospf(1, router_id, body + b"".join(socket.inet_aton(n) for n in neighbors))
 
 
-def _ospf_frame(src, dst, payload, vlan=None):
+def _ospf_frame(src, dst, payload, vlan=None, flags_and_offset=0x0000):
+    """`flags_and_offset` is bytes 6 and 7 of the IPv4 header, as in test_bgp_pcap._ipv4_frame."""
     ip = struct.pack(
         "!BBHHHBBH4s4s",
         0x45,
         0xC0,
         20 + len(payload),
         0,
-        0,
+        flags_and_offset,
         1,
         89,
         0,
@@ -282,6 +283,51 @@ def test_a_capture_with_neither_protocol_says_so(link_pcap):
     capture = _pcap([(1.0, _frame(R1, 22, R2, 40000, 1, PSH_ACK, b"ssh"))])
     assert link_pcap.summarize(capture) == ["no OSPF packets or BGP segments"]
     assert link_pcap.summarize(_pcap([])) == ["no OSPF packets or BGP segments"]
+
+
+OSPF_LEFT_OUT = "IPv4 fragments of OSPF left out, because this tool does not put fragments together: "
+# A later fragment of a TCP packet: offset 0x00B9, 185 units of 8 bytes, byte 1480. Its data is
+# the middle of a payload, and begins 0x00B3, 179, where a TCP header has its source port.
+LATER_TCP = _ipv4_frame(R1, R2, 6, b"\x00\xb3" + bytes(range(38)), flags_and_offset=0x00B9)
+
+
+def test_fragments_of_tcp_and_of_ospf_are_left_out_and_counted_one_line_each(link_pcap):
+    """The RFC 2328 Hello whole, then the same 48 bytes sent as two fragments: the first holds
+    40 bytes with more fragments set (0x2000), the second the last 8 at offset 5 units, byte 40
+    (0x0005). Read as OSPF, the first would be `OSPF (malformed)`, since its packet length says
+    48, and the second too short for a header. A later TCP fragment is counted on its own line,
+    TCP before OSPF."""
+    first, rest = RFC2328_HELLO[:40], RFC2328_HELLO[40:]
+    assert len(first) == 5 * 8 and len(rest) == 8
+    capture = _pcap(
+        [
+            (1.0, _ospf_frame(R1, ALL_SPF_ROUTERS, RFC2328_HELLO)),
+            (2.0, _ospf_frame(R1, ALL_SPF_ROUTERS, first, flags_and_offset=0x2000)),
+            (2.1, _ospf_frame(R1, ALL_SPF_ROUTERS, rest, flags_and_offset=0x0005)),
+            (3.0, LATER_TCP),
+        ]
+    )
+    assert link_pcap.summarize(capture) == [
+        f"   0.000  1.1.1.1 -> 224.0.0.5  {RFC2328_HELLO_READS}",
+        TCP_LEFT_OUT + "1",
+        OSPF_LEFT_OUT + "2",
+    ]
+
+
+def test_with_tcp_fragments_alone_both_tools_give_the_same_report(link_pcap):
+    whole = _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)
+    with_bgp = _pcap([(1.0, whole), (2.0, LATER_TCP)])
+    assert link_pcap.summarize(with_bgp) == link_pcap.bgp_pcap.summarize(with_bgp)
+    assert link_pcap.summarize(with_bgp) == [
+        "   0.000  1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE",
+        TCP_LEFT_OUT + "1",
+    ]
+    fragments_only = _pcap([(2.0, LATER_TCP)])
+    assert link_pcap.summarize(fragments_only) == ["no OSPF packets or BGP segments", TCP_LEFT_OUT + "1"]
+    assert link_pcap.bgp_pcap.summarize(fragments_only) == [
+        "no TCP segments to or from port 179",
+        TCP_LEFT_OUT + "1",
+    ]
 
 
 def test_the_published_bgp_capture_reads_exactly_as_bgp_pcap_reads_it(root, link_pcap):

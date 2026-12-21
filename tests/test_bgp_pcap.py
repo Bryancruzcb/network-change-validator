@@ -43,15 +43,23 @@ ADMIN_SHUTDOWN = _bgp(3, bytes([6, 2]))
 OPEN_R1 = _bgp(1, struct.pack("!BHH4sB", 4, 65001, 9, socket.inet_aton(R1), 0))
 
 
-def _frame(src, sport, dst, dport, seq, flags, payload=b"", vlan=None, protocol=6):
-    tcp = struct.pack("!HHIIBBHHH", sport, dport, seq, 0, 5 << 4, flags, 65535, 0, 0) + payload
+def _tcp(sport, dport, seq, flags, payload=b""):
+    """A TCP header of 20 bytes, then the payload."""
+    return struct.pack("!HHIIBBHHH", sport, dport, seq, 0, 5 << 4, flags, 65535, 0, 0) + payload
+
+
+def _ipv4_frame(src, dst, protocol, data, vlan=None, flags_and_offset=0x0000):
+    """An Ethernet frame of one IPv4 packet that carries `data`. `flags_and_offset` is bytes 6
+    and 7 of the IPv4 header, the word after the identification (RFC 791, section 3.1): 0x8000
+    the reserved bit, 0x4000 don't fragment, 0x2000 more fragments, and 0x1FFF the fragment
+    offset in units of 8 bytes."""
     ip = struct.pack(
         "!BBHHHBBH4s4s",
         0x45,
         0,
-        20 + len(tcp),
+        20 + len(data),
         0,
-        0,
+        flags_and_offset,
         64,
         protocol,
         0,
@@ -61,8 +69,13 @@ def _frame(src, sport, dst, dport, seq, flags, payload=b"", vlan=None, protocol=
     ethernet = b"\x52\x54\x00\x00\x00\x02" + b"\x52\x54\x00\x00\x00\x01"
     if vlan is not None:
         ethernet += struct.pack("!HH", 0x8100, vlan)
-    frame = ethernet + struct.pack("!H", 0x0800) + ip + tcp
+    frame = ethernet + struct.pack("!H", 0x0800) + ip + data
     return frame + b"\x00" * max(0, 60 - len(frame))  # Ethernet pads short frames to 60 bytes
+
+
+def _frame(src, sport, dst, dport, seq, flags, payload=b"", vlan=None, protocol=6, flags_and_offset=0x0000):
+    tcp = _tcp(sport, dport, seq, flags, payload)
+    return _ipv4_frame(src, dst, protocol, tcp, vlan, flags_and_offset)
 
 
 def _pcap(records, order="<", magic=0xA1B2C3D4, tick=1_000_000, linktype=1, original=None):
@@ -621,6 +634,70 @@ def test_cli_prints_the_summary_and_reports_bad_input(bgp_pcap, tmp_path, capsys
     assert bgp_pcap.main(["bgp_pcap.py", str(bad)]) == 2
     assert "editcap" in capsys.readouterr().out
     assert bgp_pcap.summarize(_pcap([])) == ["no TCP segments to or from port 179"]
+
+
+# IPv4 fragments. The flags and offset word, bytes 6 and 7 of the IPv4 header, written from
+# RFC 791 section 3.1: flag bit 0 (0x8000) is reserved, bit 1 (0x4000) is don't fragment, bit 2
+# (0x2000) is more fragments, and the low 13 bits (0x1FFF) are the fragment offset in units of
+# 8 bytes. A packet is whole only when more fragments and the offset are both 0.
+TCP_LEFT_OUT = "IPv4 fragments of TCP left out, because this tool does not put fragments together: "
+KEEPALIVE_LINE = "1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE"
+
+
+@pytest.mark.parametrize(
+    ("word", "whole"),
+    [
+        (0x0000, True),  # no flag, offset 0
+        (0x4000, True),  # don't fragment, offset 0
+        (0x8000, True),  # the reserved bit alone
+        (0xC000, True),  # reserved and don't fragment
+        (0x2000, False),  # more fragments, offset 0: a first fragment
+        (0x00B9, False),  # offset 185 units of 8 bytes, byte 1480: the last fragment
+        (0x20B9, False),  # more fragments and offset 185: a middle fragment
+        (0x0001, False),  # offset 1 unit, the lowest offset bit
+        (0x1000, False),  # offset 4096 units, the highest offset bit alone
+        (0x1FFF, False),  # every offset bit
+        (0x6000, False),  # don't fragment with more fragments still makes a fragment
+    ],
+)
+def test_a_packet_is_a_fragment_when_more_fragments_is_set_or_its_offset_is_above_0(bgp_pcap, word, whole):
+    capture = _pcap([(1.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE, flags_and_offset=word))])
+    if whole:
+        assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}"]
+    else:
+        assert bgp_pcap.summarize(capture) == ["no TCP segments to or from port 179", TCP_LEFT_OUT + "1"]
+
+
+def test_tcp_fragments_are_left_out_and_counted_on_a_last_line(bgp_pcap):
+    """A first fragment carries 40 data bytes, a multiple of 8 as RFC 791 asks of every fragment
+    but the last: the 20-byte TCP header and the first 20 of a 38-byte payload at 1019. Read as
+    a segment, it would put those 20 bytes in the flow, and the whole segment sent again later
+    would read as `(retransmission of 20 of 38 bytes)`. Left out, it puts nothing there. A later
+    fragment of some other packet holds data that begins 0x00B3, 179, where a TCP header has its
+    source port; read as TCP, it would make a line. A first fragment of SSH is TCP too and is
+    counted, though its ports are not BGP's. A UDP fragment is not counted."""
+    two = KEEPALIVE * 2
+    later_data = b"\x00\xb3" + bytes(range(38))  # the middle of some packet, not a TCP header
+    capture = _pcap(
+        [
+            (1.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE, flags_and_offset=0x4000)),
+            (2.0, _ipv4_frame(R1, R2, 6, _tcp(11000, 179, 1019, PSH_ACK, two)[:40], flags_and_offset=0x2000)),
+            (2.1, _ipv4_frame(R1, R2, 6, later_data, flags_and_offset=0x00B9)),
+            (2.2, _frame(R1, 22, R2, 40000, 1, PSH_ACK, b"s" * 20, flags_and_offset=0x2000)),
+            (2.3, _ipv4_frame(R1, R2, 17, later_data, flags_and_offset=0x00B9)),
+            (3.0, _frame(R1, 11000, R2, 179, 1019, PSH_ACK, two, flags_and_offset=0x4000)),
+        ]
+    )
+    assert len(_tcp(11000, 179, 1019, PSH_ACK, two)[:40]) == 40 == 20 + 20
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {KEEPALIVE_LINE}",
+        "   2.000  1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE, KEEPALIVE",  # no mark
+        TCP_LEFT_OUT + "3",
+    ]
+    assert bgp_pcap.fragment_lines(bgp_pcap.pcap_frames(capture), {17: "UDP", 6: "TCP", 89: "OSPF"}) == [
+        "IPv4 fragments of UDP left out, because this tool does not put fragments together: 1",
+        TCP_LEFT_OUT + "3",
+    ]
 
 
 # The seeded model test. Every flow of a case draws its sequence numbers from one window this
