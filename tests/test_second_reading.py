@@ -371,6 +371,20 @@ def _assert_every_name_is_accounted_for(intent: dict[str, Any], pre: dict, post:
         assert len(listed) + silent + same == len(names), device
 
 
+@pytest.mark.parametrize(
+    ("line", "left_out"),
+    [
+        ("Current configuration : 4321 bytes", True),
+        ("Current configuration : \u0661\u0662 bytes", False),
+        ("Current configuration : \uff11\uff12 bytes", False),
+        ("Current configuration : 12\u0663 bytes", False),
+    ],
+)
+def test_the_second_reading_leaves_out_the_size_line_only_with_ascii_digits(line, left_out):
+    """Its own copy of the rule, written apart from ncv's: IOS writes the size in ASCII digits."""
+    assert second._left_out(line) is left_out
+
+
 def test_the_second_reading_imports_nothing_from_ncv_and_reads_ncvs_sections():
     tree = ast.parse((ROOT / "tests" / "second_reading.py").read_text(encoding="utf-8"))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}

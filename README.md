@@ -129,13 +129,17 @@ snapshots beside it. From [docs/artifacts/demo-report.json](docs/artifacts/demo-
 
 Exit codes: **0** = no findings / successful snapshot; **1** = policy findings;
 **2** = invalid arguments, unreadable/malformed input, collection failure, or output error.
-A report is meaningful only when its command exits 0 or 1. A run that fails while writing
-leaves the previous pair as it was, with one exception: if the last of its two renames fails,
-the new `report.md` sits beside the previous `report.json`. That happens when `report.json`
-cannot be replaced. Trials gave three such cases: a directory of that name, and on Windows a
-read-only `report.json` or one that another open handle holds. No report is left empty or cut
-short. A report that is a symbolic link is replaced by a plain file, and the file it points to
-is left as it was.
+A report is meaningful only when its command exits 0 or 1. A run that fails while writing leaves
+the previous pair as it was. If the last of its two renames fails, the run puts the previous
+`report.md` back before it reports the error, as a plain file with the same bytes, or removes
+the new one when there was none. That rename fails when `report.json` cannot be replaced. Trials
+gave four such cases: a directory of that name, and on Windows a read-only `report.json`, one
+that another open handle holds, or a symbolic link to a directory. Two things can still leave
+the new `report.md` beside the previous `report.json`: the put-back failing too, which a trial
+on Windows gave when another handle had opened the new `report.md`, and a run killed or
+interrupted between the two renames. A previous `report.md` that cannot be read stops the run
+before either rename. No report is left empty or cut short. A report that is a symbolic link is
+replaced by a plain file, and the file it points to is left as it was.
 
 Both reports record the JSON format version and the `ncv` version that wrote them.
 `python3 -m ncv --version` prints the same version (`0.1.0` today).

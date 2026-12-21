@@ -967,7 +967,9 @@ def test_a_pipe_gets_a_backslash_only_inside_a_table_cell():
 
 
 # Writing the pair. write_report builds both texts first with report_texts, writes each to a
-# temporary file beside its report, and renames report.md and then report.json into place.
+# temporary file beside its report, reads the previous report.md, and renames report.md and then
+# report.json into place. When the second rename fails with a file error, it puts the previous
+# report.md back, or removes the new one when there was none, before that error is raised.
 FINDING = Finding(
     "V_OPER", "R1", "interface.Ethernet0/3.oper_status", "up", "down", "Ethernet0/3 is down", "look"
 )
@@ -1078,24 +1080,125 @@ def test_a_directory_named_report_md_stops_the_run_before_report_json_changes(tm
     assert (out / "report.json").read_bytes() == OLD["report.json"]
 
 
-def test_when_the_second_rename_fails_the_new_report_md_sits_beside_the_old_report_json(
-    tmp_path, monkeypatch
-):
-    """The one mixed pair a failed run can leave, as the README says. Neither file is empty or cut
-    short, and no temporary file is left."""
-    out = _old_pair(tmp_path / "out")
-    real = os.replace
+def _second_rename_refused(monkeypatch, error=PermissionError):
+    """os.replace refuses report.json, as when another program holds it open, and works for every
+    other target. Returns the list of targets it was asked for."""
+    real, asked = os.replace, []
 
     def refused(source, target):
+        asked.append(Path(target).name)
         if Path(target).name == "report.json":
-            raise PermissionError("report.json is open in another program")
+            raise error("report.json is open in another program")
         return real(source, target)
 
     monkeypatch.setattr(os, "replace", refused)
-    with pytest.raises(PermissionError):
+    return asked
+
+
+def test_when_the_second_rename_fails_the_previous_report_md_is_put_back(tmp_path, monkeypatch):
+    """The pair is the previous one again, byte for byte, the rename's own error is the one raised,
+    and no temporary file is left."""
+    out = _old_pair(tmp_path / "out")
+    asked = _second_rename_refused(monkeypatch)
+    with pytest.raises(PermissionError, match="open in another program"):
+        write_report(out, "demo", [FINDING], SOME)
+    assert _files(out) == OLD
+    assert asked == ["report.md", "report.json", "report.md"]  # the put-back is a rename too
+
+
+def test_when_the_second_rename_fails_with_no_previous_report_md_the_new_one_is_removed(
+    tmp_path, monkeypatch
+):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "report.json").write_bytes(OLD["report.json"])
+    _second_rename_refused(monkeypatch)
+    with pytest.raises(PermissionError, match="open in another program"):
+        write_report(out, "demo", [FINDING], SOME)
+    assert _files(out) == {"report.json": OLD["report.json"]}
+
+
+def _tree(folder):
+    """Each entry of a folder: a file's bytes, or a directory's own entries."""
+    return {path.name: _tree(path) if path.is_dir() else path.read_bytes() for path in folder.iterdir()}
+
+
+@pytest.mark.parametrize("previous", [True, False])
+def test_a_directory_named_report_json_fails_the_second_rename_and_report_md_goes_back(tmp_path, previous):
+    """A real failure, no mock: no platform renames a file over a directory that holds a file.
+    report.md is the previous one again, or is gone when there was none, and the directory and
+    its file are as they were."""
+    out = tmp_path / "out"
+    (out / "report.json").mkdir(parents=True)
+    (out / "report.json" / "kept.txt").write_bytes(b"kept\n")
+    if previous:
+        (out / "report.md").write_bytes(OLD["report.md"])
+    with pytest.raises(OSError):
+        write_report(out, "demo", [FINDING], SOME)
+    before = {"report.json": {"kept.txt": b"kept\n"}}
+    assert _tree(out) == ({**before, "report.md": OLD["report.md"]} if previous else before)
+
+
+def test_when_the_put_back_fails_too_the_new_report_md_stays_and_the_renames_error_is_raised(
+    tmp_path, monkeypatch
+):
+    """The one mixed pair a run that ends with an error can still leave, as the README says.
+    Neither file is empty or cut short, and no temporary file is left."""
+    out = _old_pair(tmp_path / "out")
+    _second_rename_refused(monkeypatch)
+
+    def full_disk(md_path, md_temp, previous):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ncv_report, "_put_back", full_disk)
+    with pytest.raises(PermissionError, match="open in another program"):
         write_report(out, "demo", [FINDING], SOME)
     _, report_md = ncv_report.report_texts("demo", [FINDING], SOME)
     assert _files(out) == {"report.json": OLD["report.json"], "report.md": _written(report_md)}
+
+
+def test_an_interrupt_at_the_second_rename_is_not_put_back(tmp_path, monkeypatch):
+    """Only a file error is put back. Ctrl-C can come just after the rename has returned, and a
+    put-back then would leave the previous report.md beside the new report.json. So an interrupt
+    leaves the new report.md beside the previous report.json, and no temporary file."""
+    out = _old_pair(tmp_path / "out")
+    asked = _second_rename_refused(monkeypatch, error=KeyboardInterrupt)
+    with pytest.raises(KeyboardInterrupt):
+        write_report(out, "demo", [FINDING], SOME)
+    _, report_md = ncv_report.report_texts("demo", [FINDING], SOME)
+    assert _files(out) == {"report.json": OLD["report.json"], "report.md": _written(report_md)}
+    assert asked == ["report.md", "report.json"]
+
+
+def test_a_previous_report_md_that_cannot_be_read_stops_the_run_before_either_rename(tmp_path, monkeypatch):
+    """A report the run cannot read is one it could not put back, so nothing is renamed."""
+    out = _old_pair(tmp_path / "out")
+    real_read, asked = Path.read_bytes, []
+
+    def unreadable(self):
+        if self.name == "report.md":
+            raise PermissionError("report.md cannot be read")
+        return real_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", unreadable)
+    monkeypatch.setattr(os, "replace", lambda source, target: asked.append(target))
+    with pytest.raises(PermissionError, match="cannot be read"):
+        write_report(out, "demo", [FINDING], SOME)
+    monkeypatch.undo()
+    assert asked == []
+    assert _files(out) == OLD
+
+
+def test_the_put_back_replaces_a_temporary_file_that_is_there_and_never_appends_to_it(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    md_path, md_temp = out / "report.md", out / "report.md.tmp"
+    md_path.write_bytes(b"# new\n")
+    md_temp.write_bytes(b"left by a killed run\n")
+    ncv_report._put_back(md_path, md_temp, OLD["report.md"])
+    assert _files(out) == {"report.md": OLD["report.md"]}
+    ncv_report._put_back(md_path, md_temp, None)
+    assert _files(out) == {}
 
 
 def test_a_temporary_file_a_killed_run_left_does_not_stop_the_next_run(tmp_path):
@@ -1152,6 +1255,22 @@ def test_a_symbolic_link_under_a_temporary_name_is_removed_and_never_written_thr
     assert elsewhere.read_bytes() == b"not a report\n"
     assert [path.name for path in out.iterdir() if path.is_symlink()] == []
     assert _files(out) == {"report.json": _written(report_json), "report.md": _written(report_md)}
+
+
+def test_a_put_back_report_md_that_was_a_symbolic_link_is_a_plain_file_and_its_target_is_left(tmp_path):
+    """The previous bytes are read through the link and come back as a plain file, renamed into
+    place, so the put-back never writes through the link."""
+    out = tmp_path / "out"
+    (out / "report.json").mkdir(parents=True)
+    (out / "report.json" / "kept.txt").write_bytes(b"kept\n")
+    kept = tmp_path / "kept-report.md"
+    kept.write_bytes(OLD["report.md"])
+    _link(out / "report.md", kept)
+    with pytest.raises(OSError):
+        write_report(out, "demo", [FINDING], SOME)
+    assert not (out / "report.md").is_symlink()
+    assert _tree(out) == {"report.json": {"kept.txt": b"kept\n"}, "report.md": OLD["report.md"]}
+    assert kept.read_bytes() == OLD["report.md"]
 
 
 @pytest.mark.parametrize("name", ["report.json", "report.md"])

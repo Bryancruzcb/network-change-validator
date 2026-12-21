@@ -21,8 +21,9 @@ from typing import Any
 from .evidence import interface_records, reported_status, running_lines
 from .intent import Intent
 
-# IOS and IOS XE rewrite this header line on every change, with the config's new size.
-_SIZE_LINE = re.compile(r"Current configuration : \d+ bytes")
+# IOS and IOS XE rewrite this header line on every change, with the config's new size in ASCII
+# digits. `\d` would take any Unicode decimal digit too.
+_SIZE_LINE = re.compile(r"Current configuration : [0-9]+ bytes")
 
 
 @dataclass(frozen=True)

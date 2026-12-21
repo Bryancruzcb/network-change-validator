@@ -134,7 +134,8 @@ def _left_out(line: str) -> bool:
     head, tail = "Current configuration : ", " bytes"
     if not (line.startswith(head) and line.endswith(tail)) or len(line) <= len(head) + len(tail):
         return False
-    return line[len(head) : -len(tail)].isdecimal()
+    size = line[len(head) : -len(tail)]
+    return size.isascii() and size.isdecimal()  # IOS writes ASCII digits; isdecimal takes any
 
 
 def _line_counts(before: list[str] | None, after: list[str] | None, named: set[str]) -> dict[str, int] | None:

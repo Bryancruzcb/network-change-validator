@@ -75,13 +75,18 @@ def write_report(
     """Write report.json and report.md into out_dir, and return the path of report.json.
 
     Both texts are built first, before the directory is made. Each is written to a temporary
-    file beside its report (`report.json.tmp` and `report.md.tmp`), and then report.md and
-    report.json are renamed into place, in that order. A run that fails before the first rename
-    leaves the previous pair as it was. If the second rename fails, the new report.md sits beside
-    the previous report.json. No report is ever left empty or cut short. The temporary files are
-    removed when the run ends, by an error or not. A run that is killed can leave one, and the
-    next run removes it. A rename replaces a report that is a symbolic link with a plain file,
-    and leaves the file the link points to as it was.
+    file beside its report (`report.json.tmp` and `report.md.tmp`). The previous report.md is
+    then read, and report.md and report.json are renamed into place, in that order. A run that
+    fails before the first rename leaves the previous pair as it was, and so does one that
+    cannot read the previous report.md. If the second rename fails, the previous report.md is
+    put back before that error is raised: its bytes go to the temporary file, which is renamed
+    into place, so it comes back as a new plain file even where it was a symbolic link. With
+    no previous report.md, the new one is removed. If putting it back fails too, the new
+    report.md stays beside the previous report.json. So it does when the run is killed or
+    interrupted between the two renames. No report is ever left empty or cut short. The
+    temporary files are removed when the run ends, by an error or not. A run that is killed
+    can leave one, and the next run removes it. A rename replaces a report that is a symbolic
+    link with a plain file, and leaves the file the link points to as it was.
     """
     report_json, report_md = report_texts(intent_id, findings, not_checked)
     root = Path(out_dir)
@@ -91,14 +96,44 @@ def write_report(
     try:
         _write_new(json_temp, report_json)
         _write_new(md_temp, report_md)
+        previous_md = _bytes_or_none(md_path)
         # report.md first, so a new report.json means the whole pair is new.
         os.replace(md_temp, md_path)
-        os.replace(json_temp, json_path)
+        try:
+            os.replace(json_temp, json_path)
+        except OSError:
+            # report.json was not replaced, so the new report.md must not stay beside it. Only a
+            # file error is put back: Ctrl-C can come just after this rename has returned, and a
+            # put-back then would leave the previous report.md beside the new report.json.
+            with contextlib.suppress(OSError):  # the rename's error is the one to report
+                _put_back(md_path, md_temp, previous_md)
+            raise
     finally:
         for temp in (json_temp, md_temp):
             with contextlib.suppress(OSError):  # the error that ended the run is the one to report
                 temp.unlink(missing_ok=True)
     return json_path
+
+
+def _bytes_or_none(path: Path) -> bytes | None:
+    """The bytes of a file, or None when there is no such file. Any other error is raised."""
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _put_back(md_path: Path, md_temp: Path, previous: bytes | None) -> None:
+    """Undo the first rename. With no previous report.md, the new one is removed. Otherwise the
+    previous bytes are written to a temporary file this call makes and renamed into place, so
+    report.md is never left cut short and never written through a symbolic link."""
+    if previous is None:
+        md_path.unlink(missing_ok=True)
+        return
+    md_temp.unlink(missing_ok=True)
+    with md_temp.open("xb") as handle:
+        handle.write(previous)
+    os.replace(md_temp, md_path)
 
 
 def _write_new(path: Path, text: str) -> None:

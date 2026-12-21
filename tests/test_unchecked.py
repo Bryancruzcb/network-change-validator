@@ -154,6 +154,10 @@ def test_the_size_line_is_skipped_whatever_the_size():
         pytest.param("Current configuration : many bytes", id="size line with words"),
         pytest.param("Current configuration : 4321 bytes free", id="size line with more text"),
         pytest.param("Current configuration", id="size line cut short"),
+        # IOS writes the size in ASCII digits, so a size in other decimal digits is not that line.
+        pytest.param("Current configuration : \u0661\u0662 bytes", id="size in Arabic-Indic digits"),
+        pytest.param("Current configuration : \uff11\uff12 bytes", id="size in fullwidth digits"),
+        pytest.param("Current configuration : 12\u0663 bytes", id="size ending in a non-ASCII digit"),
         pytest.param("description link to R3 !", id="bang inside"),
         pytest.param("banner motd ^C keep out! ^C", id="bang in a banner"),
     ],

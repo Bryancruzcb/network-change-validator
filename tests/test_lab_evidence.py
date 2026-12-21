@@ -1219,7 +1219,7 @@ def test_every_line_the_count_skips_in_a_published_config_is_one_of_the_three_ki
                 and not (
                     line.strip() in ("", "!")
                     or line.strip().startswith("! Last configuration change at ")
-                    or re.fullmatch(r"Current configuration : \d+ bytes", line.strip())
+                    or re.fullmatch(r"Current configuration : [0-9]+ bytes", line.strip())
                 )
             ]
             assert odd == [], (path.relative_to(root).as_posix(), device)
