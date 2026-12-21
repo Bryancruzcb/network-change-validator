@@ -154,8 +154,10 @@ pcap record holds both the bytes captured and the frame's length on the wire. Wh
 smaller, the tool prints one line that names the frame and both lengths, and exits 2. A lab run
 pipes the tool into `output/lab/<run>-<stamp>-pcap.txt` and goes on whatever it exits with
 (`cap_stop` in `_lib.sh`, and `run-bgp-holdtimer.sh`), so after a refusal that file holds the
-one refusal line. No published capture holds a cut frame: each has a snap length of 65,535
-bytes and no frame over 187. The refusal is for a pcap taken or trimmed by another tool.
+one refusal line. Both then log one step, "no packet timeline" from `cap_stop` and "no packet
+summary" from `run-bgp-holdtimer.sh`, that gives the tool's exit and names that file. No
+published capture holds a cut frame: each has a snap length of 65,535 bytes and no frame over
+187. The refusal is for a pcap taken or trimmed by another tool.
 
 Neither tool puts IPv4 fragments together. A fragment is a packet with its more-fragments flag
 set or a fragment offset above 0 (RFC 791, section 3.1). A fragment after the first holds no
