@@ -21,17 +21,19 @@ pcap tools now compare bytes (PR #33), and the report's notes say more (PR #34).
 lab session on 2026-12-20, it gave the ten findings predicted, and it is published (PR #36).
 Asked about the first of the ideas that were his
 call, he said "Use code spans", and every value ncv read is now a code span in `report.md`
-(PR #35). Told what was left on 2026-12-21, he said "yes", and the four small ideas for the
-pcap decoder are built (PR #37). The ideas that were left are triaged at the end of "Open". What is left is under
+(PR #35). Told what was left on 2026-12-21, he said "yes", and the small ideas are built: four
+for the pcap decoder (PR #37) and eleven for the session scripts, the report writer, and the
+tests (PR #38). The ideas that were left are triaged at the end of "Open". What is left is under
 "Open", and most of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #37 (2026-12-19 to 2026-12-21): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #38 (2026-12-19 to 2026-12-21): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
 intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding,
 packet summaries whose marks compare bytes, notes that say which snapshot lacks a device's
 data, report values written as code spans, the 2026-12-20 Catalyst 8000V evidence, and pcap
-marks for a flag on payload and for fragments. There are 2890 tests and no open PRs. The first of the two lab sessions ran on 2026-12-19 from
+marks for a flag on payload and for fragments, and session scripts that read a run's files
+before any login. There are 2964 tests and no open PRs. The first of the two lab sessions ran on 2026-12-19 from
 18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
 0, and the run gave exactly the nine findings predicted. It was also the first run on real
 devices of `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and
@@ -109,7 +111,7 @@ count beside a boot line (11670). PR #36 published it, and touched no lab itself
   `~/ncv-verify` inside WSL is a test clone made on 2026-12-20, so that a branch can be tested
   while the lab clone stays on `main` for a session. It borrows the lab clone's `.venv` through
   a link and must be run with `PYTHONPATH=src`. It holds nothing to keep.
-- Windows has no `python3`: use `.venv/Scripts/python.exe`. On Windows 230 tests skip, among them
+- Windows has no `python3`: use `.venv/Scripts/python.exe`. On Windows 241 tests skip, among them
   `tests/test_live_unicon.py`, `tests/test_lab_lib.py`, and the replays of Genie's own OSPF data;
   run those in WSL.
 - On 2026-11-20 a password pasted into a hidden prompt in an embedded terminal did not arrive.
@@ -135,7 +137,7 @@ count beside a boot line (11670). PR #36 published it, and touched no lab itself
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 2890. The `dev` extra now holds `markdown-it-py`. In an
+`.venv/bin/python -m pytest` runs all 2964. The `dev` extra now holds `markdown-it-py`. In an
 environment made before PR #34, run `pip install -e ".[dev]"` again, or the tests that parse
 `report.md` skip (`tests/test_report_render.py` and `tests/test_code_spans.py`). In CI they fail in place of skipping. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
@@ -294,6 +296,14 @@ model mix after each run.
   left out and counted. And tests hold where the signed sequence distance changes sign. No
   published summary changed. It went in as a fast-forward. See "PR #37, pcap marks for
   flags, a byte position, and fragments".
+- PR #38 builds eleven small ideas. A second-platform run's intent and expect file are read
+  before any login, by `scripts/lab/check_inputs.py`, and a bad one stops the session with
+  one line that never quotes the file. A refused packet capture is a step in the log. The
+  password warning says a short or common password also matches ordinary text, and matches
+  what it always did. `write_report` puts the previous `report.md` back when `report.json`
+  cannot be replaced. The config size line takes ASCII digits only. `report.json` is the
+  same byte for byte. It went in as a fast-forward. See "PR #38, small ideas for the session
+  scripts, the report writer, and the tests".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -2115,6 +2125,8 @@ overwritten. A report file that is a symbolic link is replaced by a file, where 
 target used to be written. One limit is left and the README states it: if the second rename
 fails, a new `report.md` sits beside the old `report.json`. That happens with a directory
 named `report.json`, or on Windows with a `report.json` that is read-only or held open.
+Since PR #38 the previous `report.md` is put back then, so the mixed pair is left only when
+the put-back fails too.
 
 The reviews. The plan review measured each item alone: it found the plan's "no test edit"
 false for one monkeypatched name, a type annotation that checked nothing without a runtime
@@ -2385,6 +2397,90 @@ Checked: Windows 2660 passed and 230 skipped, WSL 2890 passed, lint clean,
 Not verified: any of the new code on a real capture. Of the 2,065 published frames, 42 carry
 a SYN and 3 a FIN, none with payload and none with both; no line carries the overlap mark;
 and no frame is a fragment. The tools' docstrings and `scripts/lab/README.md` say so.
+
+Model mix for this step: 1 opus (the build), 2 fable (the plan review, and the code review
+with its fixes).
+
+### PR #38, small ideas for the session scripts, the report writer, and the tests
+
+The second half of what Bryan said "yes" to on 2026-12-21: eleven small ideas from the
+reviews of PRs #32 to #36. Nothing here touched a lab. The session-script changes are checked
+on stand-ins for the lab only, and `report.json` is the same byte for byte.
+
+The session scripts:
+
+- **A run's two files are read before any login.** `scripts/lab/check_inputs.py <intent>
+  <expect>` loads the intent with ncv's own loader and reads the expect file with
+  `check_findings.py`'s reader. `lab_second_platform_files` calls it after it finds both
+  files, so it runs before the prompts of `run-session.sh` and before `lab_init` when
+  `run-second-platform.sh` is started alone. A file that cannot be read stops the session with
+  exit 2 and one line, such as `check_inputs.py: <file>: not an intent ncv can load (not valid
+  YAML at line 4, column 2)`. The line never quotes the file. The readers' own messages do
+  quote it (a whole expect line, a YAML snippet, a device name), so the tool builds its
+  reasons from the error: fixed words for the three loader messages that carry a value, a
+  line and column for YAML, a line number for the expect file, and "a value it refused" for
+  any other message that holds a quote. A test reads `src/ncv/intent.py` and fails when a
+  message formats a name the tool does not know.
+- **No row for exit 127.** The note that asked for one rested on a wrong fact. In WSL's bash
+  5.3.9 and in Git Bash 5.3.9, a script file stopped by an unset variable exits 1, and so
+  does `bash -c` after `set -e`. Only `bash -c` without `set -e` exits 127, which is how one
+  test helper runs. A run script is a file, so the session table shows `1 stopped early`. A
+  test now holds that, and the old comment was reworded.
+- **The password warning says more and matches the same.** No design was found that gives
+  fewer false warnings without missing a real leak: whole-word matching, a minimum length,
+  skipping the scripts' own step lines, and context words each miss one, and the plan review
+  gave a password and a log line for each. So the scan is untouched and the line now reads `a
+  password value appears in $log; do not publish it (a short or common password also matches
+  ordinary text)`. No count of matching lines is printed, because that would write a number
+  made from the password into the log.
+- **A refused capture is a step in the log.** `cap_stop` and `run-bgp-holdtimer.sh` read the
+  pcap tool's exit and, for anything but 0, log `no packet timeline: link_pcap.py exited <n>,
+  and <file> holds what it printed instead` (or `no packet summary` for `bgp_pcap.py`). The
+  run goes on as before. `cap_stop` now returns 0 where it returned the tool's exit; its three
+  callers and the exit trap do not read it, and no script uses `set -e`.
+- **Smaller things.** `sweep.sh`'s usage example is `ten tenth`, and a test holds the
+  examples to the count of published runs. Four comments on the probe gained one dated
+  sentence: on 2026-12-20, in the same reservation, both management addresses again refused
+  port 22, accepted port 23, and answered ping, and SSH was still disabled with no host keys.
+
+The report writer:
+
+- **The previous `report.md` is put back.** `write_report` reads the previous `report.md`
+  before it renames anything. If the second rename, of `report.json`, raises an `OSError`,
+  it puts the previous `report.md` back through a temporary file, or removes the new one when
+  there was none, and raises the first error. It catches `OSError` only: an interrupt can
+  arrive just after the second rename returned, and a put-back then would leave the old
+  `report.md` beside the new `report.json`. What is not promised: when the put-back fails
+  too, for example while a reader holds the new `report.md` open on Windows, the mixed pair
+  stays. A `report.md` that is a symbolic link to a missing file reads as no previous report.
+  Tried for real on Windows with a read-only `report.json`, one held open by this and by
+  another process, a directory in its place, and a link to a directory: each time the old
+  `report.md` came back byte for byte and no temporary file was left.
+- **The config size line's rule takes ASCII digits only.** `Current configuration : N bytes`
+  was skipped for any Unicode digits. ncv's rule is now `[0-9]+`, and the second reading's
+  copy `isascii() and isdecimal()`. On 22,376 lines the two agree on every one.
+
+The tests: the run-count tables go from 2 to 20, the day is in two more sets of test ids, and
+the cleaned-value helper has one home (`tests/second_reading.py` keeps its own).
+
+What the reviews found. The plan review (Fable) found the wrong fact about 127, that ncv has
+no command for `check_inputs.py` to reuse, that no password design is safe, and that the
+put-back cannot promise "never a mixed pair". The builder then found that the readers'
+messages quote the file, and built the fixed reasons. The code review (Fable) found no wrong
+result, crash, leak, or unnamed change to a lab run. It planted 39 bugs on copies. Twelve
+passed the builder's tests, six of them on the leak side of `check_inputs.py`, such as the
+quote fallback removed. Its commit closes all twelve with tests, bounds one comment to the
+facts of 2026-12-20, and states the dangling-link edge in the docstring. It ran 49 hostile
+files through `check_inputs.py` with a secret planted in each: none leaked, none gave a
+traceback, and the tool accepted exactly the files the run's own readers accept.
+
+Checked: Windows 2723 passed and 241 skipped, WSL 2964 passed, lint and `bash -n` clean, the
+artifacts rebuild rewrites nothing, and nothing under `fixtures/` or `docs/artifacts/`
+changed. The demo's `report.json` and `report.md` equal `main`'s byte for byte.
+
+Not verified: anything in a lab session. `run-bgp-holdtimer.sh`'s new lines are held by
+their text only, since that script cannot run under test. CI's Python 3.10 and 3.12 ran the
+new test that reads `intent.py`'s source for the first time on the PR.
 
 Model mix for this step: 1 opus (the build), 2 fable (the plan review, and the code review
 with its fixes).
@@ -2731,14 +2827,25 @@ count lines, the sign change of the distance at its edges and through the marks,
 seeded test's floors for each flow key field. In `tests/test_link_pcap.py`, 3: fragments of
 TCP and of OSPF left out and counted on one timeline. That made 2890.
 
+PR #38 adds 74. `tests/test_check_inputs.py` is new, 34: each kind of bad intent and bad
+expect file with the one line it gets, that no line quotes the file, the exits, and the test
+that reads `src/ncv/intent.py` for a message the tool does not know. In `tests/test_lab_lib.py`,
+11, all bash: the helper stopping before any prompt, the session table's `1 stopped early`
+for an unset variable, the warning's new words, and `cap_stop`'s step for any exit but 0. In
+`tests/test_report.py`, 10: the put-back at each failure point, the error that is not a file
+error, and the dangling link. In `tests/test_second_reading.py` and `tests/test_unchecked.py`,
+8 and 6: the ASCII digit rule in both readings. In `tests/test_lab_scripts.py`, 4, and in
+`tests/test_lab_evidence.py`, 1: the usage examples held to the run count, the tables from 2
+to 20, and the scripts' new lines by their text. That made 2964.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 2790 passed, 100 skipped (on Windows: 2660 passed, 230 skipped;
-                                       # with the lab extra installed: 2890 passed)
+python3 -m pytest                      # 2864 passed, 100 skipped (on Windows: 2723 passed, 241 skipped;
+                                       # with the lab extra installed: 2964 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -3085,13 +3192,15 @@ or PR #17, nor the console check, settled:
   without it. No example testbed sets it now: the NX-OS R3 entry in
   `testbeds/cml-console-r3.yaml.example` dropped it in PR #18, because it
   presses return before the guard has seen the device's prompt.
-- `lab_finish` warns when a password value appears in a run log; a very short password can
-  give a false warning. No 2026-11-21, 2026-12-19, or 2026-12-20 log has the warning.
+- The exit trap warns when a password value appears in a run log. A short or common password
+  also matches ordinary text, and since PR #38 the warning says so. No 2026-11-21,
+  2026-12-19, or 2026-12-20 log has the warning.
 
 Ideas the reviews left, triaged on 2026-12-20. Bryan said "do what is left", and PRs #32, #33,
 and #34 built the ones that needed no lab and no decision of his. He then decided the first of
 his calls, code spans, and PR #35 built it. On 2026-12-21 he said "yes" to the small ideas,
-and PR #37 built the four for the pcap decoder. What remains, by what it waits for.
+and PR #37 built the four for the pcap decoder and PR #38 eleven more. What remains, by what
+it waits for.
 
 Bryan's call:
 
@@ -3151,20 +3260,20 @@ Looked at and left, each for its reason:
 - The other runs' intent and expect files checked by `run-session.sh` before its prompts.
   Their paths live in their own scripts, and a copy in `run-session.sh` would be a second
   place to keep in step. From PR #28's reviews.
+- The names of the interfaces with no status in `report.json`, not only their count. A new
+  key changes every published `report.json`, and `fixtures/lab-2026-12-20/SOURCE.md` says the
+  run's own `report.json` is byte for byte the published one. From PR #34's reviews.
+- `markdown-it-py` pinned. The suite passes on 4.2, which the WSL lab environment has, and on
+  4.4, which Windows and CI have, so a pin would only put the lab environment out of range.
+  From PR #34's reviews.
+- A password scan that gives fewer false warnings for a common word. Every design tried could
+  miss a real leak, so only the warning's words changed (PR #38). From PR #32's reviews.
+- The second reading extended from the `V_OPER` rows to every reason form. It would be a
+  second implementation of every policy, and the 17 pinned wordings with hostile values
+  already hold the reasons. From PR #35's reviews.
 
-Small, with no lab and no decision needed, from the reviews of PRs #32 to #37:
+Small and still open, from the reviews of PRs #32 to #38:
 
-- The intent and expect file parsed before any prompt, not only found (PR #32).
-- A row in the session table for a run that an unset variable stopped, which bash 5.3 exits
-  with 127 (PR #32).
-- A way to keep a password that is a common word from tripping the log warning on ordinary
-  text (PR #32).
-- A warning from the run scripts when a pcap tool exits 2, since `cap_stop` ignores that exit
-  and the refusal line lands in the run's `-pcap.txt` (PR #33).
-- `report.md` rolled back when the second rename fails, so the pair is never mixed (PR #34).
-- The names of the interfaces with no status in `report.json`, not only their count (PR #34).
-- The config size line's rule limited to ASCII digits (PR #34).
-- `markdown-it-py` pinned: 4.2 and 4.4 differ on a heading's trailing no-break space (PR #34).
 - A placeholder for a value made only of characters that show nothing and that `strip()`
   keeps, such as U+3164 or U+2800. The list of such characters has no clear end (PR #35).
 - A long backtick run written exactly, through `<code>` and entities. It needs a second
@@ -3175,16 +3284,7 @@ Small, with no lab and no decision needed, from the reviews of PRs #32 to #37:
   test already holds its writer to `_code` (PR #35).
 - `why_parts` required by type for every finding `evaluate` makes. Tests assert it today
   (PR #35).
-- The cleaned-value helper the tests write three times, shared (PR #35).
-- The second reading extended from the `V_OPER` rows to every reason form (PR #35).
 - `why_parts` in `report.json`. It changes the format, so it is also his call (PR #35).
-- `NUMBERS` and `COUNT_WORDS` in the tests stop at ten, so an eleventh run fails them until
-  "eleven" is added (PR #36).
-- The day in the test ids of `SHUT_INTERFACES` and of the R3 test, as the other ids have it
-  since PR #36.
-- The probe comments in `probe.sh`, `_lib.sh`, `labctl.py`, and `cml-ssh.yaml.example` could
-  say that 2026-12-20 read the same (PR #36).
-- `sweep.sh`'s usage line still gives `nine ninth` as its example (PR #36).
 - The guard's sentences for the 2026-12-20 connects. They need that session's transcripts
   read, which are in `/tmp` in WSL and may be gone (PR #36).
 - The fragment count line saying "whatever their ports", or counting only fragments that
@@ -3198,3 +3298,12 @@ Small, with no lab and no decision needed, from the reviews of PRs #32 to #37:
 - A mark for a segment with payload that carries a new or a resent FIN (PR #37).
 - Two floors of the seeded test are tight on other seeds (source port, and a FIN alone
   after payload). Only the fixed seed runs (PR #37).
+- A structured error in `ncv.intent` (field, words, value), so `check_inputs.py` need not
+  match three message texts. A test fails today when the loader gains a message it does not
+  know (PR #38).
+- The position in "not valid YAML" for a YAML error that carries none, such as a control
+  character (PR #38).
+- A stand-in run of `run-bgp-holdtimer.sh`'s closing lines, in place of the test that holds
+  them by their text (PR #38).
+- The dangling-link edge of the put-back in the top-level README. The docstring states it
+  (PR #38).
