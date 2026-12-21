@@ -2876,7 +2876,25 @@ COUNT_WORDS = {
     "eight": 8,
     "nine": 9,
     "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
 }
+
+
+def test_the_count_words_name_each_number_from_two_to_twenty_once_in_order():
+    """The sweep example test reads the run count from this table, so a word off by one would
+    pass a wrong example once the runs reach it."""
+    assert list(COUNT_WORDS.values()) == list(range(2, 21))
+
+
 ADDRESS = r"\d+\.\d+\.\d+\.\d+(?:/\d+)?"
 
 

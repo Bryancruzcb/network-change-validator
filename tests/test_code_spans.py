@@ -15,16 +15,15 @@ from __future__ import annotations
 
 import os
 import random
-import re
-import unicodedata
 from typing import Any
 
 import pytest
 from test_policy import HOSTILE_VALUES, every_wording
+from test_report_render import _visible as _cleaned
 
 from ncv import report as ncv_report
 from ncv.policy import Finding, Words, evaluate
-from ncv.report import MAX_BACKTICK_RUN, report_texts
+from ncv.report import report_texts
 from ncv.unchecked import (
     ConfigChange,
     ConfigNotCompared,
@@ -46,14 +45,6 @@ except ImportError:
 PARSER = MarkdownIt("commonmark").enable(["table", "strikethrough"])
 MARK = "VALUE"
 RANDOM_REPORTS = 300
-
-
-def _cleaned(value: str) -> str:
-    one_line = "".join(
-        " " if unicodedata.category(char) in ("Cc", "Cf", "Cs") or char in "\u2028\u2029" else char
-        for char in value
-    )
-    return re.sub(f"`{{{MAX_BACKTICK_RUN + 1},}}", "`" * MAX_BACKTICK_RUN, one_line).strip()
 
 
 def _children(markdown: str) -> list[list[tuple[str, str]]]:

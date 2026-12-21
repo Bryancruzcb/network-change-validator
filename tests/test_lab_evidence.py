@@ -755,14 +755,39 @@ def _replay(root, lab, run, intent, after):
     return evaluate(intent, load_snapshot(captures / "pre"), load_snapshot(captures / after))
 
 
+def _run_id(lab, run):
+    """A test id that names a run with its lab day, since two runs on different days share the
+    name second-platform-cat8000v."""
+    return f"{lab.removeprefix('lab-')}-{run}"
+
+
 # Every interface an operator shut in a published run whose intent names no status, all on R1, with
 # the run's recorded findings. The 2026-12-20 run shut R1 Ethernet0/3 too, but its intent already
 # wants that interface up and its recorded findings hold the V_OPER, so it is not listed here.
 SHUT_INTERFACES = [
-    pytest.param("lab-2026-09-12", "routes", "intent-routes.yaml", "Ethernet0/1", ROUTES_0912, id="routes"),
-    pytest.param("lab-2026-09-12", "ospf", "intent-ospf.yaml", "Ethernet0/1", OSPF_0912, id="ospf"),
     pytest.param(
-        LAB_1121, "bgp-vrf", "intent-bgp-vrf.yaml", "Ethernet0/1.100", RUNS_1121["bgp-vrf"], id="bgp-vrf"
+        "lab-2026-09-12",
+        "routes",
+        "intent-routes.yaml",
+        "Ethernet0/1",
+        ROUTES_0912,
+        id=_run_id("lab-2026-09-12", "routes"),
+    ),
+    pytest.param(
+        "lab-2026-09-12",
+        "ospf",
+        "intent-ospf.yaml",
+        "Ethernet0/1",
+        OSPF_0912,
+        id=_run_id("lab-2026-09-12", "ospf"),
+    ),
+    pytest.param(
+        LAB_1121,
+        "bgp-vrf",
+        "intent-bgp-vrf.yaml",
+        "Ethernet0/1.100",
+        RUNS_1121["bgp-vrf"],
+        id=_run_id(LAB_1121, "bgp-vrf"),
     ),
     pytest.param(
         LAB_1121,
@@ -770,9 +795,11 @@ SHUT_INTERFACES = [
         "intent-second-platform-iosv.yaml",
         "Ethernet0/3",
         RUNS_1121["second-platform-iosv"],
-        id="second-platform-iosv",
+        id=_run_id(LAB_1121, "second-platform-iosv"),
     ),
-    pytest.param(LAB_1219, RUN_1219, INTENT_1219, "Ethernet0/3", FINDINGS_1219, id=RUN_1219),
+    pytest.param(
+        LAB_1219, RUN_1219, INTENT_1219, "Ethernet0/3", FINDINGS_1219, id=_run_id(LAB_1219, RUN_1219)
+    ),
 ]
 
 
@@ -806,9 +833,9 @@ def test_a_status_rule_on_each_shut_interface_adds_one_v_oper_to_the_recorded_fi
             "second-platform-iosv",
             "intent-second-platform-iosv.yaml",
             "GigabitEthernet0/0",
-            id="second-platform-iosv",
+            id=_run_id(LAB_1121, "second-platform-iosv"),
         ),
-        pytest.param(LAB_1219, RUN_1219, INTENT_1219, "GigabitEthernet1", id=RUN_1219),
+        pytest.param(LAB_1219, RUN_1219, INTENT_1219, "GigabitEthernet1", id=_run_id(LAB_1219, RUN_1219)),
     ],
 )
 def test_r3s_end_of_the_shut_link_gives_no_v_oper_in_any_capture(root, lab, run, intent, name, capture):
@@ -1030,9 +1057,8 @@ UNNAMED_STATUS_CHANGES = {
 
 
 def _run_ids(table):
-    """Test ids that name each run with its lab day, since two runs on different days share the
-    name second-platform-cat8000v."""
-    return [f"{lab.removeprefix('lab-')}-{run}" for lab, run in table]
+    """The test id of each run in a table keyed by (lab, run)."""
+    return [_run_id(lab, run) for lab, run in table]
 
 
 def test_the_count_table_covers_every_published_run(root):
@@ -1710,7 +1736,23 @@ NUMBERS = {
     "Eight": 8,
     "Nine": 9,
     "Ten": 10,
+    "Eleven": 11,
+    "Twelve": 12,
+    "Thirteen": 13,
+    "Fourteen": 14,
+    "Fifteen": 15,
+    "Sixteen": 16,
+    "Seventeen": 17,
+    "Eighteen": 18,
+    "Nineteen": 19,
+    "Twenty": 20,
 }
+
+
+def test_the_count_words_name_each_number_from_two_to_twenty_once_in_order():
+    """The run count test reads its number from this table, so a word off by one would pass a
+    wrong count once the runs reach it."""
+    assert list(NUMBERS.values()) == list(range(2, 21))
 
 
 def test_the_readme_counts_the_live_runs_its_table_lists(root):
