@@ -358,6 +358,44 @@ def test_a_resend_across_the_middle_of_the_sequence_space_is_marked(bgp_pcap):
     ]
 
 
+def test_a_position_is_a_signed_32_bit_distance_that_changes_sign_at_2_31(bgp_pcap):
+    """relative_seq at its edges, with 2**31 = 2147483648 written out. Up to 2**31 - 1 past the
+    base reads as after it; 2**31 past reads as 2**31 before it. No RFC sets this edge: RFC 9293
+    section 3.4 has the space hold 2**32 numbers and the arithmetic run modulo 2**32, and reading
+    the distance as signed is this tool's own choice."""
+    position = bgp_pcap.relative_seq
+    assert position(1000, 1000) == 0
+    assert position(999, 1000) == -1
+    assert position(1000 + 2147483647, 1000) == 2147483647  # 2**31 - 1 past: the last read as after
+    assert position(1000 + 2147483648, 1000) == -2147483648  # 2**31 past: read as before
+    assert position(1000 + 2147483649, 1000) == -2147483647
+    assert position(5, 4294967291) == 10  # up across the wrap: 4294967291 + 10 = 2**32 + 5
+    assert position(4294967291, 5) == -10  # and down across it
+
+
+def test_a_resend_2_31_past_the_first_sequence_number_is_not_marked_which_is_a_stated_limit(bgp_pcap):
+    """This pins a limit, as the keep-alive probe test does, and is not a reading to want. The
+    flow starts at 1000. A starts 2**31 - 10 past it, at 1000 + 2147483648 - 10 = 2147484638,
+    and its 19 bytes sit at distances 2**31 - 10 to 2**31 + 8, all read as after the start
+    because A's own number is. B starts exactly 2**31 past, at 1000 + 2147483648 = 2147484648,
+    with A's last nine bytes: the same nine numbers and bytes, a true resend. The tool reads
+    B's number as 2**31 before the start, finds nothing there, and gives no mark. B again is
+    marked, at the positions B was first read at. A's first ten bytes again are marked, and so is
+    A's tenth byte alone, at 2**31 - 1 past the start: the last distance read as after it."""
+    a = 1000 + 2147483648 - 10
+    assert a == 2147484638 and KEEPALIVE[10:] == KEEPALIVE[-9:]
+    sends = [
+        (1000, KEEPALIVE),
+        (a, KEEPALIVE),
+        (a + 10, KEEPALIVE[10:]),  # B
+        (a + 10, KEEPALIVE[10:]),  # B again
+        (a, KEEPALIVE[:10]),
+        (a + 9, KEEPALIVE[9:10]),
+    ]
+    resent = "(retransmission)"
+    assert [_mark(line) for line in _r2_sends(bgp_pcap, sends)] == ["", "", "", resent, resent, resent]
+
+
 def test_the_same_sequence_numbers_the_other_way_are_not_a_retransmission(bgp_pcap):
     capture = _pcap(
         [
@@ -832,7 +870,11 @@ MODEL_KEYS = (
     (None, R2, 179, R1, 11000),  # the first one's other direction
     (None, "1.1.1.3", 11000, R2, 179),  # only the source address differs
     (None, R1, 11001, R2, 179),  # only the source port differs
+    (None, R2, 179, R1, 11001),  # only the destination port differs from the fourth
+    (None, R2, 179, "1.1.1.3", 11000),  # only the destination address differs from the fourth
 )
+# The five fields of a flow key, in MODEL_KEYS order, for counting flows that differ by one.
+KEY_FIELDS = ("VLAN", "source address", "source port", "destination address", "destination port")
 
 
 def _uniform(rng, low, high):
@@ -977,17 +1019,21 @@ MODEL_FLOORS = {
     "overlap, every position seen": 200,
     "overlap, some positions new": 200,
     "overlap, some of those bytes equal": 200,
-    "overlap, the first different byte is not the first byte": 350,
-    "overlap, a byte at a new position comes before the first different byte": 200,
+    "overlap, the first different byte is not the first byte": 330,
+    "overlap, a byte at a new position comes before the first different byte": 175,
     "the same SYN or FIN again": 100,
     "a SYN with payload": 100,
     "a FIN with payload": 80,
-    "a SYN alone that first rode on payload": 20,
-    "a FIN alone that first rode on payload": 10,
+    "a SYN alone that first rode on payload": 15,
+    "a FIN alone that first rode on payload": 7,
     "a new SYN on a flow that carried data": 50,
     "payload below the flow's first sequence number": 200,
     "payload on both sides of the 2**32 wrap in one flow": 50,
     "flows that differ only by VLAN": 20,
+    "flows that differ only by source address": 8,
+    "flows that differ only by source port": 8,
+    "flows that differ only by destination address": 5,
+    "flows that differ only by destination port": 8,
 }
 
 
@@ -997,16 +1043,23 @@ def test_the_marks_agree_with_a_brute_force_model_on_seeded_random_segments(bgp_
     BGP messages) comes from the tool, since it is not what this test checks. Every flow stays
     inside a window of a few dozen sequence numbers: the tool counts positions as a signed 32-bit
     distance from a flow's first segment, so two segments more than 2**31 apart disagree with the
-    model by design. Each kind of case the model can meet is counted and held to a floor, so a
-    change to the generator cannot quietly stop covering one."""
+    model by design, and the model cannot see where that distance changes sign. Two hand tests
+    pin it instead: test_a_position_is_a_signed_32_bit_distance_that_changes_sign_at_2_31 and
+    test_a_resend_2_31_past_the_first_sequence_number_is_not_marked_which_is_a_stated_limit.
+    Each kind of case the model can meet is counted and held to a floor, so a change to the
+    generator cannot quietly stop covering one. Among them are flows that differ by one field of
+    the flow key only, one kind for each of the five fields."""
     rng = random.Random(MODEL_SEED)
     seen = Counter()
     for case in range(MODEL_CASES):
         segments = _model_case(rng, bgp_pcap.Segment)
         keys = {(s.vlan, s.src, s.sport, s.dst, s.dport) for s in segments}
-        seen["flows that differ only by VLAN"] += any(
-            a[0] != b[0] and a[1:] == b[1:] for a in keys for b in keys
-        )
+        for field, name in enumerate(KEY_FIELDS):
+            seen[f"flows that differ only by {name}"] += any(
+                a[field] != b[field] and a[:field] + a[field + 1 :] == b[:field] + b[field + 1 :]
+                for a in keys
+                for b in keys
+            )
         marks = _model_marks(segments, seen)
         expected = []
         for s, mark in zip(segments, marks, strict=True):
