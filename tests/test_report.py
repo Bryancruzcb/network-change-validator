@@ -1157,13 +1157,17 @@ def test_when_the_put_back_fails_too_the_new_report_md_stays_and_the_renames_err
     assert _files(out) == {"report.json": OLD["report.json"], "report.md": _written(report_md)}
 
 
-def test_an_interrupt_at_the_second_rename_is_not_put_back(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "error", [pytest.param(KeyboardInterrupt, id="Ctrl-C"), pytest.param(RuntimeError, id="another error")]
+)
+def test_an_error_at_the_second_rename_that_is_not_a_file_error_is_not_put_back(tmp_path, monkeypatch, error):
     """Only a file error is put back. Ctrl-C can come just after the rename has returned, and a
-    put-back then would leave the previous report.md beside the new report.json. So an interrupt
-    leaves the new report.md beside the previous report.json, and no temporary file."""
+    put-back then would leave the previous report.md beside the new report.json. So an interrupt,
+    like any error that is not an OSError, leaves the new report.md beside the previous
+    report.json, and no temporary file."""
     out = _old_pair(tmp_path / "out")
-    asked = _second_rename_refused(monkeypatch, error=KeyboardInterrupt)
-    with pytest.raises(KeyboardInterrupt):
+    asked = _second_rename_refused(monkeypatch, error=error)
+    with pytest.raises(error):
         write_report(out, "demo", [FINDING], SOME)
     _, report_md = ncv_report.report_texts("demo", [FINDING], SOME)
     assert _files(out) == {"report.json": OLD["report.json"], "report.md": _written(report_md)}
@@ -1271,6 +1275,19 @@ def test_a_put_back_report_md_that_was_a_symbolic_link_is_a_plain_file_and_its_t
     assert not (out / "report.md").is_symlink()
     assert _tree(out) == {"report.json": {"kept.txt": b"kept\n"}, "report.md": OLD["report.md"]}
     assert kept.read_bytes() == OLD["report.md"]
+
+
+def test_a_report_md_that_links_to_a_file_that_is_not_there_counts_as_none_and_is_not_put_back(tmp_path):
+    """Reading through the link finds no file, so there are no bytes to put back. The new report.md
+    is removed, and the link, which the first rename replaced, does not come back."""
+    out = tmp_path / "out"
+    (out / "report.json").mkdir(parents=True)
+    (out / "report.json" / "kept.txt").write_bytes(b"kept\n")
+    _link(out / "report.md", tmp_path / "not-there.md")
+    with pytest.raises(OSError):
+        write_report(out, "demo", [FINDING], SOME)
+    assert _tree(out) == {"report.json": {"kept.txt": b"kept\n"}}
+    assert not (tmp_path / "not-there.md").exists()
 
 
 @pytest.mark.parametrize("name", ["report.json", "report.md"])

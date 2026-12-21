@@ -378,6 +378,10 @@ def _assert_every_name_is_accounted_for(intent: dict[str, Any], pre: dict, post:
         ("Current configuration : \u0661\u0662 bytes", False),
         ("Current configuration : \uff11\uff12 bytes", False),
         ("Current configuration : 12\u0663 bytes", False),
+        ("Current configuration : many bytes", False),
+        ("Current configuration : +4321 bytes", False),
+        ("Current configuration : 4 321 bytes", False),
+        ("Current configuration :  bytes", False),
     ],
 )
 def test_the_second_reading_leaves_out_the_size_line_only_with_ascii_digits(line, left_out):

@@ -394,7 +394,7 @@ def test_a_capture_stopped_at_the_end_is_not_stopped_again_on_exit(root, tmp_pat
     assert "no packet timeline" not in log
 
 
-NO_TIMELINE = "no packet timeline: link_pcap.py exited 2, and {}-pcap.txt holds what it printed instead"
+NO_TIMELINE = "no packet timeline: link_pcap.py exited {}, and {}-pcap.txt holds what it printed instead"
 
 
 @pytest.mark.parametrize(("ending", "code"), [("cap_stop; lab_finish", 0), ("exit 1", 1)])
@@ -411,11 +411,27 @@ def test_a_capture_link_pcap_refuses_gets_one_step_that_says_so_and_the_run_keep
         root, tmp_path, FAKE_CAP + f'cap_start "ip proto 89"; {ending}', {"T_PCAP": str(not_a_pcap)}
     )
     assert result.returncode == code
-    step = NO_TIMELINE.format(tmp_path / "out")
+    step = NO_TIMELINE.format(2, tmp_path / "out")
     log = _log(tmp_path)
     assert (log.count(step), result.stdout.count(step)) == (1, 1)
     assert (tmp_path / "out-pcap.txt").read_text(encoding="utf-8") == "link_pcap.py: not a pcap file\n"
     assert log.index("link_pcap.py: not a pcap file") < log.index(step)
+
+
+def test_cap_stop_says_so_for_any_exit_of_link_pcap_py_but_0(root, tmp_path):
+    """A tool that crashes exits 1, not the 2 of a refusal, and what it printed lands in the run's
+    -pcap.txt all the same. A stand-in for link_pcap.py prints one line and exits 1."""
+    here = tmp_path / "lab"
+    here.mkdir()
+    stand_in = 'import sys\n\nprint("link_pcap.py: stopped")\nsys.exit(1)\n'
+    (here / "link_pcap.py").write_text(stand_in, encoding="utf-8")
+    script = FAKE_CAP + 'cap_start "ip proto 89"; cap_stop; lab_finish'
+    result = _bash(root, tmp_path, script, _pcap_env(root, T_HERE=str(here)))
+    assert result.returncode == 0
+    step = NO_TIMELINE.format(1, tmp_path / "out")
+    log = _log(tmp_path)
+    assert (log.count(step), result.stdout.count(step)) == (1, 1)
+    assert (tmp_path / "out-pcap.txt").read_text(encoding="utf-8") == "link_pcap.py: stopped\n"
 
 
 # Each run script ends with cap_stop whether or not a capture started, so with none running it

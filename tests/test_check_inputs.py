@@ -9,11 +9,13 @@ file here holds a made-up secret there, and the line printed must not hold it.
 
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 import sys
 
 import pytest
+import yaml
 from test_lab_scripts import _load_script
 
 SECRET = "made-up-SECRET-value"
@@ -67,6 +69,12 @@ BAD_INTENTS = [
         id="a wrong oper_status",
     ),
     pytest.param(GOOD_START + f"{SECRET}: 1\n", "unknown field(s)", id="an unknown field"),
+    # The loader's message would put the second line of this name on a line of its own.
+    pytest.param(
+        GOOD_START + f'"first line\\n{SECRET}": 1\n',
+        "a value it refused",
+        id="an unknown field that holds a line end",
+    ),
     pytest.param(
         GOOD_START + f"interfaces:\n  - device: {SECRET}\n    name: Gi1\n",
         "interfaces[0].device: a device not declared in devices",
@@ -76,6 +84,16 @@ BAD_INTENTS = [
         GOOD_START + f"routes:\n  - device: R1\n    prefix: {SECRET}\n",
         "routes[0].prefix: invalid network prefix",
         id="a bad prefix",
+    ),
+    pytest.param(
+        GOOD_START + f"adjacencies:\n  - device: R1\n    protocol: {SECRET}\n    neighbor: 10.0.0.2\n",
+        "adjacencies[0].protocol: only bgp and ospf adjacencies are supported",
+        id="an unknown protocol",
+    ),
+    pytest.param(
+        GOOD_START + f"adjacencies:\n  - device: R1\n    neighbor: 10.0.0.2\n    vrf: {SECRET}\n",
+        "adjacencies[0].vrf: ospf adjacencies have no vrf",
+        id="a field the protocol does not take",
     ),
     pytest.param("intent_id: t\ndevices:\n\t- R1\n", "not valid YAML at line 3, column 1", id="a tab indent"),
     pytest.param(
@@ -96,6 +114,12 @@ BAD_INTENTS = [
         id="a tag YAML will not build",
     ),
     pytest.param(f"intent_id: t\x01{SECRET}\n", "not valid YAML", id="a character YAML refuses"),
+    # YAML reads this as a date and stops with a ValueError of its own, which names no file.
+    pytest.param(
+        GOOD_START + f"since: 2001-13-45\nnote: {SECRET}\n",
+        "ncv's loader stopped with ValueError",
+        id="a date YAML cannot build",
+    ),
     pytest.param(
         b"intent_id: t\xff\ndevices: [R1]\n", "not UTF-8 text: byte 13 does not decode", id="not UTF-8"
     ),
@@ -114,6 +138,50 @@ def test_an_intent_the_loader_refuses_gives_one_line_with_the_reason_and_nothing
     assert SECRET not in err
 
 
+def test_any_other_error_of_the_loader_gives_its_type_and_none_of_its_text(root, check):
+    """The run could not read an intent whose loader stops for any reason, as YAML does with a
+    RecursionError on a file nested too deep. The line names the kind of error and nothing else."""
+
+    def stops(path):
+        raise RuntimeError(f"stopped while reading {SECRET}")
+
+    intent, expect = _pair(root, "iosv")
+    assert check.problems(intent, expect, stops, yaml.YAMLError) == [
+        f"check_inputs.py: {intent}: {NOT_AN_INTENT} (ncv's loader stopped with RuntimeError)"
+    ]
+
+
+def test_a_complaint_of_the_loader_in_other_words_that_quotes_a_value_is_not_printed(check):
+    """The loader quotes a value in two complaints today, and each has its rule. A complaint it may
+    gain later that quotes one the same way loses the value too."""
+    error = ValueError(f"intent.yaml.devices[0]: {SECRET!r} is too long")
+    reason = check.intent_reason("intent.yaml", error, yaml.YAMLError)
+    assert reason == "devices[0]: a value it refused"
+
+
+def test_each_value_the_loader_puts_in_a_complaint_is_one_this_tool_takes_out(root):
+    """check_inputs.py prints the loader's own words for a complaint, so a complaint that holds a
+    value from the file needs a rule here that takes the value out. This reads the loader's source:
+    each message it raises, and the names each one formats. The four that hold a value from the
+    file are the unknown field names, the undeclared device, the bad prefix, and YAML's own error,
+    and each has a bad intent above. Every other name is the place in the file or a fixed word:
+    `protocol` is formatted only once it is known to be ospf or bgp. A complaint that formats a new
+    name fails here, so it cannot start printing a value unseen."""
+    tree = ast.parse((root / "src" / "ncv" / "intent.py").read_text(encoding="utf-8"))
+    messages = [node.exc for node in ast.walk(tree) if isinstance(node, ast.Raise)]
+    formatted = set()
+    for raised in messages:
+        assert isinstance(raised, ast.Call) and isinstance(raised.func, ast.Name), ast.dump(raised)
+        assert raised.func.id == "ValueError" and len(raised.args) == 1, ast.dump(raised)
+        for part in ast.walk(raised.args[0]):
+            if isinstance(part, ast.FormattedValue):
+                formatted |= {name.id for name in ast.walk(part.value) if isinstance(name, ast.Name)}
+    places_and_fixed_words = {"where", "loc", "path", "field_name", "protocol", "empty"}
+    helpers = {"sorted", "map", "str", "ADJACENCY_FIELDS"}
+    assert len(messages) == 14
+    assert formatted - places_and_fixed_words - helpers == {"unknown", "device", "prefix", "exc"}
+
+
 BAD_EXPECT_FILES = [
     pytest.param(f"V_ADJ R1 ospf.neighbors.x\nV_ADJ {SECRET}\n", "line 2", id="two fields"),
     pytest.param(f"# a comment\n\nV_ADJ R1 a {SECRET}  # four\n", "line 3", id="four fields"),
@@ -130,6 +198,13 @@ def test_an_expect_line_the_reader_refuses_is_named_by_its_number_and_not_quoted
     reason = f"{where}: expected '<policy> <device> <path>'"
     assert err == f"check_inputs.py: {expect}: {NOT_AN_EXPECT_FILE} ({reason})\n"
     assert SECRET not in err
+
+
+def test_an_error_of_the_expect_reader_in_other_words_is_not_printed(check):
+    """The reader has one complaint today. Words it may gain later are not printed either, since
+    they could quote the line."""
+    error = ValueError(f"expect.txt:1: a new complaint about {SECRET}")
+    assert check.expect_reason("expect.txt", error) == "check_findings.py's reader refused it"
 
 
 def test_an_expect_file_that_is_not_utf_8_is_refused_by_byte_number(root, check, capsys, tmp_path):

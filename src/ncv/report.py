@@ -81,12 +81,13 @@ def write_report(
     cannot read the previous report.md. If the second rename fails, the previous report.md is
     put back before that error is raised: its bytes go to the temporary file, which is renamed
     into place, so it comes back as a new plain file even where it was a symbolic link. With
-    no previous report.md, the new one is removed. If putting it back fails too, the new
-    report.md stays beside the previous report.json. So it does when the run is killed or
-    interrupted between the two renames. No report is ever left empty or cut short. The
-    temporary files are removed when the run ends, by an error or not. A run that is killed
-    can leave one, and the next run removes it. A rename replaces a report that is a symbolic
-    link with a plain file, and leaves the file the link points to as it was.
+    no previous report.md, the new one is removed. A report.md that is a symbolic link to a
+    file that is not there counts as none, so that link is not put back. If putting it back
+    fails too, the new report.md stays beside the previous report.json. So it does when the run
+    is killed or interrupted between the two renames. No report is ever left empty or cut
+    short. The temporary files are removed when the run ends, by an error or not. A run that is
+    killed can leave one, and the next run removes it. A rename replaces a report that is a
+    symbolic link with a plain file, and leaves the file the link points to as it was.
     """
     report_json, report_md = report_texts(intent_id, findings, not_checked)
     root = Path(out_dir)
