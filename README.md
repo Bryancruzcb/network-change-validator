@@ -71,10 +71,11 @@ python3 -m ncv diff fixtures/pre fixtures/pre --intent intents/demo.yaml --repor
 # exit 0, zero findings
 ```
 
-The report `ncv` wrote for the failing pair (also
+Below is the report `ncv` wrote for the failing pair (also
 [docs/artifacts/demo-report.md](docs/artifacts/demo-report.md)). Each value it read from the
-intent or a snapshot is a code span: the intent id in the title, each device and path, each
-value a reason quotes, and each name and status in the notes. Its own words are plain text:
+intent or a snapshot is a code span: the intent id in the title, each device, each value a
+reason quotes, and each name and status in the notes. Each path is one code span too, because
+a path can hold a name it read. The rest is its own words, as plain text:
 
 ```markdown
 # Change validation — `demo-campus-core`
@@ -271,17 +272,17 @@ What the interface note cannot see:
   `(blank)`, as plain text, in the title, the table, and the notes. A status that holds the
   note's own words, such as `not reported`, still reads apart from them: the status is a
   code span and the note's words are not.
-- Every value in `report.md` is a code span, so on GitHub it shows as the text it holds. A
-  name such as `@name`, `#1`, `$x$`, or `[ ] x` does not become a mention, an issue link,
-  math, or a checkbox, and a URL does not become a link. This was tried through GitHub's
-  Markdown API with made-up values on 2026-12-20: 58 values, then 122 more, in both of the
-  API's modes (plain Markdown, and GitHub Flavored Markdown with a repository as context).
-  Each value stayed inside its code span, and the title, the table, and the lists kept their
-  shape. The one exception was a run of 80 or more backticks: GitHub reads no code span
-  fence longer than 80 backticks. So ncv cuts a run of more than 32 backticks to 32. In the
-  GitHub Flavored mode, a code span that holds a colour such as `#0969DA` shows a small
-  colour swatch after it. The swatch is not a link or a mention. The API is not a page
-  GitHub serves, so a file view or a job summary was not tried this way.
+- Every value that has something to show is a code span in `report.md`, so on GitHub it shows
+  as the text it holds. A name such as `@name`, `#1`, `$x$`, or `[ ] x` does not become a
+  mention, an issue link, math, or a checkbox, and a URL does not become a link. This was tried
+  through GitHub's Markdown API with made-up values on 2026-12-20: 58 values, then 122 more, in
+  both of the API's modes (plain Markdown, and GitHub Flavored Markdown with a repository as
+  context). Each value stayed inside its code span, and the title, the table, and the lists
+  kept their shape. The one exception was a run of 80 or more backticks: GitHub reads no code
+  span fence longer than 80 backticks. So ncv cuts a run of more than 32 backticks to 32. In
+  the GitHub Flavored mode, a code span that holds a colour such as `#0969DA` shows a small
+  colour swatch after it. The swatch is not a link or a mention. The API is not a page GitHub
+  serves, so a file view or a job summary was not tried this way.
 
 The section is not a list of everything ncv leaves out. The OSPF DR and BDR roles and the BGP
 TCP ports in the live-lab notes below are two things no part of a report covers.

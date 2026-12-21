@@ -4,6 +4,8 @@ The second reading works out the not_checked notes, the V_OPER findings, and the
 from an intent and two snapshots by its own code. Three kinds of test hold ncv to it: seeded random
 cases in memory, seeded random cases through `ncv diff` with files, and a recount of every
 published run against its checked-in report and the tables pinned in tests/test_lab_evidence.py.
+One more test holds the two code span writers to each other on values with backticks, which the
+random snapshots do not hold.
 
 The random snapshots are ones the loader accepts. Their config text is made up, and no assertion
 here prints a config line: each one compares counts, names, statuses, or a case number.
@@ -23,6 +25,7 @@ import second_reading as second
 import yaml
 from test_lab_evidence import SECOND_PLATFORM, UNNAMED_CONFIG_CHANGES, UNNAMED_STATUS_CHANGES
 
+from ncv import report as ncv_report
 from ncv.cli import main
 from ncv.intent import ConfigRule, Intent, InterfaceRule
 from ncv.policy import evaluate
@@ -374,6 +377,66 @@ def test_the_second_reading_imports_nothing_from_ncv_and_reads_ncvs_sections():
     imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     assert sorted(name for name in imported if name.split(".")[0] == "ncv") == []
     assert second.SECTIONS == SECTIONS
+
+
+# The names and statuses of the random snapshots below hold no backtick. So the two code span
+# writers, ncv's and the second reading's, are held to each other here on what only a backtick
+# brings: the length of the fence, the space inside each end, and the cut of a long run.
+SPAN_VALUES = [
+    "r1",
+    "`",
+    "``",
+    "`a",
+    "a`",
+    "`a`",
+    "a`b",
+    "a`b``c```d",
+    "` `",
+    " ` ",
+    "`\u200b",
+    "\u00a0`a`\u00a0",
+    "a|b",
+    "`|`",
+    "|`",
+    "a\\|b",
+    "a\\",
+    "\\`",
+    "",
+    " ",
+    "\u200b",
+    "x\ny",
+    *("`" * run for run in (31, 32, 33, 34, 79, 80, 81, 1000)),
+    *(f"R{'`' * run}1" for run in (31, 32, 33, 34, 80, 1000)),
+    *(f"{'`' * run} {'`' * run}" for run in (32, 33, 80)),
+    f"{'`' * 40}\u200b{'`' * 40}",
+    f"a{'`' * 33}",
+    f"{'`' * 33}a",
+]
+SPAN_ALPHABET = ["`"] * 12 + ["|", "\\", " "] * 4 + list("ab$@#-1.")
+SPAN_ALPHABET += ["\t", "\n", "\u200b", "\u202e", "\u00a0", "\ud800", "\u2028"]
+RANDOM_SPANS = 3000
+
+
+def test_the_second_readings_code_span_is_ncvs_on_backticks_pipes_and_long_runs():
+    rng = random.Random("code spans")
+    values = list(SPAN_VALUES)
+    for _ in range(RANDOM_SPANS):
+        values.append("".join(rng.choice(SPAN_ALPHABET) for _ in range(rng.randint(0, 12))))
+    # Long runs, built on purpose: a value drawn from the alphabet never holds 33 backticks in a row.
+    for _ in range(200):
+        pieces = [rng.choice(["`" * rng.randint(1, 100), "a", " ", "|", "\u200b"]) for _ in range(5)]
+        values.append("".join(pieces))
+    for value in values:
+        for blank in ("(blank)", "(blank name)"):
+            for cell in (False, True):
+                ours = ncv_report._code(value, blank=blank, cell=cell)
+                assert second._span(value, blank, cell=cell) == ours, (value, cell)
+    # The values reach each thing the writers do, so the comparison is not of plain names alone.
+    written = [ncv_report._code(value, blank="(blank)", cell=True) for value in values]
+    assert sum(text == "(blank)" for text in written) > 50
+    assert sum(text.startswith("`` ") or text.startswith("``` ") for text in written) > 200
+    assert sum("\\|" in text for text in written) > 200
+    assert sum(text.startswith("`" * 33) for text in written) > 50
 
 
 def test_ncvs_report_texts_are_the_second_readings_on_random_snapshots_in_memory():

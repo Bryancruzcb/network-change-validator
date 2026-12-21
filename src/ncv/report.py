@@ -34,9 +34,10 @@ MAX_LISTED = 20
 _ConfigEntry = ConfigChange | ConfigNotCompared
 _InterfaceEntry = InterfaceChanges | InterfacesNotCompared
 
-# GitHub reads no run of more than 80 backticks as the fence of a code span, so a value holding a
-# longer run would break out of its code span there. markdown-it-py reads any length, so no test
-# that parses can see this. Every run longer than this is cut to this length before the fence is
+# GitHub reads no run of more than 80 backticks as the fence of a code span. The fence is one
+# backtick longer than the longest run in the value, so a value holding a run of 80 or more would
+# break out of its code span there. markdown-it-py reads any length, so no test that parses can
+# see this. Every run longer than MAX_BACKTICK_RUN is cut to that length before the fence is
 # measured. report.json keeps the exact value.
 MAX_BACKTICK_RUN = 32
 _LONG_RUN = re.compile("`{" + str(MAX_BACKTICK_RUN + 1) + ",}")

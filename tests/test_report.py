@@ -60,7 +60,7 @@ def test_report_quotes_what_it_read_as_code_spans_and_keeps_json_evidence(tmp_pa
     md = (tmp_path / "report.md").read_text(encoding="utf-8").split("\n")
     assert md[0] == "# Change validation — `demo # injected`"
     assert "| V\\_DRIFT | `r\\|1` | `config` | `line break \\| <script>` |" in md
-    assert "# injected" not in md
+    assert [line for line in md if line.lstrip().startswith("#")] == [md[0]]
 
 
 def test_report_records_the_format_and_tool_that_produced_it(tmp_path):
@@ -926,6 +926,34 @@ def test_a_blank_device_path_value_or_intent_id_reads_as_its_placeholder():
     lines = markdown.split("\n")
     assert lines[0] == "# Change validation — (blank)"
     assert "| V\\_OPER | (blank name) | (blank) | (blank) must be up |" in lines
+
+
+def test_ncvs_own_words_get_a_backslash_or_an_entity_for_each_markup_character():
+    """No value ncv read reaches `_escape` any more, and none of ncv's wordings holds most of these
+    characters. So each character it escapes is pinned here as exact text, one at a time."""
+    escaped = {
+        "\\": "\\\\",
+        "`": "\\`",
+        "*": "\\*",
+        "_": "\\_",
+        "[": "\\[",
+        "]": "\\]",
+        "|": "\\|",
+        "#": "\\#",
+        "~": "\\~",
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\n": " ",
+        "\u200b": " ",
+        "\u2028": " ",
+        "\ud800": " ",
+        "'": "'",
+        '"': '"',
+    }
+    for char, shown in escaped.items():
+        assert ncv_report._escape(f"a{char}b") == f"a{shown}b", repr(char)
+    assert ncv_report._escape("&#x41; <b>\\|</b>") == "&amp;\\#x41; &lt;b&gt;\\\\\\|&lt;/b&gt;"
 
 
 def test_a_pipe_gets_a_backslash_only_inside_a_table_cell():

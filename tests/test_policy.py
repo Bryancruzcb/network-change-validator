@@ -1022,6 +1022,114 @@ def test_each_reason_comes_in_parts_that_spell_it_and_quote_exactly_the_values_r
     assert {part.text for part in parts if isinstance(part, Words)} <= WORDINGS
 
 
+# Text an intent or a snapshot can hold that a check on a reason's parts could trip on: nothing at
+# all, a `$`, backticks, pipes, braces, markup, and characters that break a line. The loader takes
+# most of them as a name, a vrf, a config line, or a status. The others reach evaluate only from an
+# intent or a snapshot built in code.
+HOSTILE_VALUES = [
+    "",
+    " ",
+    "  x  ",
+    "$",
+    "$x$",
+    "a$",
+    "$a",
+    "`",
+    "`a`",
+    "`" * 100,
+    "|",
+    "a|b",
+    "\\",
+    "\\|",
+    "{}",
+    "{0}",
+    "{}{}",
+    "%s",
+    "@octocat",
+    "#1",
+    "[ ] x",
+    "x\ny",
+    "\x00",
+    "\u200b",
+    "\ud800",
+    "None",
+]
+
+
+def every_wording(value):
+    """An intent and a post snapshot that reach all 17 wordings, with `value` in each place a
+    reason quotes text: the neighbor, the link, the vrf, the prefix, the route's protocol, the
+    interface, its status, and the config line. r1 holds the current shapes and r2 the flat ones
+    with no running-config. The intent's third device is in no snapshot. The forbidden line is
+    r1's one config line as ncv reads it, so it is found whatever spaces the value holds."""
+    link, vrf = value or "e", value or "d"
+    running = f"hostname {value}"
+    intent = Intent(
+        value,
+        1,
+        ("r1", "r2", "gone"),
+        adjacencies=(
+            Adjacency("r1", "ospf", value),
+            Adjacency("r1", "ospf", value, interface=link),
+            Adjacency("r2", "ospf", value),
+            Adjacency("r2", "bgp", value),
+            Adjacency("r2", "bgp", value, remote_as=7),
+            Adjacency("r1", "bgp", value, vrf=vrf),
+            Adjacency("r1", "bgp", value, vrf=vrf, remote_as=7),
+        ),
+        routes=(Route("r1", vrf, value, "ospf"), Route("r2", vrf, value, "ospf")),
+        interfaces=(
+            InterfaceRule("r1", value, max_in_errors=1, max_crc=1),
+            InterfaceRule("r2", value, max_crc=1),
+            InterfaceRule("r1", value, oper_status="up"),
+            InterfaceRule("r2", value, oper_status="up"),
+        ),
+        must_include=(ConfigRule("r1", (f"ntp {value}",)), ConfigRule("r2", (value,))),
+        must_absent=(ConfigRule("r1", (running.splitlines()[0].strip(),)),),
+    )
+    post = {
+        "ospf": {
+            "r1": {"interfaces": {link: {"neighbors": {value: {"state": "INIT"}}}}},
+            "r2": {"neighbors": {value: {"state": "INIT"}}},
+        },
+        "bgp": {
+            "r1": {"vrfs": {vrf: {"neighbors": {value: {"state": "Idle"}}}}},
+            "r2": {"neighbors": {value: {"state": "Idle"}}},
+        },
+        "routing": {"r2": {"vrfs": {vrf: {"routes": {value: {"protocol": value}}}}}},
+        "interface": {
+            "r1": {"interfaces": {value: {"in_errors": 2, "crc": 2, "oper_status": f"x{value}"}}},
+            "r2": {"interfaces": {value: {}}},
+        },
+        "config": {"r1": {"running": running}},
+    }
+    return intent, post
+
+
+def _shape(finding):
+    """A reason's wording with each value left out: its Words in order, and None for a value."""
+    return tuple(part.text if isinstance(part, Words) else None for part in finding.why_parts)
+
+
+@pytest.mark.parametrize("value", HOSTILE_VALUES)
+def test_no_value_an_intent_or_a_snapshot_holds_makes_evaluate_refuse_a_reason(value):
+    """A finding refuses parts it could not write safely, and a refusal inside evaluate would stop
+    `ncv diff` with no report. So every wording is built here with text a check could trip on, and
+    each one still gives its finding: the same 17 wordings, with the values exactly as read."""
+    plain = [(case.values[0], case.values[1]) for case in WORDING_CASES]
+    wordings = {_shape(f) for plain_intent, snap in plain for f in evaluate(plain_intent, snap, snap)}
+    assert len(wordings) == 17
+    intent, post = every_wording(value)
+    findings = evaluate(intent, post, post)
+    assert len(findings) == 17 and {_shape(f) for f in findings} == wordings
+    link, vrf = value or "e", value or "d"
+    read = {value, link, vrf, "r1", "ospf", "up", f"x{value}", f"ntp {value}", "1", "2", "7"}
+    read |= set(intent.must_absent[0].lines)
+    for finding in findings:
+        assert policy._join(finding.why_parts) == finding.why
+        assert {part for part in finding.why_parts if isinstance(part, str)} <= read, finding.why
+
+
 def test_every_finding_on_the_demo_fixtures_comes_in_parts(demo_intent, pre_snapshot, post_snapshot):
     """A reason added later with a bare why would be written as one code span, and nobody would
     notice. So every finding evaluate gives has its parts."""
@@ -1056,6 +1164,7 @@ def test_a_bare_why_needs_no_parts():
         pytest.param("is ", (Words("is "), None), "must be a str or Words", id="none"),
         pytest.param("is down", (Words(""), "is down"), "must hold text", id="empty-words"),
         pytest.param("is down", (Words(None), "is down"), "must hold text", id="words-holding-none"),
+        pytest.param("5 down", (Words(5), " down"), "must hold text", id="words-holding-a-number"),
         pytest.param("is down", ("is ", "down"), "two values side by side", id="two-values"),
         pytest.param(
             "is down", (Words("i"), "s", "", Words(" down")), "side by side", id="empty-value-between"

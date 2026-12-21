@@ -20,9 +20,10 @@ import unicodedata
 from typing import Any
 
 import pytest
+from test_policy import HOSTILE_VALUES, every_wording
 
 from ncv import report as ncv_report
-from ncv.policy import Finding, Words
+from ncv.policy import Finding, Words, evaluate
 from ncv.report import MAX_BACKTICK_RUN, report_texts
 from ncv.unchecked import (
     ConfigChange,
@@ -144,8 +145,9 @@ def test_a_blank_value_reads_as_its_placeholder_text_in_a_list_and_a_cell(value)
 
 def test_ncvs_words_in_a_reason_read_back_as_the_same_text_and_text_only():
     """No value ncv reads reaches `_escape` any more, so it is tried here with what ncv's words
-    would need it for if a wording ever held markup."""
-    words = "a|b <b> *x* `y` \\ # ~ & [z]"
+    would need it for if a wording ever held markup: a pipe, HTML, emphasis of both kinds, a code
+    span, strikethrough, an entity, a link, and an image."""
+    words = "a|b <b> *x* _y_ `z` \\ # ~~s~~ &amp; [l](u) ![i](j)"
     finding = Finding("V_OPER", "R1", "p", None, None, words, "look", why_parts=(Words(words),))
     _, markdown = report_texts("demo", [finding], NotChecked((), (), ()))
     children = _children(markdown)
@@ -256,4 +258,34 @@ def test_a_report_of_random_values_reads_as_its_twin_of_plain_values(seed):
     expected = [_cleaned(value) for value in _in_order(intent_id, values)]
     assert _code_contents(markdown) == [value for value in expected if value]
     twin = _report(["x" if _cleaned(value) else "" for value in values], "x" if _cleaned(intent_id) else "")
+    assert _stream(markdown) == _stream(twin)
+
+
+def _twin(finding: Finding) -> Finding:
+    """The finding with a plain value in place of each one it read, and a blank one where the
+    value cleans to nothing. Its policy and ncv's words are kept."""
+    parts = tuple(
+        part if isinstance(part, Words) else "x" if _cleaned(part) else "" for part in finding.why_parts
+    )
+    why = "".join(part.text if isinstance(part, Words) else part for part in parts)
+    device, path = ("x" if _cleaned(value) else "" for value in (finding.device, finding.path))
+    return Finding(finding.policy_id, device, path, None, None, why, "look", why_parts=parts)
+
+
+@pytest.mark.parametrize("value", HOSTILE_VALUES)
+def test_every_wording_evaluate_gives_reads_as_its_twin_of_plain_values(value):
+    """The random reports above hold findings built here by hand. These come from evaluate: all 17
+    wordings, each quoting `value`. The table reads as its twin's, and the code spans hold the
+    intent id, then each finding's device, path, and the values its reason quotes, in order."""
+    intent, post = every_wording(value)
+    findings = evaluate(intent, post, post)
+    assert len(findings) == 17
+    nothing = NotChecked((), (), ())
+    _, markdown = report_texts(intent.intent_id, findings, nothing)
+    quoted = [intent.intent_id]
+    for finding in findings:
+        quoted += [finding.device, finding.path]
+        quoted += [part for part in finding.why_parts if isinstance(part, str)]
+    assert _code_contents(markdown) == [shown for shown in map(_cleaned, quoted) if shown]
+    _, twin = report_texts("x" if _cleaned(value) else "", [_twin(f) for f in findings], nothing)
     assert _stream(markdown) == _stream(twin)
