@@ -1406,14 +1406,21 @@ first published with its intent copied, as step 4 says.
     `height` or `weight`; no suffix rule could stand in for the ordinal, since `ninth` is not
     `nine` plus a suffix. It also searches for each of these phrases, in any case:
 
-        has not (run|been tried)|was not tried|not been tried|no recorded run|still untried|no capture holds|have no capture|No capture has|no capture has held|flat shape|keep the flat shape|the same day|that evening|three sessions|UNVERIFIED|no .?add-r3.? has|do not answer|no answer on ports|on a device|has not happened|never run|only by replay|replay only|by replaying|no lab session
+        has not (run|been tried)|was not tried|not been tried|no recorded run|still untried|no capture holds|have no capture|No capture has|no capture has held|flat shape|keep the flat shape|the same day|that evening|three sessions|UNVERIFIED|no .?add-r3.? has|do not answer|no answer on ports|not yet|only against|mock devices only|so far\)|the only one|in one run|last (two|three) runs|on a device|has not happened|never run|only by replay|replay only|by replaying|no lab session
 
-    The last seven are how this repository says a rule or a prediction has been checked by
-    replay and not in the lab, as it says of the `V_OPER` prediction until a run checks it.
+    The seven from `not yet` to `last (two|three) runs` are how this repository says something
+    has run only on mocks, not yet in the lab, or in only some of the runs so far. The last seven
+    are how it says a rule or a prediction has been checked by replay and not in the lab, as it
+    said of the `V_OPER` prediction until a run checked it.
     `tests/test_lab_scripts.py` holds that list to the one in `sweep.sh`. With no hits it prints
     `no hits` and exits 0. A failed search, for example outside a repository, exits with
     `git grep`'s own status, never as a clean sweep.
-12. After a later change to the decoder, check each published `summary.txt` against the tool
+12. Search for the last published day, for example `git grep -n 2026-12-20 -- . ':!HANDOFF.md'`
+    once a run of a later day is published, and read each hit. Every list of the days must name
+    the new day too, and every sentence that names the last day alone must still be about that
+    day only. On 2026-12-20 this search found a list of days in `check_findings.py` that neither
+    the sweep nor the tests had found.
+13. After a later change to the decoder, check each published `summary.txt` against the tool
     that wrote it, with `.venv/bin/python scripts/lab/regen_summaries.py --check`. It names
     each summary that differs. Rewrite those with the same command without `--check`, never by
     hand: it runs `link_pcap.py` for the 2026-11-21 captures and `bgp_pcap.py` for the

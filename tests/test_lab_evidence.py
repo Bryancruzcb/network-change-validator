@@ -984,6 +984,12 @@ UNNAMED_STATUS_CHANGES = {
 }
 
 
+def _run_ids(table):
+    """Test ids that name each run with its lab day, since two runs on different days share the
+    name second-platform-cat8000v."""
+    return [f"{lab.removeprefix('lab-')}-{run}" for lab, run in table]
+
+
 def test_the_count_table_covers_every_published_run(root):
     published = {(path.parents[1].name, path.parent.name) for path in (root / "fixtures").glob("lab-*/*/pre")}
     assert set(UNNAMED_CONFIG_CHANGES) == published
@@ -1041,7 +1047,7 @@ def test_a_counters_rule_names_four_of_the_five_listed_interfaces_and_no_rule_na
     ]
 
 
-@pytest.mark.parametrize("lab,run", UNNAMED_STATUS_CHANGES, ids=[run for _, run in UNNAMED_STATUS_CHANGES])
+@pytest.mark.parametrize("lab,run", UNNAMED_STATUS_CHANGES, ids=_run_ids(UNNAMED_STATUS_CHANGES))
 def test_a_status_rule_on_each_listed_interface_empties_the_note_and_adds_one_v_oper_each(root, lab, run):
     """Each listed interface gets a rule that wants its pre status, in memory: a counters rule
     on it gains the status, and an interface no rule names gets a status-only rule. The note then
@@ -1067,7 +1073,7 @@ def test_a_status_rule_on_each_listed_interface_empties_the_note_and_adds_one_v_
 
 
 @pytest.mark.parametrize("after", ["post", "restored"])
-@pytest.mark.parametrize("lab,run", UNNAMED_CONFIG_CHANGES, ids=[run for _, run in UNNAMED_CONFIG_CHANGES])
+@pytest.mark.parametrize("lab,run", UNNAMED_CONFIG_CHANGES, ids=_run_ids(UNNAMED_CONFIG_CHANGES))
 def test_each_runs_report_counts_its_unnamed_config_changes_and_names_r2_where_unlisted(
     root, tmp_path, lab, run, after
 ):
@@ -1125,7 +1131,7 @@ def _kind_of_change(line):
     return "acl" if re.match(r"\d+ (deny|permit) ", line) else "other"
 
 
-@pytest.mark.parametrize("lab,run", UNNAMED_CONFIG_CHANGES, ids=[run for _, run in UNNAMED_CONFIG_CHANGES])
+@pytest.mark.parametrize("lab,run", UNNAMED_CONFIG_CHANGES, ids=_run_ids(UNNAMED_CONFIG_CHANGES))
 def test_each_r1_count_is_the_change_the_operator_made(root, lab, run):
     """The README says so: every unnamed line R1 gained is the `shutdown` or a line of the ACL, and
     no run lost one. On 2026-09-18 the one added line is named by a rule, so nothing is left."""

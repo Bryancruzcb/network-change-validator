@@ -654,7 +654,14 @@ def _fixture_runs():
 
 
 def _ids():
-    return [intent.stem.removeprefix("intent-") for intent, _ in _fixture_runs()]
+    """Each run's name, with its lab day in front for a published run, since two runs on
+    different days share the name second-platform-cat8000v."""
+    return [
+        intent.stem.removeprefix("intent-")
+        if intent.parent.name == "intents"
+        else f"{intent.parent.name.removeprefix('lab-')}-{intent.stem.removeprefix('intent-')}"
+        for intent, _ in _fixture_runs()
+    ]
 
 
 @pytest.mark.parametrize("intent,captures", _fixture_runs(), ids=_ids())
