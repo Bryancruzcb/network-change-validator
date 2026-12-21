@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections import Counter
 from copy import deepcopy
@@ -10,8 +11,8 @@ from dataclasses import replace
 import pytest
 
 from ncv import policy
-from ncv.intent import Adjacency, ConfigRule, Intent, InterfaceRule
-from ncv.policy import Finding, evaluate
+from ncv.intent import Adjacency, ConfigRule, Intent, InterfaceRule, Route
+from ncv.policy import Finding, Words, evaluate
 
 
 def test_demo_fixtures_find_five_classes(demo_intent, pre_snapshot, post_snapshot):
@@ -819,3 +820,321 @@ def test_a_section_or_node_of_an_odd_shape_is_missing_evidence_not_an_error(shap
     post = {"ospf": {"r1": {}}, "bgp": {}, "routing": {}, "interface": {}, "config": {}, **ODD_SHAPES[shape]}
     findings = evaluate(ODD_INTENT, post, post)
     assert [(f.policy_id, f.path, f.why) for f in findings] == MISSING_EVIDENCE
+
+
+# Every wording a finding's reason can take, one case each, with the reason as it reads and the
+# values it quotes from the intent or the snapshot, in order. The device is r1 throughout.
+WORDING_IFACE = "Ethernet0/7"
+WORDING_PREFIX = "10.20.0.0/24"
+WORDING_LINE = "ntp server 192.0.2.1"
+
+
+def _wording_intent(**rules):
+    return Intent("wordings", 1, ("r1",), **rules)
+
+
+def _routes_snap(routes):
+    return {"routing": {"r1": {"vrfs": {"default": {"routes": routes}}}}}
+
+
+def _config_snap(running):
+    return {"config": {"r1": {"running": running}}}
+
+
+def _wording_iface(record):
+    return {"interface": {"r1": {"interfaces": {WORDING_IFACE: record}}}}
+
+
+WORDING_CASES = [
+    pytest.param(
+        _wording_intent(),
+        {},
+        "intent device missing from post snapshot",
+        (),
+        id="device-missing",
+    ),
+    pytest.param(
+        _wording_intent(adjacencies=(_ospf_rule(),)),
+        _on({"Ethernet0/1": INIT}),
+        f"required OSPF neighbor {RID} must be listed, and FULL on every interface that lists it",
+        (RID,),
+        id="ospf-every-link",
+    ),
+    pytest.param(
+        _wording_intent(adjacencies=(_ospf_rule("Ethernet0/1"),)),
+        _on({"Ethernet0/1": INIT}),
+        f"required OSPF neighbor {RID} must be FULL on Ethernet0/1",
+        (RID, "Ethernet0/1"),
+        id="ospf-on-an-interface",
+    ),
+    pytest.param(
+        _wording_intent(adjacencies=(_ospf_rule(),)),
+        _ospf_snap({"neighbors": {RID: FLAT_INIT}}),
+        f"required OSPF neighbor {RID} must be FULL",
+        (RID,),
+        id="ospf-no-interface",
+    ),
+    pytest.param(
+        _wording_intent(adjacencies=(Adjacency("r1", "bgp", PEER),)),
+        _bgp_snap({"neighbors": {PEER: {"state": "Idle"}}}),
+        f"required BGP neighbor {PEER} must be Established",
+        (PEER,),
+        id="bgp-bare",
+    ),
+    pytest.param(
+        _wording_intent(adjacencies=(Adjacency("r1", "bgp", PEER, vrf="NCV"),)),
+        _by_vrf(NCV=DOWN),
+        f"required BGP neighbor {PEER} must be Established in vrf NCV",
+        (PEER, "NCV"),
+        id="bgp-vrf",
+    ),
+    pytest.param(
+        _wording_intent(adjacencies=(Adjacency("r1", "bgp", PEER, remote_as=65010),)),
+        _bgp_snap({"neighbors": {PEER: {"state": "Idle"}}}),
+        f"required BGP neighbor {PEER} must be Established with remote AS 65010",
+        (PEER, "65010"),
+        id="bgp-remote-as",
+    ),
+    pytest.param(
+        _wording_intent(adjacencies=(Adjacency("r1", "bgp", PEER, vrf="NCV", remote_as=65010),)),
+        _by_vrf(NCV=DOWN),
+        f"required BGP neighbor {PEER} must be Established in vrf NCV with remote AS 65010",
+        (PEER, "NCV", "65010"),
+        id="bgp-vrf-and-remote-as",
+    ),
+    pytest.param(
+        _wording_intent(routes=(Route("r1", "default", WORDING_PREFIX, "ospf"),)),
+        _routes_snap({}),
+        f"required prefix {WORDING_PREFIX} missing from r1 vrf default",
+        (WORDING_PREFIX, "r1", "default"),
+        id="route-missing",
+    ),
+    pytest.param(
+        _wording_intent(routes=(Route("r1", "default", WORDING_PREFIX, "ospf"),)),
+        _routes_snap({WORDING_PREFIX: {"protocol": "static"}}),
+        f"prefix {WORDING_PREFIX} present but protocol is static, intent ospf",
+        (WORDING_PREFIX, "static", "ospf"),
+        id="route-protocol",
+    ),
+    pytest.param(
+        _wording_intent(interfaces=(InterfaceRule("r1", WORDING_IFACE, max_in_errors=10, max_crc=5),)),
+        _wording_iface({"in_errors": 42, "crc": 9}),
+        f"{WORDING_IFACE} errors in_errors=42 (max 10), crc=9 (max 5)",
+        (WORDING_IFACE, "42", "10", "9", "5"),
+        id="counters",
+    ),
+    pytest.param(
+        _wording_intent(interfaces=(InterfaceRule("r1", WORDING_IFACE, max_crc=5),)),
+        _wording_iface({"in_errors": 0}),
+        f"{WORDING_IFACE}: required counter evidence missing",
+        (WORDING_IFACE,),
+        id="counters-missing",
+    ),
+    pytest.param(
+        _wording_intent(interfaces=(InterfaceRule("r1", WORDING_IFACE, oper_status="up"),)),
+        _wording_iface({"oper_status": "down"}),
+        f"{WORDING_IFACE} must be up, is down",
+        (WORDING_IFACE, "up", "down"),
+        id="status",
+    ),
+    pytest.param(
+        _wording_intent(interfaces=(InterfaceRule("r1", WORDING_IFACE, oper_status="up"),)),
+        _wording_iface({"oper_status": None}),
+        f"{WORDING_IFACE}: required oper_status evidence missing",
+        (WORDING_IFACE,),
+        id="status-missing",
+    ),
+    pytest.param(
+        _wording_intent(must_include=(ConfigRule("r1", (WORDING_LINE,)),)),
+        _wording_iface({}),
+        "running-config evidence missing; config rules cannot be checked",
+        (),
+        id="running-config-missing",
+    ),
+    pytest.param(
+        _wording_intent(must_include=(ConfigRule("r1", (WORDING_LINE,)),)),
+        _config_snap("hostname r1\n"),
+        f"required line missing: {WORDING_LINE}",
+        (WORDING_LINE,),
+        id="line-missing",
+    ),
+    pytest.param(
+        _wording_intent(must_absent=(ConfigRule("r1", ("username admin",)),)),
+        _config_snap("username admin\n"),
+        "forbidden line present: username admin",
+        ("username admin",),
+        id="line-present",
+    ),
+]
+
+
+def test_the_wording_cases_cover_seventeen_wordings():
+    assert len(WORDING_CASES) == len({case.id for case in WORDING_CASES}) == 17
+
+
+# ncv's own words in a reason, every piece of them. Anything else in a reason is a value it read.
+WORDINGS = {
+    "intent device missing from post snapshot",
+    "required OSPF neighbor ",
+    " must be listed, and FULL on every interface that lists it",
+    " must be FULL",
+    " on ",
+    "required BGP neighbor ",
+    " must be Established",
+    " in vrf ",
+    " with remote AS ",
+    "required prefix ",
+    " missing from ",
+    " vrf ",
+    "prefix ",
+    " present but protocol is ",
+    ", intent ",
+    " errors in_errors=",
+    " (max ",
+    "), crc=",
+    ")",
+    ": required counter evidence missing",
+    " must be ",
+    ", is ",
+    ": required oper_status evidence missing",
+    "running-config evidence missing; config rules cannot be checked",
+    "required line missing: ",
+    "forbidden line present: ",
+}
+
+
+@pytest.mark.parametrize("intent,post,why,values", WORDING_CASES)
+def test_each_reason_wording_reads_as_it_always_has(intent, post, why, values):
+    """The reason in report.json and in the report's table, as a literal string, so a change to how
+    a reason is built cannot change one character of it."""
+    assert [f.why for f in evaluate(intent, post, post)] == [why]
+
+
+@pytest.mark.parametrize("intent,post,why,values", WORDING_CASES)
+def test_each_reason_comes_in_parts_that_spell_it_and_quote_exactly_the_values_read(
+    intent, post, why, values
+):
+    (finding,) = evaluate(intent, post, post)
+    parts = finding.why_parts
+    assert parts
+    assert policy._join(parts) == finding.why == why
+    assert tuple(part for part in parts if isinstance(part, str)) == values
+    assert {part.text for part in parts if isinstance(part, Words)} <= WORDINGS
+
+
+def test_every_finding_on_the_demo_fixtures_comes_in_parts(demo_intent, pre_snapshot, post_snapshot):
+    """A reason added later with a bare why would be written as one code span, and nobody would
+    notice. So every finding evaluate gives has its parts."""
+    findings = evaluate(demo_intent, pre_snapshot, post_snapshot)
+    assert len(findings) == 9
+    for finding in findings:
+        assert finding.why_parts and policy._join(finding.why_parts) == finding.why
+
+
+def test_findings_are_equal_and_print_alike_whatever_their_parts():
+    parts = (Words("is "), "down")
+    with_parts = Finding("V_OPER", "r1", "p", None, None, "is down", "look", why_parts=parts)
+    without = Finding("V_OPER", "r1", "p", None, None, "is down", "look")
+    assert with_parts == without
+    assert hash(with_parts) == hash(without)
+    assert repr(with_parts) == repr(without)
+    assert "why_parts" not in repr(with_parts)
+
+
+def test_a_bare_why_needs_no_parts():
+    assert Finding("V_OPER", "r1", "p", None, None, "anything", "look").why_parts == ()
+
+
+@pytest.mark.parametrize(
+    "why,parts,message",
+    [
+        pytest.param("is down", (Words("is "), "up"), "why_parts spell 'is up'", id="spells-another-why"),
+        pytest.param("is down", (Words("is down"), "x"), "why_parts spell", id="one-value-too-many"),
+        pytest.param("is down", ["is ", Words("down")], "must be a tuple", id="a-list"),
+        pytest.param("is down", (Words("is "), b"down"), "must be a str or Words", id="bytes"),
+        pytest.param("is 5", (Words("is "), 5), "must be a str or Words", id="a-number"),
+        pytest.param("is ", (Words("is "), None), "must be a str or Words", id="none"),
+        pytest.param("is down", (Words(""), "is down"), "must hold text", id="empty-words"),
+        pytest.param("is down", (Words(None), "is down"), "must hold text", id="words-holding-none"),
+        pytest.param("is down", ("is ", "down"), "two values side by side", id="two-values"),
+        pytest.param(
+            "is down", (Words("i"), "s", "", Words(" down")), "side by side", id="empty-value-between"
+        ),
+        pytest.param("costs $5", (Words("costs $"), "5"), r"end with \$ before a value", id="dollar-before"),
+        pytest.param("5$ more", ("5", Words("$ more")), r"start with \$ after a value", id="dollar-after"),
+    ],
+)
+def test_a_finding_refuses_parts_report_md_could_not_write_safely(why, parts, message):
+    with pytest.raises(ValueError, match=message):
+        Finding("V_OPER", "r1", "p", None, None, why, "look", why_parts=parts)
+
+
+def test_a_dollar_away_from_a_value_is_allowed():
+    parts = (Words("$ costs "), "5", Words(" more $"))
+    assert Finding("V_OPER", "r1", "p", None, None, "$ costs 5 more $", "look", why_parts=parts)
+
+
+def test_replacing_the_why_of_a_finding_with_parts_is_refused():
+    finding = Finding("V_OPER", "r1", "p", None, None, "is down", "look", why_parts=(Words("is "), "down"))
+    with pytest.raises(ValueError, match="why_parts spell 'is down', not the why 'x'"):
+        replace(finding, why="x")
+    assert replace(finding, why="x", why_parts=()).why == "x"
+
+
+def test_say_marks_the_template_as_words_and_each_value_as_read_text():
+    assert policy._say("{} must be {}, is {}", "Eth0/1", "up", None) == (
+        "Eth0/1",
+        Words(" must be "),
+        "up",
+        Words(", is "),
+        "None",
+    )
+    assert policy._say("no holes") == (Words("no holes"),)
+    assert policy._say("{}", 7) == ("7",)
+    assert policy._say("a {}", "x") + policy._say(" b {}", "y") == (Words("a "), "x", Words(" b "), "y")
+
+
+@pytest.mark.parametrize(
+    "template,values,message",
+    [
+        ("{} and {}", ("x",), "has 2 holes for 1 values"),
+        ("{}", ("x", "y"), "has 1 holes for 2 values"),
+        ("no holes", ("x",), "has 0 holes for 1 values"),
+        ("{}{}", ("x", "y"), "side by side"),
+        ("a {}{} b", ("x", "y"), "side by side"),
+    ],
+)
+def test_say_refuses_a_template_that_does_not_fit_its_values(template, values, message):
+    with pytest.raises(ValueError, match=message):
+        policy._say(template, *values)
+
+
+def test_say_never_formats_a_value():
+    """A value holding braces is quoted as it is, not read as a template."""
+    assert policy._say("is {}", "{0} {}") == (Words("is "), "{0} {}")
+
+
+def test_findings_to_dicts_gives_the_seven_keys_by_name_in_the_order_of_the_fields():
+    """why_parts never reaches report.json, and a field added later cannot reach it, or miss it,
+    without this test changing."""
+    finding = Finding("V_OPER", "r1", "p", {"a": [1]}, "down", "is down", "look", (Words("is "), "down"))
+    (as_dict,) = policy.findings_to_dicts([finding])
+    fields = [field.name for field in dataclasses.fields(Finding) if field.name != "why_parts"]
+    assert list(as_dict) == list(policy.JSON_FIELDS) == fields
+    assert as_dict == {
+        "policy_id": "V_OPER",
+        "device": "r1",
+        "path": "p",
+        "before": {"a": [1]},
+        "after": "down",
+        "why": "is down",
+        "action": "look",
+    }
+
+
+def test_findings_to_dicts_copies_the_evidence():
+    before = {"a": [1]}
+    finding = Finding("V_OPER", "r1", "p", before, None, "w", "look")
+    (as_dict,) = policy.findings_to_dicts([finding])
+    as_dict["before"]["a"].append(2)
+    assert finding.before == {"a": [1]} and before == {"a": [1]}

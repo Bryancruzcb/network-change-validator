@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+import copy
+from dataclasses import dataclass, field
 from typing import Any, Literal, get_args
 
 from .evidence import interface_records, reported_status, running_lines
@@ -12,7 +13,23 @@ POLICY_IDS: tuple[str, ...] = get_args(PolicyId)
 
 
 @dataclass(frozen=True)
+class Words:
+    """ncv's own wording inside a reason. Any other part is text ncv read."""
+
+    text: str
+
+
+# One piece of a finding's reason. A bare str is text ncv read from an intent or a snapshot. Words
+# is ncv's own wording. A part nobody marked is read text, so it can only be quoted, never trusted.
+Part = str | Words
+
+
+@dataclass(frozen=True)
 class Finding:
+    """One finding. `why` is the reason as one string, as report.json holds it. `why_parts` is the
+    same reason in pieces, so report.md can tell ncv's words from the values they quote. Equality
+    and repr leave the parts out."""
+
     policy_id: PolicyId
     device: str
     path: str
@@ -20,11 +37,59 @@ class Finding:
     after: Any
     why: str
     action: str
+    why_parts: tuple[Part, ...] = field(default=(), compare=False, repr=False)
 
     def __post_init__(self) -> None:
         # The annotation checks nothing at run time, so a policy id is checked here.
         if self.policy_id not in POLICY_IDS:
             raise ValueError(f"unknown policy id: {self.policy_id!r}")
+        _check_parts(self.why, self.why_parts)
+
+
+def _join(parts: tuple[Part, ...]) -> str:
+    """The reason the parts spell, as one string."""
+    return "".join(part.text if isinstance(part, Words) else part for part in parts)
+
+
+def _check_parts(why: str, parts: tuple[Part, ...]) -> None:
+    """Refuse parts that do not spell `why`, or that report.md could not write safely. Two values
+    side by side would be two code spans with nothing between them, which merge. A `$` in ncv's
+    words next to a value's code span can make GitHub read the two as math."""
+    if not isinstance(parts, tuple):
+        raise ValueError(f"why_parts must be a tuple, not {type(parts).__name__}")
+    for part in parts:
+        if isinstance(part, Words):
+            if not isinstance(part.text, str) or not part.text:
+                raise ValueError(f"a Words part must hold text: {part!r}")
+        elif not isinstance(part, str):
+            raise ValueError(f"a reason part must be a str or Words, not {type(part).__name__}")
+    for left, right in zip(parts, parts[1:], strict=False):
+        if isinstance(left, str) and isinstance(right, str):
+            raise ValueError(f"two values side by side in a reason: {left!r}, {right!r}")
+        if isinstance(left, Words) and isinstance(right, str) and left.text.endswith("$"):
+            raise ValueError(f"ncv's words end with $ before a value: {left.text!r}")
+        if isinstance(left, str) and isinstance(right, Words) and right.text.startswith("$"):
+            raise ValueError(f"ncv's words start with $ after a value: {right.text!r}")
+    if parts and _join(parts) != why:
+        raise ValueError(f"why_parts spell {_join(parts)!r}, not the why {why!r}")
+
+
+def _say(template: str, *values: Any) -> tuple[Part, ...]:
+    """A reason's parts: the template's text is ncv's words, and each `{}` in it is one value, in
+    order, as `str(value)`. Empty word pieces are dropped. Two results join with `+`."""
+    pieces = template.split("{}")
+    if len(pieces) != len(values) + 1:
+        raise ValueError(f"{template!r} has {len(pieces) - 1} holes for {len(values)} values")
+    if "{}{}" in template:
+        raise ValueError(f"{template!r} puts two values side by side")
+    parts: list[Part] = []
+    for words, value in zip(pieces[:-1], values, strict=True):
+        if words:
+            parts.append(Words(words))
+        parts.append(str(value))
+    if pieces[-1]:
+        parts.append(Words(pieces[-1]))
+    return tuple(parts)
 
 
 def evaluate(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Finding]:
@@ -44,6 +109,7 @@ def _devices(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[
     present_post = _device_set(post)
     for dev in intent.devices:
         if dev not in present_post:
+            parts = _say("intent device missing from post snapshot")
             out.append(
                 Finding(
                     policy_id="V_DRIFT",
@@ -51,8 +117,9 @@ def _devices(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[
                     path="devices",
                     before=dev in present_pre,
                     after=False,
-                    why="intent device missing from post snapshot",
+                    why=_join(parts),
                     action="confirm the device is in the testbed and reachable in lab",
+                    why_parts=parts,
                 )
             )
     return out
@@ -130,14 +197,15 @@ def _ospf_rule_compliant(adj: Adjacency, after: Any, reading: OspfReading) -> bo
     return after is not None and all(_full(record) for record in after["interfaces"].values())
 
 
-def _ospf_why(adj: Adjacency, reading: OspfReading) -> str:
+def _ospf_why(adj: Adjacency, reading: OspfReading) -> tuple[Part, ...]:
     """A flat record and a named link keep the wording the rule always had."""
     if reading == "every_link":
-        return (
-            f"required OSPF neighbor {adj.neighbor} must be listed, and FULL on every interface that lists it"
+        return _say(
+            "required OSPF neighbor {} must be listed, and FULL on every interface that lists it",
+            adj.neighbor,
         )
-    return f"required OSPF neighbor {adj.neighbor} must be FULL" + (
-        f" on {adj.interface}" if adj.interface else ""
+    return _say("required OSPF neighbor {} must be FULL", adj.neighbor) + (
+        _say(" on {}", adj.interface) if adj.interface else ()
     )
 
 
@@ -190,13 +258,13 @@ def _bgp_rule_compliant(adj: Adjacency, after: Any, vrf: str | None) -> bool:
     return _bgp_compliant(adj, after) if vrf is None else _bgp_session_compliant(adj, after)
 
 
-def _bgp_why(adj: Adjacency, vrf: str | None) -> str:
+def _bgp_why(adj: Adjacency, vrf: str | None) -> tuple[Part, ...]:
     """By VRF the why names the VRF that was checked; a flat record keeps the wording it always had."""
     checked = adj.vrf if vrf is None else vrf
     return (
-        f"required BGP neighbor {adj.neighbor} must be Established"
-        + (f" in vrf {checked}" if checked else "")
-        + (f" with remote AS {adj.remote_as}" if adj.remote_as is not None else "")
+        _say("required BGP neighbor {} must be Established", adj.neighbor)
+        + (_say(" in vrf {}", checked) if checked else ())
+        + (_say(" with remote AS {}", adj.remote_as) if adj.remote_as is not None else ())
     )
 
 
@@ -210,14 +278,14 @@ def _adjacencies(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
             after, path, reading = _ospf_evidence(post, adj)
             if _ospf_rule_compliant(adj, after, reading):
                 continue
-            why = _ospf_why(adj, reading)
+            parts = _ospf_why(adj, reading)
             action = "inspect peer state and interface configuration in the lab"
         else:
             before, _, _ = _bgp_evidence(pre, adj)
             after, path, vrf = _bgp_evidence(post, adj)
             if _bgp_rule_compliant(adj, after, vrf):
                 continue
-            why = _bgp_why(adj, vrf)
+            parts = _bgp_why(adj, vrf)
             action = "inspect the peer session, its vrf, and its remote AS in the lab"
         out.append(
             Finding(
@@ -226,8 +294,9 @@ def _adjacencies(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
                 path=path,
                 before=before,
                 after=after,
-                why=why,
+                why=_join(parts),
                 action=action,
+                why_parts=parts,
             )
         )
     return out
@@ -247,6 +316,7 @@ def _routes(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
         before = _route_rec(pre, rt.device, rt.vrf, rt.prefix)
         after = _route_rec(post, rt.device, rt.vrf, rt.prefix)
         if after is None:
+            parts = _say("required prefix {} missing from {} vrf {}", rt.prefix, rt.device, rt.vrf)
             out.append(
                 Finding(
                     policy_id="V_ROUTE",
@@ -254,12 +324,19 @@ def _routes(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
                     path=f"routing.vrfs.{rt.vrf}.routes.{rt.prefix}",
                     before=None if before is None else before.get("protocol"),
                     after=None,
-                    why=f"required prefix {rt.prefix} missing from {rt.device} vrf {rt.vrf}",
+                    why=_join(parts),
                     action="in lab, restore the originating advertisement and re-learn routing",
+                    why_parts=parts,
                 )
             )
             continue
         if rt.protocol and str(after.get("protocol", "")).lower() != rt.protocol.lower():
+            parts = _say(
+                "prefix {} present but protocol is {}, intent {}",
+                rt.prefix,
+                after.get("protocol"),
+                rt.protocol,
+            )
             out.append(
                 Finding(
                     policy_id="V_ROUTE",
@@ -267,9 +344,9 @@ def _routes(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
                     path=f"routing.vrfs.{rt.vrf}.routes.{rt.prefix}.protocol",
                     before=None if before is None else before.get("protocol"),
                     after=after.get("protocol"),
-                    why=f"prefix {rt.prefix} present but protocol is "
-                    f"{after.get('protocol')}, intent {rt.protocol}",
+                    why=_join(parts),
                     action="check redistribution / protocol source in lab only",
+                    why_parts=parts,
                 )
             )
     return out
@@ -292,6 +369,18 @@ def _errors(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
         after = {key: rec.get(key) for key in ("in_errors", "crc")}
         missing = any(value is None for value in after.values())
         if missing or after["in_errors"] > max_in_errors or after["crc"] > max_crc:
+            parts = (
+                _say("{}: required counter evidence missing", lim.name)
+                if missing
+                else _say(
+                    "{} errors in_errors={} (max {}), crc={} (max {})",
+                    lim.name,
+                    after["in_errors"],
+                    max_in_errors,
+                    after["crc"],
+                    max_crc,
+                )
+            )
             out.append(
                 Finding(
                     policy_id="V_ERR",
@@ -299,13 +388,9 @@ def _errors(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
                     path=f"interface.{lim.name}.counters",
                     before=before,
                     after=after,
-                    why=(
-                        f"{lim.name}: required counter evidence missing"
-                        if missing
-                        else f"{lim.name} errors in_errors={after['in_errors']} (max {max_in_errors}), "
-                        f"crc={after['crc']} (max {max_crc})"
-                    ),
+                    why=_join(parts),
                     action="inspect interface counters and cabling in the lab",
+                    why_parts=parts,
                 )
             )
     return out
@@ -325,6 +410,11 @@ def _oper_status(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
         captured = (reported_status(record) or "").lower()
         if captured == rule.oper_status:
             continue
+        parts = (
+            _say("{} must be {}, is {}", rule.name, rule.oper_status, after)
+            if captured
+            else _say("{}: required oper_status evidence missing", rule.name)
+        )
         out.append(
             Finding(
                 policy_id="V_OPER",
@@ -332,12 +422,9 @@ def _oper_status(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
                 path=f"interface.{rule.name}.oper_status",
                 before=before,
                 after=after,
-                why=(
-                    f"{rule.name} must be {rule.oper_status}, is {after}"
-                    if captured
-                    else f"{rule.name}: required oper_status evidence missing"
-                ),
+                why=_join(parts),
                 action="inspect the interface and its configuration in the lab",
+                why_parts=parts,
             )
         )
     return out
@@ -370,6 +457,7 @@ def _drift(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Fi
             after = lines(post, post_lines, rule.device)
             if after is None:
                 if rule.device not in missing_devices:
+                    parts = _say("running-config evidence missing; config rules cannot be checked")
                     out.append(
                         Finding(
                             "V_DRIFT",
@@ -377,8 +465,9 @@ def _drift(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Fi
                             "config.running",
                             before is not None,
                             None,
-                            "running-config evidence missing; config rules cannot be checked",
+                            _join(parts),
                             "capture running-config from the lab device and retry",
+                            why_parts=parts,
                         )
                     )
                     missing_devices.add(rule.device)
@@ -387,6 +476,11 @@ def _drift(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Fi
                 present = line in after
                 if present == (kind == "must_include"):
                     continue
+                parts = (
+                    _say("required line missing: {}", line)
+                    if kind == "must_include"
+                    else _say("forbidden line present: {}", line)
+                )
                 out.append(
                     Finding(
                         "V_DRIFT",
@@ -394,14 +488,19 @@ def _drift(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Fi
                         f"config.running.{kind}",
                         None if before is None else line in before,
                         present,
-                        f"required line missing: {line}"
-                        if kind == "must_include"
-                        else f"forbidden line present: {line}",
+                        _join(parts),
                         "review the intended configuration in the lab",
+                        why_parts=parts,
                     )
                 )
     return out
 
 
+# The keys of one finding in report.json, in order. why_parts is not one: `why` holds the reason.
+JSON_FIELDS = ("policy_id", "device", "path", "before", "after", "why", "action")
+
+
 def findings_to_dicts(findings: list[Finding]) -> list[dict[str, Any]]:
-    return [asdict(f) for f in findings]
+    """Each finding as report.json holds it. The evidence is copied, so a caller that changes a
+    returned dict cannot reach into a finding."""
+    return [{key: copy.deepcopy(getattr(f, key)) for key in JSON_FIELDS} for f in findings]
