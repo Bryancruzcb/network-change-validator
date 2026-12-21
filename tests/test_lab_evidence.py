@@ -619,6 +619,51 @@ def test_the_2026_12_20_captures_hold_the_2026_12_19_data_but_for_each_configs_s
         assert "Dec 21 2026" in differing[0][1] and "Dec 20 2026" in differing[0][0], device
 
 
+def _note_1220(root):
+    """fixtures/lab-2026-12-20/SOURCE.md as one line, so a sentence is found however it wraps."""
+    return " ".join((root / "fixtures" / LAB_1220 / "SOURCE.md").read_text(encoding="utf-8").split())
+
+
+def test_the_2026_12_20_note_gives_the_stamp_each_config_holds(root):
+    """The nine stamp lines are all these captures hold that the 2026-12-19 ones do not, and
+    SOURCE.md gives each one's time. The times are read here from the published configs, so the
+    note cannot drift from them. R2's and R3's are the same in all three captures. The routers'
+    clocks run on UTC, eight hours ahead of the collector's Pacific time in December."""
+    stamp = re.compile(r"! Last configuration change at (\d\d:\d\d:\d\d) UTC Mon Dec 21 2026")
+    captures = ("pre", "post", "restored")
+    times = {
+        (device, capture): [
+            match.group(1)
+            for line in _running(root, RUN_1219, capture, device, LAB_1220)
+            if (match := stamp.fullmatch(line))
+        ]
+        for device in ("R1", "R2", "R3")
+        for capture in captures
+    }
+    assert all(len(found) == 1 for found in times.values()), times
+    r1, r2, r3 = ([times[device, capture][0] for capture in captures] for device in ("R1", "R2", "R3"))
+    assert len(set(r1)) == 3 and len(set(r2)) == 1 and len(set(r3)) == 1
+    note = _note_1220(root)
+    assert (
+        f"The stamps here read Mon Dec 21 2026, UTC: R3 {r3[0]} in all three captures, R2 {r2[0]} in all"
+        f" three, and R1 {r1[0]} in `pre`, {r1[1]} in `post`, and {r1[2]} in `restored`."
+    ) in note
+    pacific = f"{(int(r3[0][:2]) - 8) % 24:02d}{r3[0][2:]}"
+    assert f"R3's config stamp reads {r3[0]} UTC, which is {pacific} PT." in note
+
+
+def test_the_2026_12_20_note_lists_the_published_reports_findings_in_report_order(root):
+    """SOURCE.md numbers the ten findings by hand. Each numbered line must name the policy, the
+    device, and the path of the published report's finding at that place."""
+    note = _note_1220(root)
+    places = [
+        note.find(f"{number}. `{policy}` {device} `{path}`: ")
+        for number, (policy, device, path, _, _) in enumerate(REPORT_1220, 1)
+    ]
+    assert -1 not in places and places == sorted(places), places
+    assert "11. `V_" not in note
+
+
 @pytest.mark.parametrize("lab", CAT8000V_DAYS)
 def test_cat8000v_post_capture_holds_r3_and_the_shut_link(root, lab):
     """R3, the Catalyst 8000V, is in every section file of every capture, and its config records
@@ -1678,3 +1723,82 @@ def test_the_readme_counts_the_live_runs_its_table_lists(root):
     table = section[section.index("| Date | Change |") :].split("\n\n")[0]
     rows = [line for line in table.splitlines() if re.match(r"\| \d{4}-\d{2}-\d{2} ", line)]
     assert NUMBERS[count.group(1)] == len(rows)
+
+
+COUNT_WORDS = {1: "one", **{number: word.lower() for word, number in NUMBERS.items()}}
+
+
+def _runs(count):
+    """A count of runs in words, as the README writes it: "one run", "two runs"."""
+    return f"{COUNT_WORDS[count]} run" if count == 1 else f"{COUNT_WORDS[count]} runs"
+
+
+def _one_line(path):
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def test_the_readme_and_explain_count_runs_configs_and_r3s_as_the_fixtures_hold_them(root):
+    """The README and docs/EXPLAIN.md give counts that a new run changes and that no other test
+    reads from them: the live runs and how many ran on each day, the published configs the config
+    count was checked on, the post and restored comparisons that list no interface, the times an
+    operator shut an interface, and the runs that captured each kind of R3. Each sentence is built
+    here from the fixtures and the tables above, so a published run cannot leave one behind. On
+    2026-12-20 every one of them had to be found by hand."""
+    word = COUNT_WORDS
+    runs = sorted(
+        (path.parents[1].name.removeprefix("lab-"), path.parent.name)
+        for path in (root / "fixtures").glob("lab-*/*/pre")
+    )
+    assert {(f"lab-{day}", run) for day, run in runs} == set(UNNAMED_STATUS_CHANGES)
+    total = word[len(runs)]
+    readme, explain = _one_line(root / "README.md"), _one_line(root / "docs" / "EXPLAIN.md")
+    assert f"sanitized captures from {total} live runs against a Cisco DevNet" in readme
+    assert f"are sanitized captures from {total} DevNet CML runs, all in one" in explain
+    on_each_day = [
+        f"{word[count]} on {day}" for day, count in sorted(Counter(day for day, _ in runs).items())
+    ]
+    assert (
+        f"{total.capitalize()} live runs with published snapshots have happened in a Cisco DevNet CML"
+        f" sandbox: {', '.join(on_each_day[:-1])}, and {on_each_day[-1]}."
+    ) in readme
+
+    configs = sum(
+        len(json.loads(path.read_text(encoding="utf-8")))
+        for path in (root / "fixtures").glob("lab-*/*/*/config.json")
+    )
+    assert f"captures. In all {configs} of their configs, every line the count skips" in readme
+
+    listing = sum(any(devices.values()) for devices in UNNAMED_STATUS_CHANGES.values())
+    assert f"{word[listing]} post comparisons list one R1 interface each" in readme
+    others = word[len(runs) - listing]
+    assert f"The other {others} post comparisons and all {total} restored comparisons list none." in readme
+
+    shut = [case.values[3] for case in SHUT_INTERFACES]
+    named = [
+        rule.name
+        for path in sorted((root / "fixtures").glob("lab-*/intent-*.yaml"))
+        for rule in load_intent(path).interfaces
+        if rule.oper_status
+    ]
+    times = word[len(shut) + len(named)]
+    assert (
+        f"In post they give {times}, one for each time an operator shut an interface down:"
+        f" {word[len({*shut, *named})]} interfaces, all on R1, in {times} runs. In {word[len(shut)]} of those"
+        " runs no rule named a status"
+    ) in readme
+
+    with_r3 = [run.removeprefix("second-platform-") for _, run in runs if run.startswith("second-platform-")]
+    assert [run for _, run in runs[-len(with_r3) :]] == [
+        f"second-platform-{platform}" for platform in with_r3
+    ]
+    on_cat8000v, on_iosv = with_r3.count("cat8000v"), with_r3.count("iosv")
+    assert f"The last {_runs(len(with_r3))} also captured R3" in readme
+    assert f"R3, last {_runs(len(with_r3))} only" in readme
+    assert (
+        f"and on a Catalyst 8000V (R3, in {_runs(on_cat8000v)}), and classic IOS 15.9 on IOSv (R3, in"
+        f" {_runs(on_iosv)})"
+    ) in readme
+    assert (
+        f"{word[len(with_r3)].capitalize()} also captured a third router: {word[on_iosv]} running classic IOS"
+        f" 15.9 on IOSv, and {word[on_cat8000v]} running IOS XE 17.15 on a Catalyst 8000V."
+    ) in explain

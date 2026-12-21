@@ -754,11 +754,12 @@ the first pre capture of each met every rule, so the intents those runs used, ke
 `fixtures/lab-2026-11-21/` and `fixtures/lab-2026-12-19/`, needed no correction. Those two
 recorded intents name no status. The 2026-12-20 run's intent, kept in `fixtures/lab-2026-12-20/`,
 names R1 Ethernet0/3's, and its pre capture met every rule too. The next runs read
-`scripts/lab/intent-second-platform-<platform>.yaml`, which is the recorded intent plus
-`oper_status: up` on R1's Ethernet0/3 rule for IOSv and Catalyst 8000V, and the draft with the
-same line for NX-OS. The NX-OS one may still need correcting, and the no-change check is what will
-say so; the script then says to compare the intent with `captures/second-platform-<stamp>/pre`,
-correct a draft intent, and rerun. R3's interface also appears in R3's OSPF line of
+`scripts/lab/intent-second-platform-<platform>.yaml`. For Catalyst 8000V that is the intent the
+2026-12-20 run read. For IOSv it is the recorded intent plus `oper_status: up` on R1's
+Ethernet0/3 rule, and for NX-OS the draft with the same line. The NX-OS one may still need
+correcting, and the no-change check is what will say so; the script then says to compare the
+intent with `captures/second-platform-<stamp>/pre`, correct a draft intent, and rerun. R3's
+interface also appears in R3's OSPF line of
 `scripts/lab/expect-second-platform-<platform>.txt`, so a corrected interface goes there too, or
 the rerun exits 3; a test checks that each OSPF line names the interface its intent does. Every
 platform's intent in `scripts/lab` may be corrected the same way before a run, never after one.
@@ -777,8 +778,8 @@ matched them with R1's `V_OPER` added (`fixtures/lab-2026-11-21/SOURCE.md`,
 | pre vs post (`shutdown` on R1 Ethernet0/3) | 1 | nine: `V_ADJ` ospf and bgp on R1 (neighbors 3.3.3.3 and 10.1.3.3) and on R3 (neighbors 1.1.1.1 and 10.1.3.1); `V_ROUTE` R1 10.1.3.0/24, 3.3.3.3/32, and 172.16.3.0/24; `V_ROUTE` R3 1.1.1.0/24 and 10.10.10.0/24 |
 | pre vs restored | 0 | none |
 
-That table is the prediction of the 2026-11-21 and 2026-12-19 runs. The prediction since PR
-#32 is those nine plus `V_OPER` R1 `interface.Ethernet0/3.oper_status`, from R1's status rule:
+That table is the prediction of the 2026-11-21 and 2026-12-19 runs. The prediction since
+PR #32 is those nine plus `V_OPER` R1 `interface.Ethernet0/3.oper_status`, from R1's status rule:
 ten in all. The Catalyst 8000V run on 2026-12-20 gave exactly the ten
 (`fixtures/lab-2026-12-20/SOURCE.md`). With an IOSv or NX-OS R3 it is pinned on synthetic
 snapshots and by replay only.
@@ -873,9 +874,9 @@ Assumptions the attempts had to check, each with how it fails and what 2026-11-2
   also sends a list of named files. If CML drops it, `add-r3` stops with `CML did not keep the
   day-0 configuration` before starting R3. If CML keeps it but R3 boots without applying it, R3
   comes up unconfigured and `wait-r3-up` times out with R1's line protocol up and no OSPF. CML
-  kept the one string for all three R3s. The IOSv R3 applied it: at the first poll R1 saw it as
-  an OSPF neighbor FULL and a BGP peer with a prefix learned. So did the Catalyst 8000V R3, by
-  the poll at 18:57:24 PT on 2026-12-19, and again by the poll at 20:02:50 PT on 2026-12-20.
+  kept the one string for all four R3s. The IOSv R3 applied it: at the first poll R1 saw it as
+  an OSPF neighbor FULL and a BGP peer with a prefix learned. So did the Catalyst 8000V R3 of
+  2026-12-19, by the poll at 18:57:24 PT, and the one of 2026-12-20, by the poll at 20:02:50 PT.
   The NX-OS attempt timed out in
   `wait-r3-up` with R1 Ethernet0/3 up/up, no OSPF neighbor, no BGP peer, and only R2 in R1's CDP
   table. A read-only look afterwards showed that this R3 never loaded NX-OS, so it never read
@@ -1232,14 +1233,14 @@ its own `labctl.py reset`. The check goes through `NCV_TESTBED` when it is set, 
 `testbeds/lab-r3.yaml` when the first name that reaches a router is
 `second-platform:<platform>`, else `testbeds/lab.yaml`. It runs before `probe` too. It is
 skipped when every name is `remove-r3`, and skipped with a step that says so when its testbed
-file is missing, since the runs that use that file cannot reach the routers either. Each router
-that passes prints `R1: the enable password was accepted` (or `R2`). When either fails, the
-session warns if a password value reached its log, prints `the enable check failed (see the
-lines above); nothing ran`, and exits 2. Run by hand on Unicon's mock devices it took 25 to
-29 s: two connects of a few seconds each, and Unicon's 10 s wait after each disconnect.
+file is missing, since the runs that use that file cannot reach the routers either. For each
+router that passes it prints `R1: the enable password was accepted` (or `R2`). When either
+fails, the session warns if a password value reached its log, prints `the enable check failed
+(see the lines above); nothing ran`, and exits 2. Run by hand on Unicon's mock devices it took
+25 to 29 s: two connects of a few seconds each, and Unicon's 10 s wait after each disconnect.
 `tests/test_labctl_unicon.py` runs it on those mocks with that wait set to 0. It first ran
-against the lab on 2026-12-20, where R1 and R2 each printed `the enable password was accepted`.
-No router has refused it there.
+against the lab on 2026-12-20, where it printed `R1: the enable password was accepted` and the
+same line for R2. No router has refused it there.
 
 When a router refuses the enable password, every `labctl.py` command prints one line in place
 of Unicon's error, for example ``R1: the router refused the enable password (NCV_LAB_PASS). Its

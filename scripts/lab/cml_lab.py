@@ -39,11 +39,10 @@ itself can hold configuration lines with passwords, so it is never printed, save
 silent console stops add-r3 with exit 1. On 2026-12-19 add-r3 made that call once, on the
 sandbox's CML 2.7.2, and found the boot line `Press RETURN to get started!` in a Catalyst 8000V
 R3's console log. On 2026-12-20 it made the call again, for a new Catalyst 8000V R3, and printed
-the log's count beside that boot line: 11670 characters. The refusal below 100 characters, the
-404 case, and the branches for a log with no boot line or one that cannot be read are still
-UNVERIFIED on a real CML (see SILENT_CHARACTERS). Exit
-2 is bad usage or a missing login. Standard library only, and outside ncv like the rest of
-scripts/lab.
+the log's count beside that boot line: 11670 characters besides whitespace. The refusal below 100
+characters, the 404 case, and the branches for a log with no boot line or one that cannot be read
+are still UNVERIFIED on a real CML (see SILENT_CHARACTERS). Exit 2 is bad usage or a missing
+login. Standard library only, and outside ncv like the rest of scripts/lab.
 """
 
 from __future__ import annotations
@@ -432,11 +431,11 @@ CONSOLE = 0
 # Fewer printed characters than this on R3's console, whitespace not counted, and the console
 # counts as silent: R3 has not booted, whatever CML's state says. The first number is observed:
 # on 2026-11-21 the stuck NX-OS R3's console log held 12 characters, `|0000000000|`, 36 minutes
-# after its start. That a Cisco image prints far more than 100 characters while it boots was an
-# assumption until 2026-12-20, when one Catalyst 8000V R3's log held 11670 characters besides
-# whitespace at BOOTED and add-r3 printed that count beside its boot line. No other image's count
-# is known. The refusal below this limit has not run on a real CML: UNVERIFIED there. 0 turns
-# the refusal off.
+# after its start. That a Cisco image prints far more than 100 characters while it boots is an
+# assumption with one count behind it: on 2026-12-20 one Catalyst 8000V R3's log held 11670
+# characters besides whitespace at BOOTED, and add-r3 printed that count beside its boot line. No
+# other image's count is known. The refusal below this limit has not run on a real CML:
+# UNVERIFIED there. 0 turns the refusal off.
 SILENT_CHARACTERS = 100
 # Still QUEUED, DEFINED_ON_CORE, or STOPPED this long after the start: R3 will not boot.
 NOT_STARTED_SECONDS = 3 * 60
@@ -879,8 +878,9 @@ def _check_console(call, lab_id: str, node_id: str, lines: tuple[str, ...] | Non
     2.7.2's API description and one read of the stuck NX-OS R3's log on 2026-11-21, made outside
     add-r3. On 2026-12-19 add-r3 made the call once on CML 2.7.2 and found a boot line in a
     Catalyst 8000V R3's log. On 2026-12-20 it made the call again, for a new Catalyst 8000V R3,
-    found the boot line, and printed the log's count, 11670. UNVERIFIED on a real CML: the 404
-    case and the branches for a log with no boot line or one that cannot be read."""
+    found the boot line, and printed the log's count, 11670 characters besides whitespace.
+    UNVERIFIED on a real CML: the 404 case and the branches for a log with no boot line or one
+    that cannot be read."""
     path = _console_log_path(lab_id, node_id)
     try:
         log = call("GET", path)

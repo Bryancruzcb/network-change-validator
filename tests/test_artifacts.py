@@ -78,8 +78,8 @@ def test_no_line_of_the_lab_svg_runs_past_its_right_edge(root, tmp_path):
 def test_every_lab_run_in_the_fixtures_is_rendered_and_has_a_readme_row(root):
     """A run's evidence is a fixtures/lab-<day>/<run>/pre directory. Each one is a LAB_RUNS case,
     so its report and its block in lab-findings.svg are built, and the README's live-lab table has
-    one row per case, in the same order, each ending with a link to that case's report. Nothing
-    else ties a newly published run to the renderer or the README."""
+    one row per case, in the same order, each starting with that case's day and ending with a link
+    to its report. Nothing else ties a newly published run to the renderer or the README."""
     renderer = _renderer(root)
     published = {path.relative_to(root).as_posix() for path in (root / "fixtures").glob("lab-*/*/pre")}
     rendered = {case.pre.relative_to(renderer.ROOT).as_posix() for case, _, _ in renderer.LAB_RUNS}
@@ -91,6 +91,9 @@ def test_every_lab_run_in_the_fixtures_is_rendered_and_has_a_readme_row(root):
     assert len(rows) == len(renderer.LAB_RUNS)
     linked = [re.search(r"\[report\]\(docs/artifacts/([^)]+)\.md\) \|$", row) for row in rows]
     assert [link and link.group(1) for link in linked] == [case.name for case, _, _ in renderer.LAB_RUNS]
+    assert [row.split()[1] for row in rows] == [
+        case.pre.parents[1].name.removeprefix("lab-") for case, _, _ in renderer.LAB_RUNS
+    ]
 
 
 DAY_LISTS = (

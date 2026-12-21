@@ -157,9 +157,9 @@ The first real run followed this runbook with a few differences worth knowing:
     (NCV_LAB_PASS)`, with the reason it knows the CML login worked, read from the shape of
     Unicon's console transcript. `run-session.sh` asks R1 and R2 for the enable password once,
     with `labctl.py enable-check`, before any run. That check first ran against the lab on
-    2026-12-20, where R1 and R2 each printed that the enable password was accepted. It has met
-    a refusal on Unicon's mock devices only. A wrong CML login still prints the generic
-    `could not connect` line.
+    2026-12-20, where it printed that the enable password was accepted, once for R1 and once
+    for R2. It has met a refusal on Unicon's mock devices only. A wrong CML login still prints
+    the generic `could not connect` line.
   - Pasting a password into a hidden prompt in an embedded terminal did not deliver it;
     typing it, or pasting in Windows Terminal, did. Prove the CML login by hand first:
     `ssh -tt developer@10.10.20.161 "open /default-lab/R1/0"` should reach `R1>`. Keep the
@@ -266,8 +266,9 @@ The first real run followed this runbook with a few differences worth knowing:
   - One start, `run-session.sh probe second-platform:cat8000v remove-r3`, from 19:57:15 to
     20:10:00 (Pacific time, from the collector's clock). The probe took 43 s and the run
     11 min 28 s. Every step exited 0.
-  - Before the probe, `labctl.py enable-check` ran against the lab for the first time. R1 and R2
-    each printed that the enable password was accepted. No router refused it.
+  - Before the probe, `labctl.py enable-check` ran against the lab for the first time. It
+    printed that the enable password was accepted, once for R1 and once for R2. No router
+    refused it.
   - The probe read what it read on 2026-12-19: port 22 refused, port 23 open, both pings
     answered, SSH disabled with no host keys, R1 Ethernet0/3 free, and the same three node
     definitions.
@@ -305,7 +306,8 @@ and `add-r3` found the boot line `Press RETURN to get started!` in its console l
 timeout and the boot lines were read that day from the probe's saved copy of the node
 definitions; `cml_lab.py inspect` now prints both on each node definition's line, so the
 probe's log holds them. CML's lab events were not read, so the two poll times are all that dates that
-BOOTED. That is one boot of one image.
+BOOTED. On 2026-12-20 the poll read another Catalyst 8000V R3 STARTED at 121 s and BOOTED at
+136 s, and its console log held the same boot line. That is two boots of one image.
 
 Two GET calls of the CML 2.7.2 API show what a node has done:
 

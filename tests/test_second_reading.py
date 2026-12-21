@@ -23,7 +23,7 @@ from typing import Any
 import pytest
 import second_reading as second
 import yaml
-from test_lab_evidence import SECOND_PLATFORM, UNNAMED_CONFIG_CHANGES, UNNAMED_STATUS_CHANGES
+from test_lab_evidence import SECOND_PLATFORM, UNNAMED_CONFIG_CHANGES, UNNAMED_STATUS_CHANGES, _run_ids
 
 from ncv import report as ncv_report
 from ncv.cli import main
@@ -515,7 +515,7 @@ def _checked_in(name: str) -> tuple[dict[str, Any], str]:
     return report, (ART / f"{name}.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("lab,run", PUBLISHED, ids=[run for _, run in PUBLISHED])
+@pytest.mark.parametrize("lab,run", PUBLISHED, ids=_run_ids(PUBLISHED))
 def test_the_second_reading_of_each_published_run_is_its_checked_in_report_and_the_pinned_tables(lab, run):
     want = _published(lab, run, "post")
     report, markdown = _checked_in(f"{lab}-{run}-post")
@@ -544,7 +544,7 @@ def test_the_second_reading_of_each_published_run_is_its_checked_in_report_and_t
     assert note["not_compared"] == {"config_lines": {}, "interface_status": {}}
 
 
-@pytest.mark.parametrize("lab,run", PUBLISHED, ids=[run for _, run in PUBLISHED])
+@pytest.mark.parametrize("lab,run", PUBLISHED, ids=_run_ids(PUBLISHED))
 def test_the_second_reading_of_each_published_run_against_restored_counts_and_lists_nothing(lab, run):
     want = _published(lab, run, "restored")
     note = want["not_checked"]

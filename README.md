@@ -551,8 +551,8 @@ What the lab evidence covers, and what it does not:
 - Three images of two operating systems have been captured: IOS XE 17.15 on IOL (R1 and R2,
   in every run) and on a Catalyst 8000V (R3, in two runs), and classic IOS 15.9 on IOSv (R3,
   in one run). The Catalyst 8000V was read by the same Unicon and Genie `iosxe` plugin as R1
-  and R2. Genie's output for both R3s normalized into the same snapshot layout as R1's, with
-  no adapter change.
+  and R2. Genie's output for both R3 platforms normalized into the same snapshot layout as
+  R1's, with no adapter change.
 - OSPF, eBGP, iBGP between loopbacks, and BGP in one non-default VRF beside the default one,
   all IPv4 unicast.
 - The captures before 2026-12-19 store OSPF neighbors in the flat shape. The 2026-12-19 and

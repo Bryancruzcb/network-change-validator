@@ -12,8 +12,8 @@ sandbox, with one line more in its intent. What this run adds:
   `down` after. It is one finding of one rule, for an interface an operator shut.
 - The first lab session whose reports hold the "Not checked by this intent" section, and whose
   log printed it. The 2026-12-19 session ran at a commit from before that section existed.
-- The first run of `labctl.py enable-check` against the lab. R1 and R2 each printed that the
-  enable password was accepted. No router refused it.
+- The first run of `labctl.py enable-check` against the lab. It printed that the enable
+  password was accepted, once for R1 and once for R2. No router refused it.
 - The first character count `add-r3` printed beside a boot line: 11670, for one Catalyst 8000V
   boot. The refusal below 100 characters still has not run on a real CML.
 - Two session checks that PR #32 added, as far as the log shows them. The session went on past
@@ -22,8 +22,8 @@ sandbox, with one line more in its intent. What this run adds:
 
 The run's intent and predicted findings were merged before it ran, in PR #32, and sit next to
 the evidence as `intent-second-platform-cat8000v.yaml` and `expect-second-platform-cat8000v.txt`.
-The run read both from `scripts/lab`, in the lab clone at `8827097` on `main`, which holds PR
-#32's commit `ed2f49f`. The intent is the 2026-12-19 run's intent with one line added,
+The run read both from `scripts/lab`, in the lab clone at `8827097` on `main`, which holds
+PR #32's commit `ed2f49f`. The intent is the 2026-12-19 run's intent with one line added,
 `oper_status: up` on R1's Ethernet0/3 rule. The prediction is the 2026-12-19 run's nine
 findings and one more, `V_OPER R1 interface.Ethernet0/3.oper_status`. That tenth finding was not
 a blind prediction: PR #32 added it after the 2026-12-19 run, and before this run a replay of the
@@ -54,10 +54,14 @@ are unchanged and remain the demo.
   besides whitespace, among them CML's boot line `Press RETURN to get started!`, and that the
   R1-R3 link was STARTED.
 - R3's config stamp reads 04:01:10 UTC, which is 20:01:10 PT. R3's config, that stamp included,
-  is the same in all three captures, so nothing changed R3's configuration after that time.
+  is the same in all three captures, so nothing changed R3's configuration between that time
+  and the restored capture.
 - Collector: ncv 0.1.0 at commit `8827097` on `main`, in the lab clone in WSL.
+- Access path: the CML console server, as on every earlier run.
   `second-platform-cat8000v/*/SOURCE.json` names `testbeds/lab-r3.yaml`, a local file that is
-  not published.
+  not published. Its `os` and connection lines were read on 2026-12-20, and no credential line
+  was. It gives R1, R2, and R3 `os: iosxe` and one connection each, which opens that node's
+  console through the console server, as in `testbeds/cml-console-r3.yaml.example`.
 - Driver: `bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3`, which
   asks for the lab logins once and then runs its named steps unattended. It was the only start
   that day; no earlier start failed.
@@ -113,8 +117,9 @@ as unknown and went on.
 9. 20:08:05, `restored`, then `ncv diff pre restored`: exit 0, no findings. The run ended at
    20:09:59.
 10. 20:09:59, `cml_lab.py remove-r3` stopped R3 (STOPPED after 0 s), wiped its disks, deleted
-    its link, and deleted the node. The session again had no reset step, so R1 and R2 kept the
-    run's OSPF and BGP configuration when it ended.
+    its link, and deleted the node. The session again had no reset step, and no step after the
+    restored capture changes R1's or R2's configuration. That capture still holds the run's
+    OSPF and BGP configuration on R1 and R2, and nothing in the session read R1 or R2 after it.
 
 ## The ten findings
 
@@ -182,7 +187,7 @@ What differed in the session:
 - R3 read BOOTED at 136 s, where it was 151 s.
 - One line more in the intent and one finding more: ten, where 2026-12-19 gave nine.
 - The report's notes, printed in the log, and `add-r3`'s character count, printed beside the
-  boot line. Neither existed on 2026-12-19.
+  boot line. Neither was in the code the 2026-12-19 session ran.
 
 ## What was sanitized
 
