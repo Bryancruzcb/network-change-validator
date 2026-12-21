@@ -3,8 +3,8 @@
 Working notes for whoever picks this up next. Everything described here is on `main`. Four of
 the five runs PR #16 prepared ran on 2026-11-21 and are recorded. The fifth, the SSH path run,
 cannot start in this sandbox. The second-platform run has three forms. IOSv is recorded from
-2026-11-21 and Catalyst 8000V from 2026-12-19, which makes nine live runs with published
-snapshots. NX-OS was tried once and stopped before any capture, because R3's virtual machine
+2026-11-21 and Catalyst 8000V from 2026-12-19 and again from 2026-12-20, which makes ten live
+runs with published snapshots. NX-OS was tried once and stopped before any capture, because R3's virtual machine
 never loaded NX-OS.
 
 ## Start here (2026-12-20)
@@ -18,35 +18,39 @@ things from the list of what ncv does not compare, and both are built: an interf
 whose status changed with no status rule naming them, and it is built too (PR #31). He then said
 "do what is left": the next lab run is prepared (PR #32), the
 pcap tools now compare bytes (PR #33), and the report's notes say more (PR #34). He ran that
-lab session on 2026-12-20, and it gave the ten findings predicted. It is not published yet:
-publishing it is the next step (step 9). Asked about the first of the ideas that were his
+lab session on 2026-12-20, it gave the ten findings predicted, and it is published (PR #36).
+Asked about the first of the ideas that were his
 call, he said "Use code spans", and every value ncv read is now a code span in `report.md`
 (PR #35). The ideas that were left are triaged at the end of "Open". What is left is under
 "Open", and most of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #35 (2026-12-19 and 2026-12-20): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #36 (2026-12-19 and 2026-12-20): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
 intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding,
 packet summaries whose marks compare bytes, notes that say which snapshot lacks a device's
-data, and report values written as code spans. There are 2820 tests and no open PRs. The
-published lab session ran on 2026-12-19 from
+data, report values written as code spans, and the 2026-12-20 Catalyst 8000V evidence. There
+are 2843 tests and no open PRs. The first of the two lab sessions ran on 2026-12-19 from
 18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
 0, and the run gave exactly the nine findings predicted. It was also the first run on real
 devices of `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and
 of the sanitizer's `license udi` rule. The connect guard refused none of the run's nine
 connects. Its refusals are still checked offline only, because no router was at a prompt it
-refuses. PR #28 touched no lab: its new `labctl.py enable-check` is checked on Unicon's mock
-devices only. PR #29 touched no lab either: `V_OPER` is checked by replaying the published
-captures. Nor did PR #30: its counts are checked on the published captures' configs. Nor did
+refuses. PR #28 touched no lab: its new `labctl.py enable-check` was checked on Unicon's mock
+devices only, until the 2026-12-20 session. PR #29 touched no lab either: `V_OPER` was checked
+by replaying the published captures, until that session gave one from a device. Nor did PR #30: its counts are checked on the published captures' configs. Nor did
 PR #31: its list is checked by replaying the same captures. Nor did PR #32: its
 prediction is checked on synthetic snapshots and by replaying the 2026-12-19 captures, and its
 script changes on stand-ins for the lab. Nor did PR #33: its marks are checked on the four
 published packet captures, whose summaries came out unchanged. Nor did PR #34: its notes are
 checked by replaying the published captures and on snapshots built in the tests. Nor did PR
 #35: its code spans are checked with a Markdown parser, and through GitHub's Markdown API on
-made-up values. A second lab session ran on 2026-12-20, on `main` at `8827097`, before PR #35
-merged. It is not published yet: see step 9.
+made-up values. The second lab session ran on 2026-12-20 from 19:57 to 20:10 PT, on `main` at
+`8827097`, before PR #35 merged. Its three steps all exited 0, and the run gave exactly the
+ten findings predicted. It was the first run on a device of four things: a `V_OPER` finding,
+reports that hold the "Not checked by this intent" section, `labctl.py enable-check` (R1 and
+R2 accepted the password, and it has met no refusal on a device), and `add-r3`'s character
+count beside a boot line (11670). PR #36 published it, and touched no lab itself.
 
 **Next steps, in order.**
 
@@ -72,17 +76,12 @@ merged. It is not published yet: see step 9.
    probably because of its AMD host) and the SSH path (the sandbox routers have SSH off). Also
    `add-r3`'s link-packet check from CML statistics: build it only if CML 2.7's API field names
    can be checked, as PR #15 checked its own.
-9. *The next lab session.* Prepared in PR #32, and run. Bryan ran it on 2026-12-20 from 19:57
-   to 20:10 PT: `bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3` in the
-   WSL lab clone at `8827097`. All three steps exited 0, and the change comparison gave exactly
-   the ten findings predicted, the tenth a `V_OPER` on R1 `Ethernet0/3`. The enable password
-   check accepted the password on R1 and R2, and the run's log printed the report's notes. Its
-   captures are in the lab clone under `captures/second-platform-20261220-1957-2` and its logs
-   under `output/lab/`. *It is not published yet. Publishing it is the next step:* as PR #27
-   published its run, into `fixtures/lab-2026-12-20`. Until then, every sentence in this file
-   that says the status rule, the notes in a run's log, or `enable-check` has not run on a
-   device was written before that session. The sandbox reservation ends 2026-12-21 at 17:37.
-   See "PR #32, the next run predicts a status finding".
+9. *The next lab session.* Prepared in PR #32, run by Bryan on 2026-12-20 from 19:57 to 20:10
+   PT, and published in PR #36 as `fixtures/lab-2026-12-20`. All three steps exited 0, and the
+   change comparison gave exactly the ten findings predicted, the tenth a `V_OPER` on R1
+   `Ethernet0/3`. See "PR #36, the 2026-12-20 evidence". The sandbox reservation ends 2026-12-21
+   at 17:37. Its captures and logs stay in the lab clone under
+   `captures/second-platform-20261220-1957-2` and `output/lab/`.
 10. *The small ideas the reviews left* (no lab). Done in PRs #32, #33, and #34 where they
     needed no lab and no decision of Bryan's. The rest are triaged at the end of "Open": his
     call, waiting for a lab, left for a reason, or small and open.
@@ -135,13 +134,12 @@ merged. It is not published yet: see step 9.
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 2820. The `dev` extra now holds `markdown-it-py`. In an
+`.venv/bin/python -m pytest` runs all 2843. The `dev` extra now holds `markdown-it-py`. In an
 environment made before PR #34, run `pip install -e ".[dev]"` again, or the tests that parse
 `report.md` skip (`tests/test_report_render.py` and `tests/test_code_spans.py`). In CI they fail in place of skipping. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
-**Left for Bryan.** Nothing for step 9: he ran the session, and publishing it needs nothing
-more from him. Whether to find another lab for NX-OS and the SSH path. The decision in step
+**Left for Bryan.** Whether to find another lab for NX-OS and the SSH path. The decision in step
 7 is made. Any further lab session needs him to reserve the sandbox, connect its VPN, and type the
 logins.
 
@@ -282,6 +280,13 @@ model mix after each run.
   32, because GitHub reads no code span fence longer than 80. `report.json` is the same byte
   for byte, and the format stays 1. It went in as a fast-forward. See "PR #35, values as
   code spans".
+- PR #36 publishes the 2026-12-20 session as `fixtures/lab-2026-12-20`, the tenth live run:
+  the 2026-12-19 Catalyst 8000V run again, with a status rule on R1 `Ethernet0/3`. The change
+  comparison gave exactly the ten findings predicted, the tenth the first `V_OPER` from a
+  device. Its captures hold the same data as the 2026-12-19 ones: only nine configuration
+  time stamps are new. The sweep script knows seven more phrases, and "Publishing a run" has
+  a step to search for the last published day. It went in as a fast-forward. See "PR #36,
+  the 2026-12-20 evidence".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -2220,11 +2225,102 @@ spans only, and no `.json` or `.svg` changed. Commit 1 alone (`1eec605`) changes
 byte: 2121 passed on Windows and 2351 in WSL.
 
 Not verified: a page GitHub serves. The API is not one. CI appends the demo `report.md` to
-each job's summary, which is such a page, and it shows ordinary names only. Nor any renderer
+each job's summary, which is such a page, and it shows ordinary names only. One page was
+looked at after the merge: see "How GitHub renders a value in a report" under "Open". Nor any renderer
 other than markdown-it-py 4.4.0 and that API. Nothing here touched a lab.
 
 Model mix for this step: 1 opus (the build), 2 fable (the plan review, and the code review
 with its fixes).
+
+### PR #36, the 2026-12-20 evidence
+
+Bryan ran the session PR #32 prepared, on 2026-12-20 from 19:57:15 to 20:10:00 PT, in the
+reservation the 2026-12-19 session used: `bash scripts/lab/run-session.sh probe
+second-platform:cat8000v remove-r3`, in the WSL lab clone at `8827097`, in one start. The
+probe took 43 s and the run 11 min 28 s. Every step exited 0. PR #36 publishes it as
+`fixtures/lab-2026-12-20`, the tenth live run, and touched no lab itself. The full record is
+`fixtures/lab-2026-12-20/SOURCE.md`.
+
+What the run is. The 2026-12-19 Catalyst 8000V run again, with one line more in its intent:
+R1's `Ethernet0/3` rule also wants the interface `up` (PR #32). The comparisons exited 0, 1,
+and 0, and the change comparison gave exactly the ten findings predicted: the nine of
+2026-12-19 and one `V_OPER`, R1 `Ethernet0/3` `up` before and `down` after.
+
+What it was the first run on a device of, and nothing beyond this:
+
+- A `V_OPER` finding. It is one rule on one interface an operator shut, on IOS XE, not a
+  failed link. A replay of the 2026-12-19 captures had already shown the finding, so the run
+  shows the rule fires on a device as it does on replay. It was not a blind prediction.
+- Reports that hold the "Not checked by this intent" section, and a log that prints it. The
+  2026-12-19 run ran at `f3bbc7f`, before PR #30. The notes read: R2 not listed, `R1: 1 added,
+  0 removed`, and no interface listed, because the status rule names the one that changed.
+- `labctl.py enable-check`: it printed that the enable password was accepted, once for R1 and
+  once for R2. It has met no refusal on a device.
+- `add-r3`'s character count beside a boot line: 11670 for one Catalyst 8000V boot. The poll
+  read STARTED at 121 s and BOOTED at 136 s.
+
+What the logs show of the other two things PR #32 added: the session went on to its prompts,
+so the file check before them found both files, and no log holds a password warning. The
+exit-trap scan prints only when it finds a value, so no log line shows it running.
+
+Not shown on a device, and not to be claimed: a listed interface, the counters mark, a "not
+compared" line, a count of interfaces with no status, the status prediction with an IOSv or
+an NX-OS R3, and a refusal by `enable-check`. Not read for this session: Unicon's transcripts,
+R3's `show install summary`, and CML's lab events, so nothing about the connect guard or
+`operating_mode` is said of it.
+
+How little is new in the evidence. Of the 18 capture files, 15 are byte for byte the blobs
+already published under `fixtures/lab-2026-12-19`, `SOURCE.json` included. The three
+`config.json` files differ only in the nine `! Last configuration change at` lines. The
+sanitizer replaced 5 secret lines on R1, 4 on R2, and 2 on R3 in each stage, and removed 26
+certificate lines from each config, as on 2026-12-19. The change `report.json` ncv wrote
+during the run, from the captures as taken, is byte for byte the one rebuilt from the
+sanitized captures (4201 bytes). The reset at the run's start removed OSPF, BGP, and R1's
+`Ethernet0/3` configuration, which the 2026-12-19 session had left, since no reset ran at its
+end. No reset ran at the end of this session either.
+
+How it was published. The sanitizer ran in the lab clone and wrote into a scratch folder, so
+the lab clone was not changed. The intent and the expect file were copied beside the
+evidence with new headers, and the files in `scripts/lab` stay as the next run's.
+`LAB_RUNS` gained the run, the chart's sentence was rewritten to fit ("The last three runs
+add R3: IOSv once, Catalyst 8000V twice."), and the replay tests run on both Catalyst 8000V
+days. A second commit names each run's day in the test ids, widens `sweep.sh` by seven
+phrases it had missed, and adds a step to "Publishing a run": search for the last published
+day and read each hit.
+
+What the reviews found. The plan review (Fable) found two wrong facts in the plan, a fifth
+"first" the plan had missed (`add-r3`'s count), and that the sweep misses several stale
+sentences; its 77 amendments named each sentence the run made false, with file, line, and new
+words, and the tests whose meaning changed. It also read the sanitized files a second time.
+One amendment was not taken: rewording a stale comment inside a recorded 2026-12-19 file,
+which stays Bryan's call.
+The code review (Fable) found no leak and no rewritten evidence: each of the 18 capture blobs
+equals the sanitizer's file byte for byte, and it read a whole new `config.json` line by line.
+It found six sentences that said more than the logs or captures show, and fixed each. The note
+said the notes section and `add-r3`'s count did not exist on 2026-12-19, where both were only
+missing from the code that session ran. It said R1 and R2 kept the run's configuration when it
+ended, which no log shows; the note now says no step after the restored capture changes it.
+It said nothing changed R3's configuration after its stamp, which the three equal configs show
+only up to the restored capture. Five places said the routers printed that the enable password
+was accepted, where `labctl.py` printed it. A comment said the 100-character assumption ended
+on 2026-12-20, where one count from one boot does not end it. And the `scripts/lab` intent's
+header said the run read the file as it is, where the header had changed since. It also fixed
+four stale sentences and one missed test id. It planted 50 bugs on a copy: 11 passed the
+builder's tests, ten of them wrong counts in `README.md` and `docs/EXPLAIN.md` that no test
+held. Commit `bcc99b0` adds three tests and tightens one, and all 50 fail now.
+
+Checked on both sides: Windows 2613 passed and 230 skipped, WSL 2843 passed, lint clean, and
+the artifacts rebuild rewrites nothing. `git diff` against `main` shows, under `fixtures`, the
+new folder and one dated line in `fixtures/lab-2026-11-21/SOURCE.md`. No intent rule and no
+expect finding in `scripts/lab` changed.
+
+Not verified: the session's logs by anyone but the orchestrator, who read them into a facts
+file that the builder and both reviewers took as given. The orchestrator also read the
+`os` and connection lines of `testbeds/lab-r3.yaml`, and no credential line, to confirm that
+all three routers were reached through the console server.
+
+Model mix for this step: 1 opus (the publication), 2 fable (the plan review, and the code
+review with its fixes).
 
 ## Test count
 
@@ -2548,14 +2644,27 @@ the placeholders, a bare `why` as one code span, no line with a run of more than
 and `_escape` one character at a time. In `tests/test_second_reading.py`, 1: the second
 reading's writer held to `_code` on 3,242 values. That made 2820.
 
+PR #36 adds 23, net. In `tests/test_lab_evidence.py`, 20: the replay of the 2026-12-20 run
+(the change comparison gives the expect file's ten findings, the no-change and restored
+comparisons give none), the published report's ten findings, order, and notes, the recorded
+intent held to the `scripts/lab` one and to the 2026-12-19 one plus R1's status, the captures
+held to the 2026-12-19 data but for each config's stamp line, the note's stamps and findings
+held to the files, the README's and `docs/EXPLAIN.md`'s counts held to the fixtures, and the
+Catalyst 8000V tests that now run for both days. In `tests/test_unchecked.py` and
+`tests/test_second_reading.py`, 2 each, and in `tests/test_policy.py` and
+`tests/test_check_findings.py`, 1 each: the new run in their lists. In
+`tests/test_lab_scripts.py`, 3 fewer: three sentences that said a thing had run by replay
+only are no longer held, because the run made them false and they were rewritten. That made
+2843.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 2720 passed, 100 skipped (on Windows: 2590 passed, 230 skipped;
-                                       # with the lab extra installed: 2820 passed)
+python3 -m pytest                      # 2743 passed, 100 skipped (on Windows: 2613 passed, 230 skipped;
+                                       # with the lab extra installed: 2843 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2620,7 +2729,7 @@ python -m venv .venv
 - **Old snapshots stay readable.** The flat BGP and OSPF shapes in the older published fixtures
   keep loading and reporting the same findings and paths. A recorded run's expect file stays as the
   prediction that was made; a changed path goes into a next-run file in `scripts/lab`.
-- **Claims match the evidence.** Nine live runs with published snapshots have happened in a
+- **Claims match the evidence.** Ten live runs with published snapshots have happened in a
   DevNet CML sandbox, all with
   R1 and R2 on IOS XE 17.15 IOL in its `default-lab`, reached through the CML console server, and
   Genie 26.8: two on 2026-09-12 (`fixtures/lab-2026-09-12`), one on static routes and one with
@@ -2628,17 +2737,21 @@ python -m venv .venv
   shutdown; one on 2026-11-20 (`fixtures/lab-2026-11-20`) with the same session lost to a
   hold-timer expiry; four on 2026-11-21 (`fixtures/lab-2026-11-21`): an OSPF adjacency lost
   to an inbound ACL, iBGP over OSPF, BGP in vrf NCV, and a third router, R3, on IOSv (classic IOS
-  15.9); and one on 2026-12-19 (`fixtures/lab-2026-12-19`): the same third-router run with R3 on
-  a Catalyst 8000V (IOS XE 17.15). That is three images of two operating systems. The evidence
+  15.9); one on 2026-12-19 (`fixtures/lab-2026-12-19`): the same third-router run with R3 on
+  a Catalyst 8000V (IOS XE 17.15); and one on 2026-12-20 (`fixtures/lab-2026-12-20`): that run
+  again, with a status rule on R1 `Ethernet0/3`. The lab clone's Genie, Unicon, and pyATS read
+  26.8 on Python 3.12.14 after that session, as installed on 2026-09-12. That is three images
+  of two operating systems. The evidence
   covers no NX-OS capture (the one attempt stopped before any), no SSH path, nothing beyond IPv4
-  unicast, and no other Genie release. Only the 2026-12-19 run stores OSPF neighbors by
-  interface, with each neighbor on exactly one link. The no-change check
+  unicast, and no other Genie release. Only the 2026-12-19 and 2026-12-20 runs store OSPF
+  neighbors by interface, with each neighbor on exactly one link, and the two hold the same
+  OSPF data. The no-change check
   shows a pre capture met every rule, not that two captures agreed; a restored comparison with 0
-  findings is not an identical lab; no recorded run's intent named `oper_status`, so in every
-  published run the interface rules checked error counters only, and `V_OPER` is checked by
-  replay only: the next second-platform run predicts one (PR #32), and that run has not
-  happened; the report's interface note is checked by
-  replay too and has run in no lab session; and a mechanism such as a timer expiry or a
+  findings is not an identical lab; only the 2026-12-20 run's intent named `oper_status`, on one
+  interface an operator shut, and it gave the one `V_OPER` a device has given; in every other
+  published run the interface rules checked error counters only, and beyond that one finding
+  `V_OPER` is checked by replay; the report's interface note ran in that one session and
+  listed no interface there, so a listed interface is checked by replay only; and a mechanism such as a timer expiry or a
   NOTIFICATION is claimed only where a pcap shows it. Nothing in the repo may claim more than that evidence shows, and synthetic fixtures
   are never relabeled as captures.
 
@@ -2654,11 +2767,13 @@ What is open:
   never talked to an NX-OS device, so its NX-OS handling still rests on Genie's test data and
   Unicon's mock devices. That reservation has ended. The 2026-12-19 session ran in a new one and
   removed its own R3.
-- **`add-r3`'s console check has met one healthy boot.** On 2026-12-19 it made its call once
+- **`add-r3`'s console check has met two healthy boots.** On 2026-12-19 it made its call once
   on CML 2.7.2 and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's
-  console log. It printed no character count beside a boot line then, so its 100-character
-  limit was not exercised. Since PR #28 it prints the count, so the next `add-r3` measures it. The limit still rests on one stuck console (12 characters) and an
-  assumption, and a slow image that prints less by its boot timeout would be refused wrongly.
+  console log. It printed no character count beside a boot line then. On 2026-12-20 it found
+  the line again and printed its first count: 11670 characters besides whitespace when CML
+  said BOOTED. That is one count from one boot. The refusal below 100 characters has not run
+  on a real CML. The limit rests on one stuck console (12 characters) and that one healthy
+  count, and a slow image that prints less by its boot timeout would be refused wrongly.
   Not exercised either: the 404 case, and the branches for a console with no boot line and for
   a log it cannot read. A console with 100 or more characters and no boot line still passes,
   so an R3 that printed that much and then stuck (perhaps at `loader>`; how much that prints is
@@ -2691,8 +2806,9 @@ What is open:
   and none sent `show version | include operating mode`. `labctl.py`'s connects in the same
   session, without the argument, each sent it. `operating_mode` is the plugin's own attribute,
   not a documented argument, and no real device in controller mode has been connected to.
-- **OSPF keyed by interface has met one capture** (`src/ncv/normalize.py`, `src/ncv/policy.py`):
-  the 2026-12-19 run stores each neighbor under its link, one neighbor per link, all in area 0,
+- **OSPF keyed by interface has met two captures of one topology** (`src/ncv/normalize.py`,
+  `src/ncv/policy.py`): the 2026-12-19 and 2026-12-20 runs store each neighbor under its link,
+  with the same data, one neighbor per link, all in area 0,
   on IOS XE only. Not verified on a device: one router id on two links, a multi-area adjacency,
   a virtual or sham link, the same link name in two VRFs, and IOS 15.9 or NX-OS in this shape.
   Those rest on Genie 26.8's Ops model and its own test data (see "PR #25, OSPF neighbors keyed
@@ -2732,7 +2848,8 @@ What is open:
   See "PR #33, pcap marks that compare bytes".
 - **What ncv does not compare**: OSPF DR and BDR roles, TCP connections and ports, config lines
   no rule names, and devices the intent does not list. An interface's up or down state is
-  compared only where an interface rule names `oper_status` (PR #29); no recorded intent does.
+  compared only where an interface rule names `oper_status` (PR #29). One recorded intent does:
+  the 2026-12-20 run's, on R1 `Ethernet0/3`.
   Where no rule names it, the report lists a status that differs between the snapshots, as a
   note and not a finding (PR #31).
   On 2026-11-21 each of these changed with no finding: the roles swapped after recovery, R1
@@ -2753,8 +2870,12 @@ What is open:
   starting with `!`, and `Current configuration : <n> bytes`) come from IOS and IOS XE captures
   only. A config from another platform may hold other lines that change by themselves, and
   those would be counted until a capture shows them.
-- **What the report's interface note cannot see** (`src/ncv/unchecked.py`): it has run by
-  replay only, in no lab session. An interface with no status in either snapshot is not listed,
+- **What the report's interface note cannot see** (`src/ncv/unchecked.py`): it ran in one lab
+  session, on 2026-12-20, and listed no interface there, because that run's status rule names
+  the one that changed. A listed interface and the counters mark have been seen by replay and
+  on built snapshots only. A "not compared" line and a count above 0 of interfaces with no
+  status have been seen on built snapshots only. An interface with no status in either
+  snapshot is not listed,
   also when only one snapshot holds it, because ncv cannot tell whether it changed; since PR #34
   the report counts those for each device. The note is
   about status, not about which interfaces exist: a new or removed interface is listed only
@@ -2766,25 +2887,30 @@ What is open:
 - **How GitHub renders a value in a report** (`src/ncv/report.py`): since PR #35 every value
   ncv read is a code span, so on GitHub it shows as the text it holds. Tried on 2026-12-20
   through GitHub's Markdown API with made-up values, in both of its modes; the counts are in
-  "PR #35, values as code spans". What is left open. The API is not the site: a page GitHub
-  serves was not looked at, and the CI job summary, which shows the demo report, is the first
-  one that could be. A code span that holds a colour gets a small swatch in the comment-style
+  "PR #35, values as code spans". What is left open. The API is not the site. One page
+  GitHub serves was looked at on 2026-12-20, after the merge and signed out: the file view of
+  `docs/artifacts/lab-2026-12-19-second-platform-cat8000v-post.md` on `main` showed 50 code
+  elements, 9 table rows, 7 list items, and no link. It holds ordinary names only, so no page
+  GitHub serves has shown a hostile value. A CI run's page shows no job summary to a reader
+  who is not signed in, so that page was not read. A code span that holds a colour gets a small swatch in the comment-style
   mode. A run of more than 32 backticks is cut to 32, because GitHub reads no fence longer
   than 80, so `report.md` does not show such a value exactly and `report.json` does. A value
   made only of characters that show nothing and that `strip()` keeps, such as U+3164 or
   U+2800, reads as a code span that looks empty. No renderer but markdown-it-py 4.4.0 and that
   API was tried, and another could have a lower limit on a fence's length.
-- **`V_OPER`'s first prediction is made and has not run** (PR #32): the next second-platform
-  run's intent wants R1 `Ethernet0/3` up, and its expect file holds the `V_OPER` line, on every
-  platform. It is checked on synthetic snapshots and by replaying the 2026-12-19 captures. The
-  run itself is step 9 of "Start here". If the status prediction is wrong the run exits 3 and
-  is still published, with the expect file as made. The same session would be the first on a
-  device for the notes in a run's log, the exit-trap scan, and the file check before the
-  prompts, which ran on stand-ins and recorded captures only.
-- **`enable-check` has not run on the lab** (`scripts/lab/labctl.py`, `run-session.sh`): it is
-  checked on Unicon 26.8's mock devices and against the text of the 2026-12-19 transcripts. The
-  next session is the check: its first step line after the CML login check should end with
-  `the enable password was accepted` for R1 and for R2. Worth two minutes in that session: type
+- **`V_OPER` has one finding from a device** (PR #32, PR #36): on 2026-12-20 the second-platform
+  run's intent wanted R1 `Ethernet0/3` up, the operator shut it, and the change comparison gave
+  the `V_OPER` predicted, `up` before and `down` after. A replay of the 2026-12-19 captures had
+  already shown that finding, so the run shows the rule fires on a device as it does on replay.
+  It is one rule on one interface an operator shut, on IOS XE, not a failed link. With an IOSv
+  or an NX-OS R3 the prediction has not run. Of what else PR #32 added, the logs show this: the
+  run's log printed the report's notes; the session went on to its prompts, so the file check
+  found both files; and no log holds a password warning. The exit-trap scan prints only when it
+  finds a value, so no log line shows it running.
+- **`enable-check` has run on the lab once, and met no refusal there** (`scripts/lab/labctl.py`,
+  `run-session.sh`): on 2026-12-20 it printed `R1: the enable password was accepted` and the
+  same for R2. A refusal is still checked on Unicon 26.8's mock devices and against the text of
+  the 2026-12-19 transcripts only. Worth two minutes in a later session: type
   a wrong enable password on purpose and start again at once. On a mock the next connect then
   failed with `UniconAuthenticationError: Bad Password sent to device`, or with
   `CredentialsExhaustedError ... ['default']` again, because the console still sat at its
@@ -2840,7 +2966,17 @@ What the 2026-12-19 session settled:
   Catalyst 8000V config.
 - **The session script**: it drove a fourth real session.
 
-A run that came out as predicted is published as PR #17 and PR #27 did, by "Publishing a run" in
+What the 2026-12-20 session settled:
+
+- **The status rule**: it gave its first finding from a device, the one predicted.
+- **The notes**: a lab session's reports hold them and its log printed them. The interface
+  note read `none`.
+- **`enable-check`**: R1 and R2 accepted the password. No router refused.
+- **`add-r3`'s count**: 11670 characters beside the boot line, for one Catalyst 8000V boot.
+- **The reset**: it found what the 2026-12-19 session had left on R1 and R2, and removed it.
+- **The session script**: it drove a fifth real session, in one start.
+
+A run that came out as predicted is published as PR #17, PR #27, and PR #36 did, by "Publishing a run" in
 `scripts/lab/README.md`: sanitize
 its captures into `fixtures/lab-<date>/<run>` with `scripts/lab/sanitize_capture.py`, move its
 intent beside them with a `SOURCE.md` and copy its `expect-<run>.txt` there (the one in
@@ -2871,7 +3007,7 @@ or PR #17, nor the console check, settled:
   `testbeds/cml-console-r3.yaml.example` dropped it in PR #18, because it
   presses return before the guard has seen the device's prompt.
 - `lab_finish` warns when a password value appears in a run log; a very short password can
-  give a false warning. No 2026-11-21 or 2026-12-19 log has the warning.
+  give a false warning. No 2026-11-21, 2026-12-19, or 2026-12-20 log has the warning.
 
 Ideas the reviews left, triaged on 2026-12-20. Bryan said "do what is left", and PRs #32, #33,
 and #34 built the ones that needed no lab and no decision of his. He then decided the first of
@@ -2897,7 +3033,8 @@ Bryan's call:
   it only in those two strings", and the NX-OS draft it speaks of now also names R1's status.
   Line 11 of `fixtures/lab-2026-12-19/expect-second-platform-cat8000v.txt` says the next
   prediction "today holds the same findings", and it now holds one more. The next-run files'
-  own headers say what differs.
+  own headers say what differs. PR #36's plan review asked to reword the expect file's line.
+  It was left as made, for him to decide.
 
 Waits for a lab:
 
@@ -2966,3 +3103,12 @@ Small, with no lab and no decision needed, from the reviews of PRs #32 to #35:
 - The cleaned-value helper the tests write three times, shared (PR #35).
 - The second reading extended from the `V_OPER` rows to every reason form (PR #35).
 - `why_parts` in `report.json`. It changes the format, so it is also his call (PR #35).
+- `NUMBERS` and `COUNT_WORDS` in the tests stop at ten, so an eleventh run fails them until
+  "eleven" is added (PR #36).
+- The day in the test ids of `SHUT_INTERFACES` and of the R3 test, as the other ids have it
+  since PR #36.
+- The probe comments in `probe.sh`, `_lib.sh`, `labctl.py`, and `cml-ssh.yaml.example` could
+  say that 2026-12-20 read the same (PR #36).
+- `sweep.sh`'s usage line still gives `nine ninth` as its example (PR #36).
+- The guard's sentences for the 2026-12-20 connects. They need that session's transcripts
+  read, which are in `/tmp` in WSL and may be gone (PR #36).
