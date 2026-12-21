@@ -108,7 +108,8 @@ def test_sanitizer_replaces_passwords_and_certificate_bodies_only(root):
 def test_published_lab_configs_are_the_sanitizers_fixed_point(root):
     sanitize = _load_script(root, "sanitize_capture.py").sanitize
     configs = sorted((root / "fixtures").glob("lab-*/**/config.json"))
-    assert len(configs) == 27  # 3 stages of 9 runs: 4 before 2026-11-21, 4 that day, 1 on 2026-12-19
+    # 3 stages of 10 runs: 4 before 2026-11-21, 4 that day, 1 on 2026-12-19, 1 on 2026-12-20
+    assert len(configs) == 30
     for path in configs:
         for device, record in json.loads(path.read_text(encoding="utf-8")).items():
             sanitized, secrets, _ = sanitize(record["running"])
@@ -1045,13 +1046,14 @@ def _bgp_diff(root, tmp_path, before, after, label, intent=None):
 # is in scripts/lab, so that it can change without touching the recorded one; the 2026-11-21
 # recorded files also name the flat OSPF paths that new captures no longer write. The
 # second-platform run reads every platform's intent from scripts/lab too: the next run's intent
-# names R1 Ethernet0/3's status, which no recorded intent does. RECORDED is 2026-11-21, the day
-# of most recorded runs.
+# names R1 Ethernet0/3's status, which of the recorded intents only the 2026-12-20 one does.
+# RECORDED is 2026-11-21, the day of most recorded runs.
 RECORDED = ("fixtures", "lab-2026-11-21")
 RECORDED_1219 = ("fixtures", "lab-2026-12-19")
 NEXT = ("scripts", "lab")
-# The one finding the next second-platform run predicts beyond its recorded run's: R1 Ethernet0/3,
-# shut by the change, is no longer up. It has been checked by replay only.
+# The one finding the next second-platform runs predict beyond the 2026-11-21 and 2026-12-19 runs':
+# R1 Ethernet0/3, shut by the change, is no longer up. The 2026-12-20 Catalyst 8000V run gave it on
+# a device. With an IOSv or NX-OS R3 it is checked by replay and on synthetic snapshots only.
 NEXT_V_OPER = ("V_OPER", "R1", "interface.Ethernet0/3.oper_status")
 
 
@@ -1942,8 +1944,8 @@ def test_reset_never_touches_the_management_path_or_the_static_routes(root):
     configs = [EVERYTHING_ON_R1]
     for path in sorted((root / "fixtures").glob("lab-*/**/config.json")):
         configs += [record["running"] for record in json.loads(path.read_text(encoding="utf-8")).values()]
-    # 1 + 27 files x 2 routers + 3 for each R3 (second-platform-iosv, second-platform-cat8000v)
-    assert len(configs) == 61
+    # 1 + 30 files x 2 routers + 3 for each R3 (second-platform-iosv, two second-platform-cat8000v)
+    assert len(configs) == 70
     for config in configs:
         for line in labctl.reset_lines(config):
             assert "Mgmt-intf" not in line
@@ -2261,13 +2263,15 @@ def test_the_ssh_path_run_checks_the_port_before_it_resets_and_captures_both_pat
     assert "#   3. labctl.py reset" in text
 
 
-# The second-platform run, prepared before it ran on 2026-11-21 with R3 on IOSv and on 2026-12-19
-# with R3 on Catalyst 8000V (nxosv9000 has no recorded run): R3, a router of another platform that
-# cml_lab.py adds and links to R1 Ethernet0/3, peering with R1 over OSPF and eBGP, and `shutdown`
-# on R1 Ethernet0/3 as the planned change.
+# The second-platform run, prepared before it ran on 2026-11-21 with R3 on IOSv, and on 2026-12-19
+# and 2026-12-20 with R3 on Catalyst 8000V (nxosv9000 has no recorded run): R3, a router of another
+# platform that cml_lab.py adds and links to R1 Ethernet0/3, peering with R1 over OSPF and eBGP, and
+# `shutdown` on R1 Ethernet0/3 as the planned change.
 
 PLATFORMS = ("nxosv9000", "cat8000v", "iosv")
-# The intent each recorded run used, kept beside its evidence as made.
+# For each platform, the intent of its recorded run that names no status, kept beside its evidence
+# as made. The 2026-12-20 cat8000v run used the next run's intent, and tests/test_lab_evidence.py
+# holds its copy equal to the one in scripts/lab.
 RECORDED_SECOND_PLATFORM = {"cat8000v": RECORDED_1219, "iosv": RECORDED}
 
 
@@ -2573,9 +2577,10 @@ def test_each_next_prediction_is_its_recorded_twin_with_the_ospf_paths_keyed_by_
 
 def test_the_next_cat8000v_prediction_holds_the_recorded_runs_findings_and_r1s_status(root):
     """The 2026-12-19 run's prediction was copied beside its evidence unchanged. The next run's
-    file in scripts/lab keeps its nine findings and adds one, the V_OPER of R1's status rule.
-    This test changes when the next prediction is deliberately changed; the recorded copy stays
-    as made."""
+    file in scripts/lab keeps its nine findings and adds one, the V_OPER of R1's status rule. The
+    2026-12-20 run read that file and gave its ten, and tests/test_lab_evidence.py holds that
+    run's copy to it. This test changes when the next prediction is deliberately changed; the
+    recorded copies stay as made."""
     name = "expect-second-platform-cat8000v.txt"
     assert _expected(root, *NEXT, name) == sorted([*_expected(root, *RECORDED_1219, name), NEXT_V_OPER])
 
@@ -2642,9 +2647,12 @@ def test_the_r3_testbed_example_adds_r3_through_the_console_server_and_holds_no_
 
 def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the_reset(root):
     text = (root / "scripts" / "lab" / "run-second-platform.sh").read_text(encoding="utf-8")
-    header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()[1:5])
+    header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()[1:6])
     assert "With iosv, this is the run recorded in fixtures/lab-2026-11-21/second-platform-iosv," in header
-    assert "with cat8000v the one in fixtures/lab-2026-12-19/second-platform-cat8000v." in header
+    assert (
+        "with cat8000v the one in fixtures/lab-2026-12-19/second-platform-cat8000v and, with R1's"
+        " status rule, the one in fixtures/lab-2026-12-20/second-platform-cat8000v." in header
+    )
     assert "An nxosv9000 attempt on 2026-11-21 stopped before any capture" in header
     steps = [
         '. "$here/_lib.sh"',
@@ -3073,35 +3081,35 @@ def test_the_readme_sweep_step_lists_the_phrases_sweep_sh_searches_for(root):
     assert "_lib.sh" not in script
 
 
-# Where the repository says the status rule, the report's interface note, or the next run's
-# V_OPER prediction has been checked by replay and not in the lab. The next second-platform run
-# makes each of these false.
+# Where the repository says the next run's V_OPER prediction has been checked by replay and not
+# in the lab with an IOSv or NX-OS R3. The 2026-12-20 Catalyst 8000V run made the caveats about
+# the status rule, the report's interface note, and the cat8000v prediction false, and they were
+# rewritten. The ones left wait for an IOSv or NX-OS run, which makes each of these false.
 REPLAY_ONLY_CAVEATS = {
-    "README.md": [
-        "No lab session has run with it",
-        "The status rule has never run in a lab session",
-        "That run has not happened",
+    "README.md": ["has not run: it is checked on synthetic snapshots and, for IOSv, by replaying"],
+    "scripts/lab/README.md": [
+        "With an IOSv or NX-OS R3 that finding is checked on synthetic snapshots and by replay only"
     ],
-    "docs/EXPLAIN.md": ["It is checked by replaying published captures", "It has run only by replay"],
-    "scripts/lab/README.md": ["and has not run on a device"],
-    "scripts/lab/run-second-platform.sh": ["not on a device"],
-    "scripts/lab/intent-second-platform-cat8000v.yaml": ["It has not run on a device"],
-    "scripts/lab/intent-second-platform-iosv.yaml": ["It has not run on a device"],
-    "scripts/lab/intent-second-platform-nxosv9000.yaml": ["never on a device"],
-    "scripts/lab/expect-second-platform-cat8000v.txt": [
-        "not on a device",
-        "no run on a device has checked it",
+    "scripts/lab/run-second-platform.sh": [
+        "prediction is checked on synthetic snapshots and, for iosv, by replaying the recorded"
     ],
-    "scripts/lab/expect-second-platform-iosv.txt": ["no run on a device has checked it"],
-    "scripts/lab/expect-second-platform-nxosv9000.txt": ["no run on a device has"],
+    "scripts/lab/intent-second-platform-iosv.yaml": ["That prediction has not run on a device with an"],
+    "scripts/lab/intent-second-platform-nxosv9000.yaml": [
+        "That finding has been checked on synthetic snapshots, by replaying the recorded IOSv"
+    ],
+    "scripts/lab/expect-second-platform-iosv.txt": ["With an IOSv R3 it is checked by replay only."],
+    "scripts/lab/expect-second-platform-nxosv9000.txt": [
+        "by replay of the IOSv and Catalyst 8000V captures and, on a device"
+    ],
 }
 
 
 @pytest.mark.parametrize("name", sorted(REPLAY_ONLY_CAVEATS))
 def test_the_sweep_finds_each_caveat_the_next_second_platform_run_makes_false(root, name):
     """Publishing a run, step 11, is how these sentences get found once a run has checked the
-    status prediction in the lab. So each line that holds one must match the pattern sweep.sh
-    searches for, as `git grep -i -E` reads it: line by line, in any case. A caveat reworded
+    status prediction in the lab with an IOSv or NX-OS R3. So each line that holds one must
+    match the pattern sweep.sh searches for, as `git grep -i -E` reads it: line by line, in any
+    case. A caveat reworded
     past the phrase list fails here. When a run is published and a caveat is rewritten, its
     entry here goes with it."""
     pattern = re.compile("|".join(_sweep_phrases(root)), re.IGNORECASE)

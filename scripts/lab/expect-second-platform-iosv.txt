@@ -40,5 +40,6 @@ V_ROUTE R3 routing.vrfs.default.routes.1.1.1.0/24
 V_ROUTE R3 routing.vrfs.default.routes.10.10.10.0/24
 
 # R1's status rule: the change shuts Ethernet0/3, so it is no longer up. Predicted for the next
-# run and checked by replay only; no run on a device has checked it.
+# run. With an IOSv R3 it is checked by replay only. R1's same rule gave this finding on a device
+# in the 2026-12-20 Catalyst 8000V run.
 V_OPER R1 interface.Ethernet0/3.oper_status

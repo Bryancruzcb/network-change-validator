@@ -180,7 +180,7 @@ def test_every_policy_id_in_a_checked_in_report_or_an_expect_file_is_one_of_the_
     expect_files = sorted(
         [*(root / "fixtures").glob("lab-*/expect-*.txt"), *(root / "scripts" / "lab").glob("expect-*.txt")]
     )
-    assert len(reports) == 10 and len(expect_files) == 10
+    assert len(reports) == 11 and len(expect_files) == 11
     seen = {}
     for path in reports:
         report = json.loads(path.read_text(encoding="utf-8"))
@@ -206,6 +206,7 @@ SENTENCES_WRITTEN_FOR = [
     "lab-2026-11-21-bgp-vrf-post",
     "lab-2026-11-21-second-platform-iosv-post",
     "lab-2026-12-19-second-platform-cat8000v-post",
+    "lab-2026-12-20-second-platform-cat8000v-post",
 ]
 COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
 

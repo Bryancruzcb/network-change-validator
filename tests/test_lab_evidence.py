@@ -1,11 +1,12 @@
 """The live lab captures, sanitized, replayed offline.
 
 fixtures/lab-2026-09-12, fixtures/lab-2026-09-18, fixtures/lab-2026-11-20,
-fixtures/lab-2026-11-21, and fixtures/lab-2026-12-19 hold real captures from a Cisco DevNet CML
-sandbox (see each SOURCE.md), and some runs also hold a capture of the R1-R2 link. These tests
-pin what those runs showed, so an adapter or policy change that would have missed the real
-change fails here first. They also pin each 2026-11-21 and 2026-12-19 run's findings to the
-prediction file written before it, and each link summary to the capture it was read from.
+fixtures/lab-2026-11-21, fixtures/lab-2026-12-19, and fixtures/lab-2026-12-20 hold real captures
+from a Cisco DevNet CML sandbox (see each SOURCE.md), and some runs also hold a capture of the
+R1-R2 link. These tests pin what those runs showed, so an adapter or policy change that would
+have missed the real change fails here first. They also pin each 2026-11-21, 2026-12-19, and
+2026-12-20 run's findings to the prediction file written before it, and each link summary to the
+capture it was read from.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from copy import deepcopy
 from dataclasses import replace
 
 import pytest
+import yaml
 from test_bgp_pcap import _frame, _pcap
 from test_lab_scripts import _load_script
 
@@ -486,15 +488,147 @@ def test_the_2026_12_19_runs_findings_are_the_ones_its_expect_file_predicted(roo
     assert predicted == frozenset(FINDINGS_1219)
 
 
-def test_cat8000v_post_capture_holds_r3_and_the_shut_link(root):
+LAB_1220 = "lab-2026-12-20"
+NEXT_V_OPER = ("V_OPER", "R1", "interface.Ethernet0/3.oper_status")
+
+# What the 2026-12-20 change comparison (pre vs post) gave, sorted as _diff sorts them: the nine of
+# 2026-12-19 and R1's V_OPER. The run is the 2026-12-19 run a day later, with one line more in its
+# intent, and it keeps that intent and its prediction beside its evidence too.
+FINDINGS_1220 = sorted([*FINDINGS_1219, NEXT_V_OPER])
+CAT8000V_DAYS = [pytest.param(LAB_1219, id="2026-12-19"), pytest.param(LAB_1220, id="2026-12-20")]
+
+
+def test_the_2026_12_20_run_catches_exactly_its_recorded_findings(root, tmp_path):
+    code, findings = _diff(root, tmp_path, RUN_1219, "pre", "post", INTENT_1219, lab=LAB_1220)
+    assert code == 1
+    assert findings == FINDINGS_1220
+    assert len(findings) == 10
+
+
+@pytest.mark.parametrize("after", ["pre", "restored"])
+def test_the_2026_12_20_run_is_clean_without_the_change(root, tmp_path, after):
+    """pre vs pre is the no-change check: the pre capture met every rule, the status rule too."""
+    code, findings = _diff(root, tmp_path, RUN_1219, "pre", after, INTENT_1219, lab=LAB_1220)
+    assert code == 0
+    assert findings == []
+
+
+def test_the_2026_12_20_runs_findings_are_the_ones_its_expect_file_predicted(root):
+    """The expect file was merged (PR #32) before the run and copied beside the evidence with its
+    findings unchanged. The recorded findings must be exactly its ten."""
+    check = _load_script(root, "check_findings.py")
+    path = root / "fixtures" / LAB_1220 / f"expect-{RUN_1219}.txt"
+    predicted = check.parse_expected(path.read_text(encoding="utf-8"), path.name)
+    assert len(set(FINDINGS_1220)) == len(FINDINGS_1220)
+    assert predicted == frozenset(FINDINGS_1220)
+
+
+# The ten findings of the published 2026-12-20 report, in report order, as the run's log and its
+# own report.json gave them: (policy, device, path, before, after).
+REPORT_1220 = [
+    ("V_ADJ", "R1", "ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3", {"state": "full"}, None),
+    ("V_ADJ", "R3", "ospf.interfaces.GigabitEthernet1.neighbors.1.1.1.1", {"state": "full"}, None),
+    (
+        "V_ADJ",
+        "R1",
+        "bgp.vrfs.default.neighbors.10.1.3.3",
+        {"state": "Established", "remote_as": 65003},
+        {"state": "Idle", "remote_as": 65003},
+    ),
+    (
+        "V_ADJ",
+        "R3",
+        "bgp.vrfs.default.neighbors.10.1.3.1",
+        {"state": "Established", "remote_as": 65001},
+        {"state": "Idle", "remote_as": 65001},
+    ),
+    ("V_ROUTE", "R1", "routing.vrfs.default.routes.10.1.3.0/24", "connected", None),
+    ("V_ROUTE", "R1", "routing.vrfs.default.routes.3.3.3.3/32", "ospf", None),
+    ("V_ROUTE", "R1", "routing.vrfs.default.routes.172.16.3.0/24", "bgp", None),
+    ("V_ROUTE", "R3", "routing.vrfs.default.routes.1.1.1.0/24", "ospf", None),
+    ("V_ROUTE", "R3", "routing.vrfs.default.routes.10.10.10.0/24", "bgp", None),
+    ("V_OPER", "R1", "interface.Ethernet0/3.oper_status", "up", "down"),
+]
+
+
+def test_the_published_2026_12_20_report_holds_the_ten_findings_and_notes_the_run_gave(root):
+    """fixtures/lab-2026-12-20/SOURCE.md lists the run's findings in report order with their
+    before and after values, and its notes. The published report must say the same. Its first
+    nine findings are the 2026-12-19 report's, in the same order."""
+    artifacts = root / "docs" / "artifacts"
+    payload = json.loads((artifacts / f"{LAB_1220}-{RUN_1219}-post.json").read_text(encoding="utf-8"))
+    rows = [(f["policy_id"], f["device"], f["path"], f["before"], f["after"]) for f in payload["findings"]]
+    assert rows == REPORT_1220
+    assert payload["finding_count"] == 10
+    assert payload["by_policy"] == {"V_ADJ": 4, "V_ROUTE": 5, "V_OPER": 1}
+    assert payload["not_checked"] == {
+        "devices": ["R2"],
+        "config_lines": {"R1": {"added": 1, "removed": 0}, "R3": {"added": 0, "removed": 0}},
+        "interface_status": {"R1": {}, "R3": {}},
+        "interface_status_unreported": {"R1": 0, "R3": 0},
+        "not_compared": {"config_lines": {}, "interface_status": {}},
+    }
+    earlier = json.loads((artifacts / f"{LAB_1219}-{RUN_1219}-post.json").read_text(encoding="utf-8"))
+    assert payload["findings"][:9] == earlier["findings"]
+
+
+def test_the_2026_12_20_intent_is_the_one_in_scripts_lab_and_the_2026_12_19_one_plus_r1s_status(root):
+    """The run read scripts/lab/intent-second-platform-cat8000v.yaml, and its copy beside the
+    evidence holds the same rules: only header comments differ. That intent is the 2026-12-19
+    run's with one line added, `oper_status: up` on R1's Ethernet0/3 rule. The two expect files
+    predict the same ten findings."""
+    recorded = root / "fixtures" / LAB_1220 / INTENT_1219
+    assert yaml.safe_load(recorded.read_text(encoding="utf-8")) == yaml.safe_load(
+        (root / "scripts" / "lab" / INTENT_1219).read_text(encoding="utf-8")
+    )
+    earlier = yaml.safe_load((root / "fixtures" / LAB_1219 / INTENT_1219).read_text(encoding="utf-8"))
+    later = yaml.safe_load(recorded.read_text(encoding="utf-8"))
+    r1_rule = later["interfaces"][0]
+    assert (r1_rule["device"], r1_rule["name"], r1_rule.pop("oper_status")) == ("R1", "Ethernet0/3", "up")
+    assert later == earlier
+    check = _load_script(root, "check_findings.py")
+    predictions = [
+        check.parse_expected(path.read_text(encoding="utf-8"), path.name)
+        for path in (
+            root / "fixtures" / LAB_1220 / f"expect-{RUN_1219}.txt",
+            root / "scripts" / "lab" / f"expect-{RUN_1219}.txt",
+        )
+    ]
+    assert predictions[0] == predictions[1] == frozenset(FINDINGS_1220)
+
+
+@pytest.mark.parametrize("capture", ["pre", "post", "restored"])
+def test_the_2026_12_20_captures_hold_the_2026_12_19_data_but_for_each_configs_stamp_line(root, capture):
+    """The README and SOURCE.md say so: the run is the 2026-12-19 run a day later. SOURCE.json and
+    the ospf, bgp, routing, and interface files are equal as parsed JSON, so a CRLF checkout cannot
+    matter. Each of the nine running-configs differs in exactly one line, its `! Last configuration
+    change at` stamp, at the same place."""
+    stamp = "! Last configuration change at "
+    for section in ("SOURCE", "ospf", "bgp", "routing", "interface"):
+        earlier, later = (_capture(root, RUN_1219, capture, section, lab) for lab in (LAB_1219, LAB_1220))
+        assert later == earlier, section
+    earlier, later = (_capture(root, RUN_1219, capture, "config", lab) for lab in (LAB_1219, LAB_1220))
+    assert list(later) == list(earlier) == ["R1", "R2", "R3"]
+    for device in later:
+        assert list(later[device]) == list(earlier[device]) == ["running"], device
+        old, new = (record[device]["running"].splitlines() for record in (earlier, later))
+        assert len(new) == len(old), device
+        differing = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
+        assert len(differing) == 1, device
+        assert all(line.startswith(stamp) for line in differing[0]), device
+        assert "Dec 21 2026" in differing[0][1] and "Dec 20 2026" in differing[0][0], device
+
+
+@pytest.mark.parametrize("lab", CAT8000V_DAYS)
+def test_cat8000v_post_capture_holds_r3_and_the_shut_link(root, lab):
     """R3, the Catalyst 8000V, is in every section file of every capture, and its config records
     'version 17.15' as R1's does, with the serial removed from its license line. In post R1's
     Ethernet0/3 is shut and down, but R3's GigabitEthernet1 stayed up and R3 kept its connected
-    10.1.3.0/24: nine findings, not ten. Every capture stores OSPF by interface. Both BGP ends read
-    Idle in post; that is what this capture read, and it shows no trait of the image. R2 kept its
-    own OSPF and BGP neighbors but lost three routes, with no finding, because the intent does not
-    list R2."""
-    run, lab = RUN_1219, LAB_1219
+    10.1.3.0/24, so no finding names that route: nine findings on 2026-12-19, ten on 2026-12-20,
+    not one more. Every capture stores OSPF by interface. Both BGP ends read Idle in post; that is
+    what these captures read, and it shows no trait of the image. R2 kept its own OSPF and BGP
+    neighbors but lost three routes, with no finding, because the intent does not list R2."""
+    run = RUN_1219
     for capture in ("pre", "post", "restored"):
         assert _capture(root, run, capture, "SOURCE", lab)["devices"] == ["R1", "R2", "R3"]
         for section in ("ospf", "bgp", "routing", "interface", "config"):
@@ -551,8 +685,8 @@ def test_cat8000v_post_capture_holds_r3_and_the_shut_link(root):
     }
 
 
-# The oper_status rule, replayed on the published captures. No recorded intent names a status, so
-# each test sets one on the recorded intent in memory; nothing under fixtures/ changes.
+# The oper_status rule, replayed on the published captures. Only the 2026-12-20 run's intent names a
+# status, so each test below sets one on a recorded intent in memory; nothing under fixtures/ changes.
 
 
 def _wanting(intent, device, name, wanted="up"):
@@ -576,7 +710,9 @@ def _replay(root, lab, run, intent, after):
     return evaluate(intent, load_snapshot(captures / "pre"), load_snapshot(captures / after))
 
 
-# Every interface an operator shut in a published run, all on R1, with the run's recorded findings.
+# Every interface an operator shut in a published run whose intent names no status, all on R1, with
+# the run's recorded findings. The 2026-12-20 run shut R1 Ethernet0/3 too, but its intent already
+# wants that interface up and its recorded findings hold the V_OPER, so it is not listed here.
 SHUT_INTERFACES = [
     pytest.param("lab-2026-09-12", "routes", "intent-routes.yaml", "Ethernet0/1", ROUTES_0912, id="routes"),
     pytest.param("lab-2026-09-12", "ospf", "intent-ospf.yaml", "Ethernet0/1", OSPF_0912, id="ospf"),
@@ -636,13 +772,15 @@ def test_r3s_end_of_the_shut_link_gives_no_v_oper_in_any_capture(root, lab, run,
     assert [f for f in _replay(root, lab, run, wanting_up, capture) if f.policy_id == "V_OPER"] == []
 
 
-def test_a_status_rule_on_every_interface_fires_only_for_the_five_shutdowns(root):
-    """Every interface of every device an intent lists, in all nine runs, gets a status-only rule
+def test_a_status_rule_on_every_interface_fires_only_for_the_six_shutdowns(root):
+    """Every interface of every device an intent lists, in all ten runs, gets a status-only rule
     that wants the status its pre capture holds. Replayed, those rules give no V_OPER in pre or
-    in restored, and in post exactly one for each interface an operator shut. No capture of any
-    device, R2 in the second-platform runs included, holds a status other than up and down."""
+    in restored, and in post exactly one for each time an operator shut an interface: the five
+    runs of SHUT_INTERFACES, and the 2026-12-20 run, whose own intent already gave that V_OPER.
+    No capture of any device, R2 in the second-platform runs included, holds a status other than
+    up and down."""
     runs = sorted(path.parent for path in (root / "fixtures").glob("lab-*/*/pre"))
-    assert len(runs) == 9
+    assert len(runs) == 10
     fired, statuses = [], set()
     for run in runs:
         intent = load_intent(run.parent / f"intent-{run.name}.yaml")
@@ -668,35 +806,55 @@ def test_a_status_rule_on_every_interface_fires_only_for_the_five_shutdowns(root
         ]
     assert statuses == {"up", "down"}
     assert fired == sorted(
-        (lab, run, "post", "R1", f"interface.{name}.oper_status", "up", "down")
-        for lab, run, _, name, _ in (case.values for case in SHUT_INTERFACES)
+        [
+            *(
+                (lab, run, "post", "R1", f"interface.{name}.oper_status", "up", "down")
+                for lab, run, _, name, _ in (case.values for case in SHUT_INTERFACES)
+            ),
+            (LAB_1220, RUN_1219, "post", "R1", "interface.Ethernet0/3.oper_status", "up", "down"),
+        ]
     )
 
 
-def test_no_recorded_intent_names_an_oper_status_and_no_recorded_prediction_holds_one(root):
-    """Every rule of every recorded intent names no status and checks its counters, as every
-    interface rule did before the status rule, and no prediction kept beside the evidence holds a
-    V_OPER finding: the evidence is unchanged. The README and docs/EXPLAIN.md say no recorded
-    run's intent named a status."""
+def test_only_the_2026_12_20_intent_names_an_oper_status_and_only_its_prediction_holds_one(root):
+    """Every rule of every other recorded intent names no status and checks its counters, as
+    every interface rule did before the status rule, and no other prediction kept beside the
+    evidence holds a V_OPER finding. The 2026-12-20 intent names exactly one status, R1
+    Ethernet0/3 wanting up, on the rule that also checks its counters, and its prediction holds
+    exactly one V_OPER line. The README and docs/EXPLAIN.md say only that run's intent named a
+    status."""
     recorded = sorted((root / "fixtures").glob("lab-*/intent-*.yaml"))
-    assert len(recorded) == 9
+    assert len(recorded) == 10
     for path in recorded:
         rules = load_intent(path).interfaces
         assert rules, path
-        assert all(rule.oper_status is None and rule.counter_limits == (0, 0) for rule in rules), path
+        statuses = [(rule.device, rule.name, rule.oper_status) for rule in rules if rule.oper_status]
+        assert all(rule.counter_limits == (0, 0) for rule in rules), path
+        named = [("R1", "Ethernet0/3", "up")] if path.parent.name == LAB_1220 else []
+        assert statuses == named, path
     expects = sorted((root / "fixtures").glob("lab-*/expect-*.txt"))
-    assert len(expects) == 5
+    assert len(expects) == 6
+    check = _load_script(root, "check_findings.py")
     for path in expects:
-        predicted = path.read_text(encoding="utf-8")
-        assert "V_OPER" not in predicted and "oper_status" not in predicted, path
+        text = path.read_text(encoding="utf-8")
+        oper = [f for f in check.parse_expected(text, path.name) if f[0] == "V_OPER"]
+        if path.parent.name == LAB_1220:
+            assert oper == [NEXT_V_OPER], path
+            assert [line for line in text.splitlines() if line.startswith("V_OPER")] == [
+                " ".join(NEXT_V_OPER)
+            ]
+        else:
+            assert oper == [], path
+            assert "V_OPER" not in text and "oper_status" not in text, path
 
 
 def test_the_next_second_platform_runs_predict_r1s_status_and_no_other_run_predicts_one(root):
     """The three intents prepared in scripts/lab for the next second-platform runs each hold one
     status rule, R1 Ethernet0/3 wanting up, on the rule that also checks its counters. R3's rule
     names no status: R3's records on NX-OS may carry none. Each of their predictions holds that
-    one V_OPER line, and the next OSPF dead-timer and iBGP predictions hold none. No status
-    prediction has run on a device: it is checked by replay only."""
+    one V_OPER line, and the next OSPF dead-timer and iBGP predictions hold none. The cat8000v
+    prediction ran on a device on 2026-12-20 and gave its V_OPER. The iosv and nxosv9000 ones
+    have not run on a device: they are checked by replay and on synthetic snapshots only."""
     lab = root / "scripts" / "lab"
     prepared = sorted(lab.glob("intent-*.yaml"))
     assert [path.name for path in prepared] == [
@@ -708,7 +866,7 @@ def test_the_next_second_platform_runs_predict_r1s_status_and_no_other_run_predi
         assert statuses[0] == ("R1", "Ethernet0/3", "up", (0, 0)), path
         assert [(device, wanted) for device, _, wanted, _ in statuses[1:]] == [("R3", None)], path
     expects = sorted(lab.glob("expect-*.txt"))
-    assert len(expects) + len(sorted((root / "fixtures").glob("lab-*/expect-*.txt"))) == 10
+    assert len(expects) + len(sorted((root / "fixtures").glob("lab-*/expect-*.txt"))) == 11
     check = _load_script(root, "check_findings.py")
     for path in expects:
         predicted = check.parse_expected(path.read_text(encoding="utf-8"), path.name)
@@ -720,9 +878,6 @@ def test_the_next_second_platform_runs_predict_r1s_status_and_no_other_run_predi
         "expect-ibgp.txt",
         *(f"expect-second-platform-{platform}.txt" for platform in ("cat8000v", "iosv", "nxosv9000")),
     }
-
-
-NEXT_V_OPER = ("V_OPER", "R1", "interface.Ethernet0/3.oper_status")
 
 
 def _next_run_diff(root, tmp_path, lab, run, platform, after):
@@ -747,19 +902,21 @@ def _next_run_diff(root, tmp_path, lab, run, platform, after):
     return code, findings, report / "report.json"
 
 
-def test_the_next_cat8000v_intent_and_prediction_replayed_on_the_2026_12_19_captures(root, tmp_path, capsys):
-    """What the next cat8000v run would check, replayed on the recorded run: no finding against
-    pre or restored, and against post exactly the ten findings of the next run's expect file, as
-    check_findings.py reads them, the run script's own check. The tenth is R1's V_OPER. With a
-    status rule on R1 Ethernet0/3, the report's interface note lists nothing."""
+@pytest.mark.parametrize("lab", CAT8000V_DAYS)
+def test_the_next_cat8000v_intent_and_prediction_replayed_on_each_cat8000v_run(root, tmp_path, capsys, lab):
+    """What the next cat8000v run would check, replayed on each recorded Catalyst 8000V run: no
+    finding against pre or restored, and against post exactly the ten findings of the next run's
+    expect file, as check_findings.py reads them, the run script's own check. The tenth is R1's
+    V_OPER. With a status rule on R1 Ethernet0/3, the report's interface note lists nothing. The
+    2026-12-20 run read this intent and this expect file, and gave the same."""
     check = _load_script(root, "check_findings.py")
     expect = root / "scripts" / "lab" / "expect-second-platform-cat8000v.txt"
     predicted = sorted(check.parse_expected(expect.read_text(encoding="utf-8"), expect.name))
     assert len(predicted) == 10 and NEXT_V_OPER in predicted
     for after in ("pre", "restored"):
-        code, findings, _ = _next_run_diff(root, tmp_path, LAB_1219, RUN_1219, "cat8000v", after)
+        code, findings, _ = _next_run_diff(root, tmp_path, lab, RUN_1219, "cat8000v", after)
         assert (code, findings) == (0, []), after
-    code, findings, report = _next_run_diff(root, tmp_path, LAB_1219, RUN_1219, "cat8000v", "post")
+    code, findings, report = _next_run_diff(root, tmp_path, lab, RUN_1219, "cat8000v", "post")
     assert (code, findings) == (1, predicted)
     assert sorted([*FINDINGS_1219, NEXT_V_OPER]) == predicted
     payload = json.loads(report.read_text(encoding="utf-8"))
@@ -803,14 +960,16 @@ UNNAMED_CONFIG_CHANGES = {
     (LAB_1121, "bgp-vrf"): {"R1": (1, 0), "R2": (0, 0)},
     (LAB_1121, "second-platform-iosv"): {"R1": (1, 0), "R3": (0, 0)},
     (LAB_1219, RUN_1219): {"R1": (1, 0), "R3": (0, 0)},
+    (LAB_1220, RUN_1219): {"R1": (1, 0), "R3": (0, 0)},
 }
-SECOND_PLATFORM = {(LAB_1121, "second-platform-iosv"), (LAB_1219, RUN_1219)}
+SECOND_PLATFORM = {(LAB_1121, "second-platform-iosv"), (LAB_1219, RUN_1219), (LAB_1220, RUN_1219)}
 
 # What the section lists on each published run for interfaces whose status differs between pre and
 # post and that no status rule names, per intent device, as (before, after). Counted with a script
 # that imports nothing from ncv. Each listed interface is the one the operator shut. In four runs a
-# rule names it for its counters only; no rule names Ethernet0/1.100. Against restored the list is
-# empty for every device.
+# rule names it for its counters only; no rule names Ethernet0/1.100. The 2026-12-20 run lists none:
+# the interface the operator shut is named by its status rule. Against restored the list is empty
+# for every device.
 UNNAMED_STATUS_CHANGES = {
     ("lab-2026-09-12", "routes"): {"R1": {"Ethernet0/1": ("up", "down")}, "R2": {}},
     ("lab-2026-09-12", "ospf"): {"R1": {"Ethernet0/1": ("up", "down")}, "R2": {}},
@@ -821,6 +980,7 @@ UNNAMED_STATUS_CHANGES = {
     (LAB_1121, "bgp-vrf"): {"R1": {"Ethernet0/1.100": ("up", "down")}, "R2": {}},
     (LAB_1121, "second-platform-iosv"): {"R1": {"Ethernet0/3": ("up", "down")}, "R3": {}},
     (LAB_1219, RUN_1219): {"R1": {"Ethernet0/3": ("up", "down")}, "R3": {}},
+    (LAB_1220, RUN_1219): {"R1": {}, "R3": {}},
 }
 
 
@@ -885,7 +1045,9 @@ def test_a_counters_rule_names_four_of_the_five_listed_interfaces_and_no_rule_na
 def test_a_status_rule_on_each_listed_interface_empties_the_note_and_adds_one_v_oper_each(root, lab, run):
     """Each listed interface gets a rule that wants its pre status, in memory: a counters rule
     on it gains the status, and an interface no rule names gets a status-only rule. The note then
-    lists nothing, and the findings are the recorded ones plus one V_OPER for each."""
+    lists nothing, and the findings are the recorded ones plus one V_OPER for each. The recorded
+    ones may hold a V_OPER already: the 2026-12-20 run's intent names a status, lists nothing,
+    and gains nothing."""
     intent = load_intent(root / "fixtures" / lab / f"intent-{run}.yaml")
     watching = intent
     for device, name, before in _listed_interfaces(lab, run):
@@ -895,9 +1057,11 @@ def test_a_status_rule_on_each_listed_interface_empties_the_note_and_adds_one_v_
         InterfaceChanges(device, ()) for device in intent.devices
     )
     findings = evaluate(watching, pre, post)
-    oper = [f for f in findings if f.policy_id == "V_OPER"]
-    assert [f for f in findings if f not in oper] == evaluate(intent, pre, post)
-    assert sorted((f.device, f.path) for f in oper) == sorted(
+    recorded = evaluate(intent, pre, post)
+    added = [f for f in findings if f not in recorded]
+    assert [f for f in findings if f not in added] == recorded
+    assert all(f.policy_id == "V_OPER" for f in added)
+    assert sorted((f.device, f.path) for f in added) == sorted(
         (device, f"interface.{name}.oper_status") for device, name, _ in _listed_interfaces(lab, run)
     )
 
@@ -907,10 +1071,10 @@ def test_a_status_rule_on_each_listed_interface_empties_the_note_and_adds_one_v_
 def test_each_runs_report_counts_its_unnamed_config_changes_and_names_r2_where_unlisted(
     root, tmp_path, lab, run, after
 ):
-    """Every intent device was compared. R2 is named as not listed in the two second-platform runs,
-    where it lost three routes with no finding; no other run has a device its intent does not list.
-    The interface note lists the shut interface in post where no status rule names it, and nothing
-    in restored."""
+    """Every intent device was compared. R2 is named as not listed in the three second-platform
+    runs, where it lost three routes with no finding; no other run has a device its intent does not
+    list. The interface note lists the shut interface in post where no status rule names it, and
+    nothing in restored. On 2026-12-20 a status rule names it, so that run's note lists nothing."""
     report = tmp_path / "report"
     main(
         [
@@ -990,7 +1154,7 @@ def test_each_r1_count_is_the_change_the_operator_made(root, lab, run):
 
 def test_every_line_the_count_skips_in_a_published_config_is_one_of_the_three_kinds(root):
     """The README says which lines the count skips: blank lines, lines that start with `!`, and
-    the `Current configuration : <n> bytes` line. In all 60 published lab configs, every line that
+    the `Current configuration : <n> bytes` line. In all 69 published lab configs, every line that
     starts with `!` is a bare `!` or a `! Last configuration change at` stamp. A failure names the
     file and line numbers only, never the line."""
     configs = 0
@@ -1008,7 +1172,7 @@ def test_every_line_the_count_skips_in_a_published_config_is_one_of_the_three_ki
                 )
             ]
             assert odd == [], (path.relative_to(root).as_posix(), device)
-    assert configs == 60
+    assert configs == 69
 
 
 def test_a_second_copy_of_a_named_line_removed_gives_no_finding_and_is_counted(root):
@@ -1068,27 +1232,29 @@ def test_each_2026_11_21_restored_capture_equals_pre_outside_the_config_text(roo
     _assert_restored_equals_pre_outside_the_config_text(root, LAB_1121, run)
 
 
-def test_the_2026_12_19_note_counts_the_lines_the_sanitizer_replaced(root):
-    """SOURCE.md says how many lines of each router's config hold a replaced secret, and that
+@pytest.mark.parametrize("lab", CAT8000V_DAYS)
+def test_each_cat8000v_note_counts_the_lines_the_sanitizer_replaced(root, lab):
+    """Each SOURCE.md says how many lines of each router's config hold a replaced secret, and that
     every config lost one certificate body. Both are counted here in the published configs, in
     all three captures, so the note cannot drift from them."""
-    note = (root / "fixtures" / LAB_1219 / "SOURCE.md").read_text(encoding="utf-8")
+    note = (root / "fixtures" / lab / "SOURCE.md").read_text(encoding="utf-8")
     words = {number: word.lower() for word, number in NUMBERS.items()}
     for capture in ("pre", "post", "restored"):
         for device in ("R1", "R2", "R3"):
-            lines = _running(root, "second-platform-cat8000v", capture, device, LAB_1219)
+            lines = _running(root, "second-platform-cat8000v", capture, device, lab)
             replaced = sum("<removed>" in line for line in lines)
             assert f"- {device}, {words[replaced]} lines:" in note, (capture, device)
             assert sum("<certificate body removed>" in line for line in lines) == 1, (capture, device)
 
 
-def test_the_2026_12_19_restored_capture_equals_pre_outside_one_line_of_r1s_config(root):
+@pytest.mark.parametrize("lab", CAT8000V_DAYS)
+def test_each_cat8000v_restored_capture_equals_pre_outside_one_line_of_r1s_config(root, lab):
     """As on 2026-11-21, restored equals pre in every normalized section file but config.json.
     Here the config text is closer still: R2's and R3's are identical in all three captures, and
     R1's pre and restored differ in one line only, its 'Last configuration change' stamp. No
     packet capture was taken, so nothing here speaks to the DR/BDR role or the TCP port."""
-    _assert_restored_equals_pre_outside_the_config_text(root, LAB_1219, RUN_1219)
-    configs = {c: _capture(root, RUN_1219, c, "config", LAB_1219) for c in ("pre", "post", "restored")}
+    _assert_restored_equals_pre_outside_the_config_text(root, lab, RUN_1219)
+    configs = {c: _capture(root, RUN_1219, c, "config", lab) for c in ("pre", "post", "restored")}
     for device in ("R2", "R3"):
         assert configs["pre"][device] == configs["post"][device] == configs["restored"][device], device
     pre, restored = (configs[c]["R1"]["running"].splitlines() for c in ("pre", "restored"))

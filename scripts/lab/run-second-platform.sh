@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The second-platform run on the DevNet CML default-lab in one command. With iosv, this is the
 # run recorded in fixtures/lab-2026-11-21/second-platform-iosv, and with cat8000v the one in
-# fixtures/lab-2026-12-19/second-platform-cat8000v. An nxosv9000 attempt on 2026-11-21 stopped
+# fixtures/lab-2026-12-19/second-platform-cat8000v and, with R1's status rule, the one in
+# fixtures/lab-2026-12-20/second-platform-cat8000v. An nxosv9000 attempt on 2026-11-21 stopped
 # before any capture (fixtures/lab-2026-11-21/SOURCE.md describes it).
 #
 # Usage: run-second-platform.sh nxosv9000|cat8000v|iosv
@@ -20,30 +21,31 @@
 # out, and `bash scripts/lab/run-session.sh remove-r3` runs it with the CML login asked for.
 #
 # Checks the platform against cml_lab.py's table, that the testbed (NCV_TESTBED, default
-# testbeds/lab-r3.yaml, copied from testbeds/cml-console-r3.yaml.example) gives R3 that
-# platform's pyATS os, and that the platform's intent and expect file exist, all before asking
-# for any login (run-session.sh makes the same three checks before its own prompts). Then: returns
-# R1 and R2 to the shipped configuration, adds R3, sets up OSPF and eBGP between R1 and R2 and
-# R1's side of the R3 link, waits until R1 sees R3 as its OSPF neighbor FULL and its BGP peer
-# with a prefix learned, pre capture of all three routers, no-change check against the
-# platform's intent (intent-second-platform-<platform>.yaml), then the change: `shutdown` on R1
-# Ethernet0/3. R1 drops OSPF and BGP at once; R3, judged from R1 only, is given its 4 s dead
-# interval and 9 s hold time as a fixed 15 s wait. Post capture and compare, `no shutdown`, wait
-# for R3 again, restored capture and compare. Every platform's intent is the next run's, in
-# scripts/lab, and so are the predicted findings of the change comparison, in
-# scripts/lab/expect-second-platform-<platform>.txt, with the OSPF paths keyed by interface as
-# new captures are. Each may be corrected before a run, never after one. Each intent adds one
-# line to the recorded runs' intents: R1 Ethernet0/3's rule wants the interface up, so the
-# change comparison predicts one V_OPER finding beyond the recorded runs' nine. That finding has
-# been checked on synthetic snapshots and by replaying the recorded captures, not on a device.
-# iosv's and cat8000v's recorded intents and predictions stay beside their evidence as made.
+# testbeds/lab-r3.yaml, copied from testbeds/cml-console-r3.yaml.example) gives R3 that platform's
+# pyATS os, and that the platform's intent and expect file exist, all before asking for any login
+# (run-session.sh makes the same three checks before its own prompts). Then: returns R1 and R2 to
+# the shipped configuration, adds R3, sets up OSPF and eBGP between R1 and R2 and R1's side of the
+# R3 link, waits until R1 sees R3 as its OSPF neighbor FULL and its BGP peer with a prefix
+# learned, pre capture of all three routers, no-change check against the platform's intent
+# (intent-second-platform-<platform>.yaml), then the change: `shutdown` on R1 Ethernet0/3. R1
+# drops OSPF and BGP at once; R3, judged from R1 only, is given its 4 s dead interval and 9 s hold
+# time as a fixed 15 s wait. Post capture and compare, `no shutdown`, wait for R3 again, restored
+# capture and compare. Every platform's intent is the next run's, in scripts/lab, and so are the
+# predicted findings of the change comparison, in
+# scripts/lab/expect-second-platform-<platform>.txt, with the OSPF paths keyed by interface as new
+# captures are. Each may be corrected before a run, never after one. Each intent holds one line
+# the 2026-11-21 and 2026-12-19 runs' intents did not: R1 Ethernet0/3's rule wants the interface
+# up, so the change comparison predicts one V_OPER finding beyond those runs' nine. The 2026-12-20
+# cat8000v run gave that finding, the first V_OPER from a device. With an iosv or nxosv9000 R3 the
+# prediction is checked on synthetic snapshots and, for iosv, by replaying the recorded captures
+# only. Each recorded run's intent and prediction stay beside its evidence as made.
 # scripts/lab/README.md explains them and lists the assumptions the attempts had to check, with
-# what 2026-11-21 and 2026-12-19 showed of each. The script exits 0 only when every comparison
-# exits as predicted and the change comparison finds exactly those findings, 3 when it ran to
-# the end but one did not, 1 when it stopped early, and 2 when it could not start. After the
-# change comparison's verdict, the log also shows its report's "Not checked by this intent"
-# notes, which are not part of the prediction. There is no packet capture: cml_capture.py
-# captures the R1-R2 link only.
+# what 2026-11-21, 2026-12-19, and 2026-12-20 showed of each. The script exits 0 only when every
+# comparison exits as predicted and the change comparison finds exactly those findings, 3 when it
+# ran to the end but one did not, 1 when it stopped early, and 2 when it could not start. After
+# the change comparison's verdict, the log also shows its report's "Not checked by this intent"
+# notes, which are not part of the prediction. There is no packet capture: cml_capture.py captures
+# the R1-R2 link only.
 #
 # Asks for the logins once, unless the NCV_* variables already hold them, so the passwords stay
 # in this terminal. Captures go to captures/second-platform-<stamp>/, reports and the log to

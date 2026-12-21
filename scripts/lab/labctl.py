@@ -42,7 +42,8 @@ The testbed is the file NCV_TESTBED names (a relative path is read from the repo
 or testbeds/lab.yaml under the repository root when NCV_TESTBED is unset or empty, wherever
 this is run from. `probe` changes nothing: it only reads, and it leaves out `show running-config`,
 which holds the passwords. `enable-check` sends `disable` and then `enable` to each router, one
-exec command more than a connect sends, and no configuration; it has not yet run against the lab.
+exec command more than a connect sends, and no configuration; it first ran against the lab on
+2026-12-20, where R1 and R2 accepted the password.
 When a router refuses the enable password, every command prints one line that says so instead of
 Unicon's CredentialsExhaustedError, which a wrong CML login also gives, and exits 1 with no
 traceback. The check-* commands print each show command and the raw text they parsed

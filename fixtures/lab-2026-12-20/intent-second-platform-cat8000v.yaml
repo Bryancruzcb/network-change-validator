@@ -1,0 +1,92 @@
+# Intent used for the second-platform run of 2026-12-20, with R3 a Catalyst 8000V (IOS XE), in
+# fixtures/lab-2026-12-20/second-platform-cat8000v (see SOURCE.md). It was merged (PR #32) before
+# the run, which read it from scripts/lab. It was copied here with its rules unchanged once the
+# run was recorded.
+#
+# It is the 2026-12-19 run's intent, fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml,
+# with one line added: `oper_status: up` on R1's Ethernet0/3 rule. The change shuts that
+# interface, so this run's prediction (expect-second-platform-cat8000v.txt, beside this file)
+# held one V_OPER finding more than the 2026-12-19 run gave, and the run gave it. R3's rule
+# names no status.
+#
+# R3's strings were taken from Genie's IOS parsers and the platform's documentation, not from a
+# device. This run's no-change check showed its pre capture met every rule. R3's connected
+# route is `connected`, as on R1, and its first data port is GigabitEthernet1.
+# scripts/lab/intent-second-platform-nxosv9000.yaml explains the rules; this file differs from
+# it only in those two strings. scripts/lab/intent-second-platform-cat8000v.yaml stays as the
+# next run's intent. It held the same rules when this copy was made.
+intent_id: devnet-default-lab-second-platform
+version: 1
+
+devices:
+  - R1
+  - R3
+
+adjacencies:
+  - device: R1
+    protocol: ospf
+    neighbor: 3.3.3.3
+    interface: Ethernet0/3
+  - device: R3
+    protocol: ospf
+    neighbor: 1.1.1.1
+    interface: GigabitEthernet1
+  - device: R1
+    protocol: bgp
+    neighbor: 10.1.3.3
+    vrf: default
+    remote_as: 65003
+  - device: R3
+    protocol: bgp
+    neighbor: 10.1.3.1
+    vrf: default
+    remote_as: 65001
+
+routes:
+  - device: R1
+    vrf: default
+    prefix: 10.1.3.0/24
+    protocol: connected
+  - device: R1
+    vrf: default
+    prefix: 3.3.3.3/32
+    protocol: ospf
+  - device: R1
+    vrf: default
+    prefix: 172.16.3.0/24
+    protocol: bgp
+  - device: R3
+    vrf: default
+    prefix: 10.1.3.0/24
+    protocol: connected
+  - device: R3
+    vrf: default
+    prefix: 1.1.1.0/24
+    protocol: ospf
+  - device: R3
+    vrf: default
+    prefix: 10.10.10.0/24
+    protocol: bgp
+
+interfaces:
+  - device: R1
+    name: Ethernet0/3
+    max_in_errors: 0
+    max_crc: 0
+    oper_status: up
+  - device: R3
+    name: GigabitEthernet1
+    max_in_errors: 0
+    max_crc: 0
+
+config:
+  must_include:
+    - device: R1
+      lines:
+        - "ip address 10.1.3.1 255.255.255.0"
+        - "network 10.1.3.0 0.0.0.255 area 0"
+        - "neighbor 10.1.3.3 remote-as 65003"
+        - "neighbor 10.1.3.3 timers 3 9"
+    - device: R3
+      lines:
+        - "router bgp 65003"

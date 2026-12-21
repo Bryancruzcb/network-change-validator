@@ -132,6 +132,7 @@ def test_cli_unreadable_or_malformed_input_exits_2_naming_the_file(check, tmp_pa
         "scripts/lab/expect-second-platform-cat8000v.txt",
         "fixtures/lab-2026-11-21/expect-second-platform-iosv.txt",
         "fixtures/lab-2026-12-19/expect-second-platform-cat8000v.txt",
+        "fixtures/lab-2026-12-20/expect-second-platform-cat8000v.txt",
         "scripts/lab/expect-ospf-deadtimer.txt",
         "scripts/lab/expect-ibgp.txt",
         "scripts/lab/expect-second-platform-iosv.txt",

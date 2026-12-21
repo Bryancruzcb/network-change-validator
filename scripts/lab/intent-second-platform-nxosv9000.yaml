@@ -13,7 +13,9 @@
 # platforms, differ from it only in those two strings. The recorded intents,
 # fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml and
 # fixtures/lab-2026-11-21/intent-second-platform-iosv.yaml, were written when this file named no
-# status. They differ from it in those two strings and in the `oper_status` line.
+# status. They differ from it in those two strings and in the `oper_status` line. The 2026-12-20
+# Catalyst 8000V run's intent, fixtures/lab-2026-12-20/intent-second-platform-cat8000v.yaml, names
+# the status as this file does.
 #
 # R1 peers with R3 over the link on R1 Ethernet0/3 (10.1.3.0/24): OSPF in area 0, with R3's
 # Loopback0 3.3.3.3/32 learned through it, and eBGP from AS 65001 to AS 65003, with R3's
@@ -23,9 +25,10 @@
 # since NX-OS writes its configuration differently and no capture exists to copy lines from.
 # The change (`shutdown` on R1 Ethernet0/3) is not named as a config line. R1's Ethernet0/3
 # rule wants that interface up (`oper_status: up`), so the change gives one V_OPER finding
-# there. That finding has been checked on synthetic snapshots and by replaying the recorded
-# IOSv and Catalyst 8000V captures, never on a device. R3's rule names no status: R3's records
-# on NX-OS may carry none.
+# there. That finding has been checked on synthetic snapshots, by replaying the recorded IOSv
+# and Catalyst 8000V captures, and, on a device, by the 2026-12-20 Catalyst 8000V run, where
+# R1's rule gave it. No run has had an NX-OS R3. R3's rule names no status: R3's records on
+# NX-OS may carry none.
 intent_id: devnet-default-lab-second-platform
 version: 1
 

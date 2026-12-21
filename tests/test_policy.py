@@ -739,7 +739,7 @@ def _ospf_files(root, place):
 
 
 # The OSPF evidence published in the shape ncv writes since the interface key, named one by one.
-BY_INTERFACE_OSPF_EVIDENCE = ("fixtures/lab-2026-12-19",)
+BY_INTERFACE_OSPF_EVIDENCE = ("fixtures/lab-2026-12-19", "fixtures/lab-2026-12-20")
 
 
 @pytest.mark.parametrize("place", BY_INTERFACE_OSPF_EVIDENCE)

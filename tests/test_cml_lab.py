@@ -906,8 +906,8 @@ def test_an_existing_r3_without_its_link_is_refused(r3_env, capsys):
 # R3's console once CML says BOOTED. The call, its reply (one JSON string), and the 12-character
 # log are from 2026-11-21, read outside add-r3. On 2026-12-19 add-r3 made this call once on a real
 # CML and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's log. It
-# printed no character count beside a boot line then; it does now, but no run has printed one, so
-# how much a node that did boot has printed when CML says BOOTED is still not known.
+# printed no character count beside a boot line then. On 2026-12-20 it printed one, 11670 for a
+# Catalyst 8000V R3 at BOOTED: the one count known for a node that did boot.
 @pytest.mark.parametrize(
     ("log", "printed"),
     [

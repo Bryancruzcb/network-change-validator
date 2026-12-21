@@ -7,11 +7,11 @@ per line as `<policy> <device> <path>`, with `#` starting a comment and blank li
 path holds no space, so a finding at a virtual or sham link (`ospf.interfaces.<transit area>
 <router id>...`) cannot be written in one. The prediction for a run's next attempt is in
 scripts/lab/expect-<run>.txt; a recorded run's prediction stays as made next to its evidence
-(fixtures/lab-<day>/expect-<run>.txt, in fixtures/lab-2026-11-21 and fixtures/lab-2026-12-19
-so far), and the BGP VRF run, which has no OSPF finding, still reads its recorded one. The
-run script checks its report against its file through _lib.sh's expect_findings, and
-tests/test_lab_scripts.py reads the same file to pin the prediction on synthetic snapshots, so
-the two can never drift apart.
+(fixtures/lab-<day>/expect-<run>.txt, in fixtures/lab-2026-11-21, fixtures/lab-2026-12-19,
+and fixtures/lab-2026-12-20 so far), and the BGP VRF run, which has no OSPF finding, still
+reads its recorded one. The run script checks its report against its file through _lib.sh's
+expect_findings, and tests/test_lab_scripts.py reads the same file to pin the prediction on
+synthetic snapshots, so the two can never drift apart.
 
 Exit 0 when the report's (policy_id, device, path) set equals the file's, 1 when it does not
 (each difference printed as a `missing:` or `unexpected:` line), and 2 on bad usage or input

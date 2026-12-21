@@ -4,13 +4,13 @@
 #
 # Usage: sweep.sh <word> [<word> ...]
 #
-# Give the old count word and its ordinal, for example `sweep.sh nine ninth` once a tenth run is
-# published. Each word is letters only and is matched as a whole word, so `eight` does not match
-# height or weight. The search also looks for each phrase in the list below, which the README's
-# step 11 shows too; a test holds the two lists together. It runs git grep case-insensitively
-# over the repository, untracked files included, and leaves out HANDOFF.md, the SVGs under
-# docs/artifacts, and this script, whose own list would match itself. Each hit is printed as
-# <file>:<line>:<text>; update it or confirm it is still true as written.
+# Give the old count word and its ordinal, for example `sweep.sh ten tenth` once an eleventh run
+# is published. Each word is letters only and is matched as a whole word, so `eight` does not
+# match height or weight. The search also looks for each phrase in the list below, which the
+# README's step 11 shows too; a test holds the two lists together. It runs git grep
+# case-insensitively over the repository, untracked files included, and leaves out HANDOFF.md, the
+# SVGs under docs/artifacts, and this script, whose own list would match itself. Each hit is
+# printed as <file>:<line>:<text>; update it or confirm it is still true as written.
 #
 # Exits 0 with the hits, or with the line "no hits" when there are none. Exits 2 on bad usage.
 # Any other failure of git grep, such as no repository, passes through with git's exit status,

@@ -101,13 +101,18 @@ LAB_RUNS = (
         "2026-12-19 second platform, R3 on Catalyst 8000V",
         "shutdown on R1 Ethernet0/3, the link to R3",
     ),
+    (
+        lab_case("2026-12-20", "second-platform-cat8000v", "intent-second-platform-cat8000v.yaml", 10),
+        "2026-12-20 second platform, R3 on Catalyst 8000V, with a status rule",
+        "shutdown on R1 Ethernet0/3, the link to R3",
+    ),
 )
 CASES = (DEMO, *(case for case, _, _ in LAB_RUNS))
 
 # Two sentences of the lab chart that state facts about the runs: which runs add R3, and which
 # images the runs used. They are written by hand. tests/test_artifacts.py checks them against the
 # fixtures, and fails when a run joins LAB_RUNS until both have been reread.
-R3_SENTENCE = "The last two runs add R3: on IOSv, then on Catalyst 8000V."
+R3_SENTENCE = "The last three runs add R3: IOSv once, Catalyst 8000V twice."
 IMAGES_SENTENCE = (
     "Three images (IOS XE 17.15 on IOL and on Catalyst 8000V, IOS 15.9 on IOSv), one simulated lab"
     " — not routers in general."

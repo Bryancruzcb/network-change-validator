@@ -132,8 +132,8 @@ The first real run followed this runbook with a few differences worth knowing:
 - The sandbox's preloaded `default-lab` (CML 2.7.2) has IOL XE routers whose management
   addresses did not answer over the VPN, while the CML controller did. The routers were
   reached through the CML console server with
-  [testbeds/cml-console.yaml.example](../testbeds/cml-console.yaml.example). The 2026-11-21
-  and 2026-12-19 probes, below, recorded what the management addresses did.
+  [testbeds/cml-console.yaml.example](../testbeds/cml-console.yaml.example). The 2026-11-21,
+  2026-12-19, and 2026-12-20 probes, below, recorded what the management addresses did.
 - `default-lab` runs static routes and neither OSPF nor BGP, so the first run captured
   `--features routing,interface`. For the adjacency check, a second run set up OSPF area 0
   on the R1-R2 link with pinned router IDs and captured `--features ospf,routing,interface`.
@@ -156,8 +156,9 @@ The first real run followed this runbook with a few differences worth knowing:
     that case `scripts/lab/labctl.py` now prints `R1: the router refused the enable password
     (NCV_LAB_PASS)`, with the reason it knows the CML login worked, read from the shape of
     Unicon's console transcript. `run-session.sh` asks R1 and R2 for the enable password once,
-    with `labctl.py enable-check`, before any run. That check has run only against Unicon's
-    mock devices, not yet against the lab. A wrong CML login still prints the generic
+    with `labctl.py enable-check`, before any run. That check first ran against the lab on
+    2026-12-20, where R1 and R2 each printed that the enable password was accepted. It has met
+    a refusal on Unicon's mock devices only. A wrong CML login still prints the generic
     `could not connect` line.
   - Pasting a password into a hidden prompt in an embedded terminal did not deliver it;
     typing it, or pasting in Windows Terminal, did. Prove the CML login by hand first:
@@ -259,6 +260,29 @@ The first real run followed this runbook with a few differences worth knowing:
   - `remove-r3` then stopped R3, wiped its disks, deleted its link, and deleted the node. The
     session had no `reset` step, so R1 and R2 kept the run's OSPF and BGP configuration. Every
     run script resets R1 and R2 before it starts.
+- The tenth run, on 2026-12-20, used the same reservation (`fixtures/lab-2026-12-20/SOURCE.md`).
+  It was the 2026-12-19 run again, with one line more in its intent: R1 `Ethernet0/3` must be
+  `up`. What that day showed:
+  - One start, `run-session.sh probe second-platform:cat8000v remove-r3`, from 19:57:15 to
+    20:10:00 (Pacific time, from the collector's clock). The probe took 43 s and the run
+    11 min 28 s. Every step exited 0.
+  - Before the probe, `labctl.py enable-check` ran against the lab for the first time. R1 and R2
+    each printed that the enable password was accepted. No router refused it.
+  - The probe read what it read on 2026-12-19: port 22 refused, port 23 open, both pings
+    answered, SSH disabled with no host keys, R1 Ethernet0/3 free, and the same three node
+    definitions.
+  - The run's first reset found the 2026-12-19 session's configuration on R1 and R2 and removed
+    it.
+  - `cml_lab.py add-r3 cat8000v` created R3 (4096 MiB asked, 29791 MiB free). Its poll read
+    STARTED at 121 s and BOOTED at 136 s. Its console check printed that R3's console log held
+    11670 characters besides whitespace, among them the boot line `Press RETURN to get
+    started!`.
+  - The comparisons exited 0, 1, and 0, and the change comparison gave exactly the ten
+    predicted findings. The tenth is a `V_OPER`, R1 Ethernet0/3 `up` before and `down` after:
+    the status rule's first finding from a device, for an interface an operator shut.
+  - After the change comparison's verdict, the log printed its report's notes: R2 not listed,
+    one config line added on R1, and no interface listed.
+  - `remove-r3` took R3 out, and there was again no `reset` step.
 - The scripts that drove the runs, and the sanitizer that prepared their evidence for
   publishing, are in [scripts/lab](../scripts/lab/README.md).
 
@@ -324,9 +348,11 @@ It does not make the statistics call, and it does not wait for a boot line. A ne
 ends with `R3 is BOOTED and linked to R1 Ethernet0/3`, BOOTED being CML's state.
 `scripts/lab/README.md` has its exact messages. On 2026-12-19 `add-r3` made the call once, on
 CML 2.7.2, and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's
-console log. It printed no character count beside a boot line then; it prints one now, but no
-run has yet. Still UNVERIFIED on a real CML: the 100-character limit, the 404 case, and the
-branches for a log with no boot line or one that cannot be read. The 100-character limit rests
+console log. It printed no character count beside a boot line then. On 2026-12-20 it printed
+one: a Catalyst 8000V R3's console log held 11670 characters besides whitespace when CML said
+BOOTED, the boot line among them. That is one count from one boot. Still UNVERIFIED on a real
+CML: the refusal below 100 characters, the 404 case, and the branches for a log with no boot
+line or one that cannot be read. The 100-character limit rests
 on the one stuck node whose console log was read, whose consoles held 12 each, and on an
 assumption that a booting Cisco image prints far more than that.
 
@@ -341,7 +367,7 @@ write a `SOURCE.md` beside it recording the
 environment, the collection date, and exactly what was sanitized. Never relabel the
 synthetic fixtures as a capture.
 
-The 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, and 2026-12-19 runs are recorded that way.
+The 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19, and 2026-12-20 runs are recorded that way.
 When a new run adds evidence, update the places that describe it: `README.md` (the evidence bullet and the paragraph on what the tests
 establish), this file, and `HANDOFF.md`. Say what actually happened, with the image and
 platform named. A capture against one image is evidence about that image, not about
@@ -558,8 +584,9 @@ normalized JSON and `SOURCE.json` only after successful collection.
 The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link
 they are seen on (`interfaces.<link>.neighbors.<router id>`), with Genie's interface,
 virtual link, or sham link name as the key; that shape was prepared from Genie 26.8's Ops
-model and its shipped test data for IOS XE, IOS, NX-OS, and IOS XR. The 2026-12-19 capture is
-the only one in it, IOS XE on IOL and on a Catalyst 8000V, and there each neighbor sits on
+model and its shipped test data for IOS XE, IOS, NX-OS, and IOS XR. The 2026-12-19 and
+2026-12-20 captures are the only ones in it, with the same neighbors, IOS XE on IOL and on a
+Catalyst 8000V, and there each neighbor sits on
 exactly one link, all in area 0. One router id on two links, virtual and sham links, and IOS
 15.9 or NX-OS in that shape are still test data only. So one router id on two links is two
 records. There is no VRF, instance, or area level,
@@ -571,8 +598,8 @@ Genie ships no such data. BGP neighbors are keyed by VRF
 (`vrfs.<vrf>.neighbors.<address>`); that shape was prepared from Genie 26.8's Ops
 model and its shipped test data. The 2026-11-21 iBGP capture was the first in that layout,
 the bgp-vrf capture the first with peers in two VRFs (vrf NCV beside the default, on IOS XE),
-and the 2026-11-21 second-platform capture wrote it for IOSv too, as the 2026-12-19 one did
-for a Catalyst 8000V. In it, an
+and the 2026-11-21 second-platform capture wrote it for IOSv too, as the 2026-12-19 and
+2026-12-20 ones did for a Catalyst 8000V. In it, an
 intent adjacency that names no `vrf` is checked in the default VRF, as routes are; in
 older flat snapshots it matches the address whatever VRF its record names. A real
 router image may require adapter adjustments backed by sanitized evidence and offline

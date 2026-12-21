@@ -70,6 +70,12 @@ python3 -m ncv diff fixtures/lab-2026-12-19/second-platform-cat8000v/pre \
   --intent fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml \
   --report output/artifacts-second-platform-cat8000v
 # exit 1, finding_count 9
+
+python3 -m ncv diff fixtures/lab-2026-12-20/second-platform-cat8000v/pre \
+  fixtures/lab-2026-12-20/second-platform-cat8000v/post \
+  --intent fixtures/lab-2026-12-20/intent-second-platform-cat8000v.yaml \
+  --report output/artifacts-second-platform-cat8000v-2026-12-20
+# exit 1, finding_count 10
 ```
 
 `python3 scripts/render_artifacts.py` runs those diffs with this checkout's `ncv`,
@@ -91,14 +97,17 @@ here falls behind the code.
 | `lab-2026-11-21-bgp-vrf-post.*` | sanitized CML capture, BGP in vrf NCV run |
 | `lab-2026-11-21-second-platform-iosv-post.*` | sanitized CML capture, second-platform run with R3 on IOSv |
 | `lab-2026-12-19-second-platform-cat8000v-post.*` | sanitized CML capture, second-platform run with R3 on Catalyst 8000V |
+| `lab-2026-12-20-second-platform-cat8000v-post.*` | sanitized CML capture, second-platform run with R3 on Catalyst 8000V and a status rule on R1 Ethernet0/3 |
 | `demo-findings.svg`, `lab-findings.svg` | rendered from the JSON files above |
 
 The demo snapshots are hand-authored. The lab snapshots are sanitized copies of
-captures taken on 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, and 2026-12-19; see
+captures taken on 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19, and
+2026-12-20; see
 [fixtures/lab-2026-09-12/SOURCE.md](../../fixtures/lab-2026-09-12/SOURCE.md),
 [fixtures/lab-2026-09-18/SOURCE.md](../../fixtures/lab-2026-09-18/SOURCE.md),
 [fixtures/lab-2026-11-20/SOURCE.md](../../fixtures/lab-2026-11-20/SOURCE.md),
-[fixtures/lab-2026-11-21/SOURCE.md](../../fixtures/lab-2026-11-21/SOURCE.md), and
-[fixtures/lab-2026-12-19/SOURCE.md](../../fixtures/lab-2026-12-19/SOURCE.md).
+[fixtures/lab-2026-11-21/SOURCE.md](../../fixtures/lab-2026-11-21/SOURCE.md),
+[fixtures/lab-2026-12-19/SOURCE.md](../../fixtures/lab-2026-12-19/SOURCE.md), and
+[fixtures/lab-2026-12-20/SOURCE.md](../../fixtures/lab-2026-12-20/SOURCE.md).
 Password and certificate bodies were stripped before publish. The collector's
 `raw/` directory is not in this repository.
