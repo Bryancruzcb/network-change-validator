@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .policy import Finding, findings_to_dicts
+from .policy import Finding, Words, findings_to_dicts
 from .unchecked import (
     ConfigChange,
     ConfigNotCompared,
@@ -34,8 +34,13 @@ MAX_LISTED = 20
 _ConfigEntry = ConfigChange | ConfigNotCompared
 _InterfaceEntry = InterfaceChanges | InterfacesNotCompared
 
-# A number with `.` or `)` after it opens an ordered list when it starts a list item.
-_ORDERED_MARKER = re.compile(r"^(\d{1,9})([.)])(?=\s|$)")
+# GitHub reads no run of more than 80 backticks as the fence of a code span, so a value holding a
+# longer run would break out of its code span there. markdown-it-py reads any length, so no test
+# that parses can see this. Every run longer than this is cut to this length before the fence is
+# measured. report.json keeps the exact value.
+MAX_BACKTICK_RUN = 32
+_LONG_RUN = re.compile("`{" + str(MAX_BACKTICK_RUN + 1) + ",}")
+_RUN = re.compile("`+")
 
 # What a device not compared reads, by the snapshot that lacks its data: on the device's own line,
 # and on the note's one line when every intent device, two or more, lacks it from the same one.
@@ -115,19 +120,34 @@ def report_texts(intent_id: str, findings: list[Finding], not_checked: NotChecke
         "not_checked": _not_checked_json(not_checked),
         "findings": findings_to_dicts(findings),
     }
-    md = [f"# Change validation — {_escape(intent_id)}", "", f"Findings: **{len(findings)}**", ""]
+    title = _code(intent_id, blank="(blank)")
+    md = [f"# Change validation — {title}", "", f"Findings: **{len(findings)}**", ""]
     if not findings:
         md.append("No intent violations.")
     else:
         md.append("| policy | device | path | why |")
         md.append("|---|---|---|---|")
-        for f in findings:
-            md.append(
-                "| " + " | ".join(_escape(value) for value in (f.policy_id, f.device, f.path, f.why)) + " |"
-            )
+        md += [_row(f) for f in findings]
     md += ["", *_not_checked_markdown(not_checked)]
     md += ["", f"_ncv {__version__}, report format {REPORT_VERSION}._"]
     return json.dumps(payload, indent=2) + "\n", "\n".join(md) + "\n"
+
+
+def _row(f: Finding) -> str:
+    """A finding's row. The device, the path, and each value its reason quotes are code spans; the
+    policy id and ncv's own words in the reason are text. A finding with no parts has its whole
+    reason in one code span, so nothing it holds is taken for ncv's words."""
+    why = "".join(
+        _escape(part.text) if isinstance(part, Words) else _code(part, blank="(blank)", cell=True)
+        for part in f.why_parts or (f.why,)
+    )
+    cells = (
+        _escape(f.policy_id),
+        _code(f.device, blank="(blank name)", cell=True),
+        _code(f.path, blank="(blank)", cell=True),
+        why,
+    )
+    return "| " + " | ".join(cells) + " |"
 
 
 def finding_identity(finding: dict[str, Any]) -> tuple[str, str, str]:
@@ -282,37 +302,48 @@ def _side(verb: str, status: str | Unreported, snapshot: str) -> str:
         return f"{verb} not in the {snapshot} snapshot"
     if status is Unreported.NO_STATUS:
         return f"{verb} not reported"
-    # A status of invisible characters only would leave "was , is down".
-    return f"{verb} {_escape(status).strip() or '(blank)'}"
+    # A status with nothing visible reads (blank), so the line never reads "was , is down".
+    return f"{verb} {_code(status, blank='(blank)')}"
 
 
 def _name(value: str) -> str:
-    """A device or interface name as the text that opens one list item. `_escape` keeps it to one
-    line; this keeps it from opening a block of its own there. Spaces around it are dropped, since
-    four would start a code block. A name with nothing left reads `(blank name)`, since a bare `-` under a
-    line of text is a heading underline. A leading `-` or `+`, or a number with `.` or `)`, is
-    escaped, since it would start a nested list or a rule. `_escape` has already put a backslash
-    before every `~`, so none can start a code fence."""
-    text = _escape(value).strip()
+    """A device or interface name in a note: a code span, or `(blank name)`."""
+    return _code(value, blank="(blank name)")
+
+
+def _code(value: str, *, blank: str, cell: bool = False) -> str:
+    """A value ncv read, as one Markdown code span, so nothing it holds is read as markup: not a
+    mention, a link, a heading, or a list. It is kept to one line, each run of more than
+    MAX_BACKTICK_RUN backticks is cut to that many, and spaces around it are dropped. A value with
+    nothing left reads `blank`, as text. The fence is one backtick longer than the longest run
+    inside, and a space pads each side when the value starts or ends with a backtick. In a table
+    cell each `|` gets a backslash, since a table splits its cells before it reads code spans. No
+    other escape is needed: a code span reads backslashes and entities as they are."""
+    text = _LONG_RUN.sub("`" * MAX_BACKTICK_RUN, _one_line(value)).strip()
     if not text:
-        return "(blank name)"
-    if text[0] in "-+":
-        return "\\" + text
-    return _ORDERED_MARKER.sub(r"\1\\\2", text)
+        return blank
+    fence = "`" * (max((len(run) for run in _RUN.findall(text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    body = text.replace("|", "\\|") if cell else text
+    return fence + pad + body + pad + fence
 
 
-def _escape(value: str) -> str:
-    """Text safe to place in one Markdown line or table cell: control characters, invisible
-    format characters (a bidirectional override among them), the Unicode line separators, and
-    lone surrogates (which UTF-8 cannot write) become spaces, `&`, `<`, and `>` become HTML
-    entities, and Markdown's markup characters, `~` among them, are backslash-escaped. Quotes
-    stay as typed: neither needs an escape in Markdown text or a table cell, and an entity for
-    one would have its `#` escaped and show as text."""
-    text = "".join(
+def _one_line(value: str) -> str:
+    """Control characters, invisible format characters (a bidirectional override among them), the
+    Unicode line separators, and lone surrogates (which UTF-8 cannot write) become spaces."""
+    return "".join(
         " " if unicodedata.category(char) in ("Cc", "Cf", "Cs") or char in "\u2028\u2029" else char
         for char in value
     )
-    text = html.escape(text, quote=False)
+
+
+def _escape(value: str) -> str:
+    """ncv's own words, safe to place in one Markdown line or table cell: kept to one line as
+    `_one_line` does, `&`, `<`, and `>` become HTML entities, and Markdown's markup characters,
+    `~` among them, are backslash-escaped. Quotes stay as typed: neither needs an escape in
+    Markdown text or a table cell, and an entity for one would have its `#` escaped and show as
+    text. A value ncv read goes through `_code` instead."""
+    text = html.escape(_one_line(value), quote=False)
     for char in ("\\", "`", "*", "_", "[", "]", "|", "#", "~"):
         text = text.replace(char, "\\" + char)
     return text

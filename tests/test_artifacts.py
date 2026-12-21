@@ -134,8 +134,10 @@ def test_every_fixture_day_and_rendered_run_is_named_where_the_docs_list_them(ro
         assert f"| `{case.name}.*` |" in artifacts, case.name
 
 
-# What ncv.report._escape adds to a Markdown cell, undone. The README shows the demo report without
-# those backslashes, so it reads `V_ADJ` where docs/artifacts/demo-report.md has `V\_ADJ`.
+# What ncv.report._escape adds to ncv's own words, undone. The README shows the demo report without
+# those backslashes, so it reads `V_ADJ` and `in_errors=` where docs/artifacts/demo-report.md has
+# `V\_ADJ` and `in\_errors=`. It keeps the backticks of every code span. No code span in the demo
+# holds a backslash, so undoing the escapes changes no value.
 MARKDOWN_ESCAPE = re.compile(r"\\([\\`*_\[\]|#~])")
 
 
@@ -149,6 +151,8 @@ def test_the_readme_shows_the_demo_report_ncv_wrote(root):
     """The README's demo report block is docs/artifacts/demo-report.md without its Markdown
     escapes, and the sentence above the chart gives that report's count and its count per policy."""
     report, markdown = _demo_report(root)
+    spans = re.findall(r"`([^`\n]+)`", markdown)
+    assert len(spans) > 40 and not [span for span in spans if "\\" in span]
     readme = (root / "README.md").read_text(encoding="utf-8")
     shown = re.search(r"```markdown\n(.*?)```", readme, re.S)
     assert shown and shown.group(1) == MARKDOWN_ESCAPE.sub(r"\1", markdown)
@@ -229,6 +233,12 @@ def test_the_lab_charts_two_written_sentences_match_the_fixtures_and_were_reread
     assert html.escape(renderer.R3_SENTENCE) in svg and html.escape(renderer.IMAGES_SENTENCE) in svg
 
 
+def _quoted(text):
+    """A text as the README quotes it in a code span: in single backticks, or, when it holds a
+    backtick itself, in two with a space inside each end."""
+    return f"`` {text} ``" if "`" in text else f"`{text}`"
+
+
 def test_the_readme_gives_every_wording_of_the_notes_and_every_key_under_not_checked(root):
     """The README quotes what a reader can meet in a report: each "not compared" line, for one
     device and for every device, by the snapshot that lacks the data, the counters mark, and the
@@ -248,14 +258,14 @@ def test_the_readme_gives_every_wording_of_the_notes_and_every_key_under_not_che
     marked = StatusChange("Ethernet0/3", "up", "down", counters_rule=True)
     for entry in (InterfaceChanges("R3", (), unreported=2), InterfaceChanges("R1", (marked,))):
         report_json, report_md = report_texts("readme", [], NotChecked((), (), (entry,)))
-        said.add(report_md.split("\n")[-4].strip(" -").removeprefix("Ethernet0/3: was up, is down "))
+        said.add(report_md.split("\n")[-4].strip(" -").removeprefix("`Ethernet0/3`: was `up`, is `down` "))
         for changes in json.loads(report_json)["not_checked"]["interface_status"].values():
             keys |= {key for change in changes.values() for key in change}
     assert said >= {
-        "R3: 0 (2 with no status in either snapshot could not be compared)",
+        "`R3`: 0 (2 with no status in either snapshot could not be compared)",
         "(a rule checks its counters, not its status)",
     }
-    assert sorted(text for text in said if f"`{text}`" not in readme) == []
+    assert sorted(text for text in said if _quoted(text) not in readme) == []
     assert len(keys) == 10 and sorted(key for key in keys if f"`{key}`" not in readme) == []
 
 

@@ -105,11 +105,11 @@ SECRET = "s3cr3t-made-up-0d9f"
 NOT_CHECKED_LINE = re.compile(
     r"Not checked by this intent \(not findings, and not a complete list\):"
     r"|- Devices in the snapshots that the intent does not list: (none|[0-9]+)"
-    r"|  - R2"
+    r"|  - `R2`"
     r"|- Config lines on the intent's devices that differ between the snapshots"
     r" and that no rule names:( none)?"
-    r"|  - R[13]: [0-9]+ added, [0-9]+ removed"
-    r"|  - R3: not compared \(its running-config is in neither snapshot\)"
+    r"|  - `R[13]`: [0-9]+ added, [0-9]+ removed"
+    r"|  - `R3`: not compared \(its running-config is in neither snapshot\)"
     r"|- Interfaces on the intent's devices whose status differs between the snapshots"
     r" and that no status rule names: not compared"
     r" \(neither snapshot holds interface records for any intent device\)"
@@ -242,7 +242,7 @@ def test_a_status_change_no_rule_names_is_listed_and_changes_neither_the_exit_co
     }
     md = (report / "report.md").read_text(encoding="utf-8").split("\n")
     start = md.index(STATUS_HEADING)
-    assert md[start + 1 : start + 4] == ["  - R1: 1", "    - Ethernet0/3: was up, is down", ""]
+    assert md[start + 1 : start + 4] == ["  - `R1`: 1", "    - `Ethernet0/3`: was `up`, is `down`", ""]
 
 
 def test_snapshots_with_no_interface_file_leave_every_intent_device_not_compared(tmp_path):
@@ -296,7 +296,7 @@ def test_a_device_key_that_utf8_cannot_write_does_not_stop_the_report(tmp_path, 
     md = (report / "report.md").read_text(encoding="utf-8").split("\n")
     assert md[md.index(NOT_CHECKED_NONE[0]) + 2 :][:2] == [
         "- Devices in the snapshots that the intent does not list: 1",
-        "  - X Y",
+        "  - `X Y`",
     ]
     assert json.loads((report / "report.json").read_text(encoding="utf-8"))["not_checked"]["devices"] == [
         "X\ud800Y"

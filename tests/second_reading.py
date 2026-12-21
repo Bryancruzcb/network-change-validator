@@ -1,8 +1,10 @@
 """A second reading of what a report must say, written apart from ncv.
 
-It imports nothing from ncv. From an intent and two snapshots it works out three things by its
+It imports nothing from ncv. From an intent and two snapshots it works out four things by its
 own code: the dict report.json must hold under `not_checked`, the V_OPER findings as (device,
-path, why), and the lines of the report.md section headed "Not checked by this intent".
+path, why), the rows report.md gives those findings, and the lines of the report.md section headed
+"Not checked by this intent". In report.md each value read is a code span, written here by a
+writer of its own.
 
 Tests hold ncv's reports to it: random cases in tests/test_second_reading.py, and a recount of
 the published runs. It returns names, counts, and status words. It never returns a config line.
@@ -29,6 +31,7 @@ STATUS = (
     " and that no status rule names:"
 )
 SHOWN = 20  # report.md lists this many unlisted devices, and this many interfaces per device
+LONGEST_RUN = 32  # report.md cuts a longer run of backticks to this many, since GitHub reads no long fence
 
 
 def read(intent_path: str | Path, pre_dir: str | Path, post_dir: str | Path) -> dict[str, Any]:
@@ -68,9 +71,11 @@ def reading(intent: dict[str, Any], pre: dict[str, Any], post: dict[str, Any]) -
             named_lines.setdefault(rule["device"].strip(), set()).update(
                 line.strip() for line in rule["lines"]
             )
+    v_oper_cells = _v_oper_cells(status_rules, post)
     return {
         "not_checked": _note(devices, status_rules, counters_rules, named_lines, pre, post),
-        "v_oper": _v_oper(status_rules, pre, post),
+        "v_oper": [_v_oper(*cells) for cells in v_oper_cells],
+        "v_oper_cells": v_oper_cells,
     }
 
 
@@ -190,11 +195,9 @@ def _status_changes(
     return listed, silent
 
 
-def _v_oper(
-    status_rules: list[tuple[str, str, str]], pre: dict[str, Any], post: dict[str, Any]
-) -> list[tuple]:
-    """One (device, path, why) for each status rule whose post status is not the one it wants.
-    A status that is missing, null, or blank is missing evidence. The why quotes the raw status."""
+def _v_oper_cells(status_rules: list[tuple[str, str, str]], post: dict[str, Any]) -> list[tuple]:
+    """One (device, name, wanted, status) for each status rule whose post status is not the one it
+    wants. The status is the raw one, or None when it is missing, null, or blank: missing evidence."""
     out = []
     for device, name, wanted in status_rules:
         record = (_records(post, device) or {}).get(name)
@@ -202,20 +205,25 @@ def _v_oper(
         seen = status.strip().lower() if isinstance(status, str) else ""
         if seen == wanted:
             continue
-        why = (
-            f"{name} must be {wanted}, is {status}"
-            if seen
-            else f"{name}: required oper_status evidence missing"
-        )
-        out.append((device, f"interface.{name}.oper_status", why))
+        out.append((device, name, wanted, status if seen else None))
     return out
+
+
+def _v_oper(device: str, name: str, wanted: str, status: str | None) -> tuple[str, str, str]:
+    """(device, path, why) as report.json holds them. The why quotes the raw status."""
+    why = (
+        f"{name} must be {wanted}, is {status}"
+        if status is not None
+        else f"{name}: required oper_status evidence missing"
+    )
+    return (device, f"interface.{name}.oper_status", why)
 
 
 def markdown(note: dict[str, Any]) -> list[str]:
     """The report.md section for a not_checked dict, from its heading to its last line."""
     devices = note["devices"]
     lines = [HEADING, "", f"{UNLISTED} {len(devices) if devices else 'none'}"]
-    lines += [f"  - {_item(device)}" for device in devices[:SHOWN]]
+    lines += [f"  - {_span(device, '(blank name)')}" for device in devices[:SHOWN]]
     if len(devices) > SHOWN:
         lines.append(f"  - and {len(devices) - SHOWN} more (all in report.json)")
     gone = note["not_compared"]["config_lines"]
@@ -231,7 +239,7 @@ def markdown(note: dict[str, Any]) -> list[str]:
                 if counts is None
                 else f"{counts['added']} added, {counts['removed']} removed"
             )
-            lines.append(f"  - {_item(device)}: {said}")
+            lines.append(f"  - {_span(device, '(blank name)')}: {said}")
     gone = note["not_compared"]["interface_status"]
     silent = note["interface_status_unreported"]
     whole = _all_gone(list(note["interface_status"]), gone)
@@ -246,15 +254,16 @@ def markdown(note: dict[str, Any]) -> list[str]:
     lines.append(STATUS if changed else f"{STATUS} none")
     for device, changes in changed:
         if changes is None:
-            lines.append(f"  - {_item(device)}: not compared ({STATUS_ONE[_gone_from(gone[device])]})")
+            said = f"not compared ({STATUS_ONE[_gone_from(gone[device])]})"
+            lines.append(f"  - {_span(device, '(blank name)')}: {said}")
             continue
         more = f" ({silent[device]} with no status in either snapshot could not be compared)"
-        lines.append(f"  - {_item(device)}: {len(changes)}{more if silent[device] else ''}")
+        lines.append(f"  - {_span(device, '(blank name)')}: {len(changes)}{more if silent[device] else ''}")
         for name, change in list(changes.items())[:SHOWN]:
             was = _side("was", change["before"], change["in_pre"], "pre")
             now = _side("is", change["after"], change["in_post"], "post")
             mark = " (a rule checks its counters, not its status)" if change["counters_rule"] else ""
-            lines.append(f"    - {_item(name)}: {was}, {now}{mark}")
+            lines.append(f"    - {_span(name, '(blank name)')}: {was}, {now}{mark}")
         if len(changes) > SHOWN:
             lines.append(f"    - and {len(changes) - SHOWN} more (all in report.json)")
     return lines
@@ -306,23 +315,64 @@ def _side(verb: str, status: str | None, present: bool, snapshot: str) -> str:
         return f"{verb} not in the {snapshot} snapshot"
     if status is None:
         return f"{verb} not reported"
-    return f"{verb} {_cell(status).strip() or '(blank)'}"
+    return f"{verb} {_span(status, '(blank)')}"
 
 
-def v_oper_rows(v_oper: list[tuple]) -> list[str]:
-    """The rows report.md's findings table gives the V_OPER findings."""
-    return ["| " + " | ".join(_cell(text) for text in ("V_OPER", *row)) + " |" for row in v_oper]
+def v_oper_rows(v_oper_cells: list[tuple]) -> list[str]:
+    """The rows report.md's findings table gives the V_OPER findings, from `v_oper_cells`."""
+    rows = []
+    for device, name, wanted, status in v_oper_cells:
+        if status is None:
+            why = _span(name, "(blank)", cell=True) + _cell(": required oper_status evidence missing")
+        else:
+            why = f"{_span(name, '(blank)', cell=True)} must be {_span(wanted, '(blank)', cell=True)}, is "
+            why += _span(status, "(blank)", cell=True)
+        path = _span(f"interface.{name}.oper_status", "(blank)", cell=True)
+        rows.append(f"| {_cell('V_OPER')} | {_span(device, '(blank name)', cell=True)} | {path} | {why} |")
+    return rows
 
 
-# What report.md writes for a character of captured text. Control and format characters, lone
-# surrogates, and the two Unicode line separators become a space. HTML's `&`, `<`, and `>` become
-# entities, and Markdown's markup characters get a backslash. Quotes stay as they are.
+def _span(text: str, blank: str, *, cell: bool = False) -> str:
+    """A value as report.md writes it: one code span, or `blank` when nothing is left. Written
+    apart from ncv's writer. Each character that would break the line is a space, a run of
+    backticks keeps its first LONGEST_RUN, and spaces around the value are dropped. The fence is one
+    backtick longer than the longest run left, with a space inside each end when the value starts
+    or ends with a backtick. In a table cell a `|` gets a backslash."""
+    kept, run = [], 0
+    for char in text:
+        if _breaks_the_line(char):
+            char = " "
+        run = run + 1 if char == "`" else 0
+        if run <= LONGEST_RUN:
+            kept.append(char)
+    value = "".join(kept).strip()
+    if not value:
+        return blank
+    longest = run = 0
+    for char in value:
+        run = run + 1 if char == "`" else 0
+        longest = max(longest, run)
+    fence = "`" * (longest + 1)
+    pad = " " if "`" in (value[0], value[-1]) else ""
+    if cell:
+        value = value.replace("|", "\\|")
+    return fence + pad + value + pad + fence
+
+
+def _breaks_the_line(char: str) -> bool:
+    """Control and format characters, lone surrogates, and the two Unicode line separators."""
+    return unicodedata.category(char) in ("Cc", "Cf", "Cs") or char in "\u2028\u2029"
+
+
+# What report.md writes for a character of ncv's own words. A character that would break the line
+# becomes a space. HTML's `&`, `<`, and `>` become entities, and Markdown's markup characters get a
+# backslash. Quotes stay as they are. A value ncv read is a code span instead: see `_span`.
 _ENTITIES = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
 _MARKUP = "\\`*_[]|#~"
 
 
 def _character(char: str) -> str:
-    if unicodedata.category(char) in ("Cc", "Cf", "Cs") or char in "\u2028\u2029":
+    if _breaks_the_line(char):
         return " "
     if char in _ENTITIES:
         return "".join("\\" + part if part in _MARKUP else part for part in _ENTITIES[char])
@@ -331,21 +381,3 @@ def _character(char: str) -> str:
 
 def _cell(text: str) -> str:
     return "".join(_character(char) for char in text)
-
-
-def _item(name: str) -> str:
-    """A name as it opens one list item: trimmed, `(blank name)` when nothing is left, and with a
-    backslash before a leading `-` or `+`, or before the `.` or `)` of a leading number of up to
-    nine digits that a space or the end follows. A `~` has its backslash already."""
-    text = _cell(name).strip()
-    if not text:
-        return "(blank name)"
-    if text[0] in "-+":
-        return "\\" + text
-    digits = 0
-    while digits < len(text) and text[digits].isdecimal():
-        digits += 1
-    rest = text[digits + 1 :]
-    if 1 <= digits <= 9 and text[digits : digits + 1] in (".", ")") and (not rest or rest[0].isspace()):
-        return text[:digits] + "\\" + text[digits:]
-    return text

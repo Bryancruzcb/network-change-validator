@@ -5,16 +5,21 @@ tests read the token stream, not the HTML. They check that captured text cannot 
 the report: the title is its one heading, the findings table has one row per finding with four
 cells, the "Not checked" section has three top-level items and one nested item per device and per
 interface, and no captured text becomes a heading, a code block, HTML, a link, emphasis,
-strikethrough, or an ordered list. The text a reader sees in each item and cell is the captured
-text, with control characters as spaces.
+strikethrough, or an ordered list.
 
-Autolinks are out of these tests. CommonMark links only an address in angle brackets, and ncv
-escapes those. GitHub's renderer also links a bare `www.` or `http://` address; the README says so.
+Every value ncv read is one code span, and ncv's own words are text. So each item, cell, and the
+title is checked token by token: its kinds in order, and the text of each. A value reads as the
+captured text kept to one line, with each run of more than 32 backticks cut to 32 and spaces around
+it dropped. A value with nothing left reads `(blank name)` or `(blank)`, as text.
+
+GitHub's own reading, which no test here can run, was tried through its Markdown API with made-up
+values; the README says what it showed.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import unicodedata
 from typing import Any
 
@@ -22,8 +27,8 @@ import pytest
 
 from ncv import __version__
 from ncv.intent import Intent, InterfaceRule
-from ncv.policy import Finding, evaluate
-from ncv.report import REPORT_VERSION, report_texts
+from ncv.policy import Finding, Words, evaluate
+from ncv.report import MAX_BACKTICK_RUN, REPORT_VERSION, report_texts
 from ncv.unchecked import (
     ConfigChange,
     ConfigNotCompared,
@@ -247,16 +252,60 @@ def _spaced(text: str) -> str:
 
 
 def _visible(text: str) -> str:
-    """Captured text as a reader should see it in a list item or a table cell, ends trimmed."""
-    return _spaced(text).strip()
+    """A value as a reader should see it inside its code span: one line, each run of more than
+    MAX_BACKTICK_RUN backticks cut to that many, ends trimmed."""
+    return re.sub(f"`{{{MAX_BACKTICK_RUN + 1},}}", "`" * MAX_BACKTICK_RUN, _spaced(text)).strip()
 
 
-def _name(text: str) -> str:
-    return _visible(text) or "(blank name)"
+# What a renderer makes of one item, cell, or title: its inline tokens as (kind, text), with text
+# that sits side by side joined into one.
+Read = list[tuple[str, str]]
 
 
-def _status(text: str) -> str:
-    return "not reported" if not text.strip() else _visible(text) or "(blank)"
+def _joined(pieces: Read) -> Read:
+    out: Read = []
+    for kind, text in pieces:
+        if out and kind == "text" and out[-1][0] == "text":
+            out[-1] = ("text", out[-1][1] + text)
+        else:
+            out.append((kind, text))
+    return out
+
+
+def _value(text: str, blank: str) -> Read:
+    """A value ncv read: one code span, or its placeholder as text when nothing is left."""
+    shown = _visible(text)
+    return [("code_inline", shown)] if shown else [("text", blank)]
+
+
+def _words(text: str) -> Read:
+    return [("text", text)]
+
+
+def _name(text: str) -> Read:
+    return _value(text, "(blank name)")
+
+
+def _status(text: str) -> Read:
+    return _words("not reported") if not text.strip() else _value(text, "(blank)")
+
+
+def _line(*pieces: Read) -> Read:
+    return _joined([piece for read in pieces for piece in read])
+
+
+def _cells(finding: Finding) -> list[Read]:
+    """The four cells of a finding's row. Each part of its reason that ncv read is a code span."""
+    why = [
+        _words(_spaced(part.text)) if isinstance(part, Words) else _value(part, "(blank)")
+        for part in finding.why_parts or (finding.why,)
+    ]
+    return [
+        _words(finding.policy_id),
+        _value(finding.device, "(blank name)"),
+        _value(finding.path, "(blank)"),
+        _line(*why),
+    ]
 
 
 def _snapshots(interfaces: dict[str, dict], configs: dict[str, str], devices: tuple[str, ...]) -> dict:
@@ -277,7 +326,7 @@ def _write(intent: Intent, pre: dict, post: dict) -> tuple[str, list]:
     return markdown, findings
 
 
-def _everywhere(text: str) -> tuple[str, list, list[tuple[int, str]]]:
+def _everywhere(text: str) -> tuple[str, list, list[tuple[int, Read | None]]]:
     """`text` as the intent id, the one intent device, an interface name, a status on each side,
     and so in the one finding: a status rule on Ethernet0/1 that wants `up` and reads `text`."""
     statuses = {text: ("up", "down"), "Ethernet0/1": ("up", text), "Ethernet0/2": (text, "down")}
@@ -294,30 +343,39 @@ def _everywhere(text: str) -> tuple[str, list, list[tuple[int, str]]]:
     markdown, findings = _write(intent, pre, post)
     listed = sorted(name for name in statuses if name != "Ethernet0/1")
     items = [
-        (1, ""),
-        (1, ""),
-        (2, f"{_name(text)}: 1 added, 0 removed"),
-        (1, ""),
-        (2, f"{_name(text)}: 3"),
+        (1, None),
+        (1, None),
+        (2, _line(_name(text), _words(": 1 added, 0 removed"))),
+        (1, None),
+        (2, _line(_name(text), _words(": 3"))),
         *(
-            (3, f"{_name(name)}: was {_status(statuses[name][0])}, is {_status(statuses[name][1])}")
+            (
+                3,
+                _line(
+                    _name(name),
+                    _words(": was "),
+                    _status(statuses[name][0]),
+                    _words(", is "),
+                    _status(statuses[name][1]),
+                ),
+            )
             for name in listed
         ),
     ]
     return markdown, findings, items
 
 
-def _unlisted(text: str) -> tuple[str, list, list[tuple[int, str]]]:
+def _unlisted(text: str) -> tuple[str, list, list[tuple[int, Read | None]]]:
     """`text` as a device in the snapshots that the intent does not list."""
     pre = post = _snapshots({"R1": {}}, {"R1": "hostname R1\n"}, ("R1", text))
     markdown, findings = _write(Intent("unlisted", 1, ("R1",)), pre, post)
-    return markdown, findings, [(1, ""), (2, _name(text)), (1, ""), (1, "")]
+    return markdown, findings, [(1, None), (2, _name(text)), (1, None), (1, None)]
 
 
 COUNTERS_MARK = " (a rule checks its counters, not its status)"
 
 
-def _counters(text: str) -> tuple[str, list, list[tuple[int, str]]]:
+def _counters(text: str) -> tuple[str, list, list[tuple[int, Read | None]]]:
     """`text` as an interface a counters rule names and whose status went from up to down, so the
     note marks it, beside two interfaces that report no status in either snapshot. The rule finds
     no counters in the post record, so it gives one V_ERR, whose why holds `text` too."""
@@ -329,40 +387,60 @@ def _counters(text: str) -> tuple[str, list, list[tuple[int, str]]]:
     intent = Intent("counters", 1, ("R1",), interfaces=(InterfaceRule("R1", text, max_crc=0),))
     markdown, findings = _write(intent, pre, post)
     items = [
-        (1, ""),
-        (1, ""),
-        (1, ""),
-        (2, "R1: 1 (2 with no status in either snapshot could not be compared)"),
-        (3, f"{_name(text)}: was up, is down{COUNTERS_MARK}"),
+        (1, None),
+        (1, None),
+        (1, None),
+        (2, _line(_name("R1"), _words(": 1 (2 with no status in either snapshot could not be compared)"))),
+        (
+            3,
+            _line(
+                _name(text),
+                _words(": was "),
+                _name("up"),
+                _words(", is "),
+                _name("down"),
+                _words(COUNTERS_MARK),
+            ),
+        ),
     ]
     return markdown, findings, items
 
 
-def _not_compared(text: str) -> tuple[str, list, list[tuple[int, str]]]:
+def _not_compared(text: str) -> tuple[str, list, list[tuple[int, Read | None]]]:
     """`text` as the one intent device, with its running-config and interface records in the pre
     snapshot only: each note says which snapshot lacks them, on the device's own line."""
     pre = _snapshots({text: {"Ethernet0/1": {"oper_status": "up"}}}, {text: "hostname R1\n"}, (text,))
     post = _snapshots({}, {}, (text,))
     markdown, findings = _write(Intent("gone", 1, (text,)), pre, post)
     items = [
-        (1, ""),
-        (1, ""),
-        (2, f"{_name(text)}: not compared (its running-config is not in the post snapshot)"),
-        (1, ""),
-        (2, f"{_name(text)}: not compared (its interface records are not in the post snapshot)"),
+        (1, None),
+        (1, None),
+        (2, _line(_name(text), _words(": not compared (its running-config is not in the post snapshot)"))),
+        (1, None),
+        (
+            2,
+            _line(_name(text), _words(": not compared (its interface records are not in the post snapshot)")),
+        ),
     ]
     return markdown, findings, items
 
 
-def _inline_text(token: Any) -> str:
-    return "".join(child.content for child in token.children)
+def _inline(token: Any) -> Read:
+    """An inline token's children as (kind, text). An escape or entity the parser keeps as its own
+    token reads as text."""
+    kinds = {"text_special": "text"}
+    return _joined([(kinds.get(child.type, child.type), child.content) for child in token.children])
+
+
+def _text(read: Read) -> str:
+    return "".join(text for _, text in read)
 
 
 def _read(markdown: str) -> dict[str, Any]:
-    """What a renderer makes of a report: its block token types, the inline token types of each
-    paragraph, heading, and cell, its headings, its list items as (depth, text), and its rows."""
+    """What a renderer makes of a report: its block token types, its headings, its list items as
+    (depth, inline tokens), its rows as lists of cells, and every other paragraph."""
     tokens = PARSER.parse(markdown)
-    seen: dict[str, Any] = {"blocks": set(), "inline": [], "headings": [], "items": [], "rows": []}
+    seen: dict[str, Any] = {"blocks": set(), "paragraphs": [], "headings": [], "items": [], "rows": []}
     depth, item, heading, row = 0, None, False, None
     for token in tokens:
         seen["blocks"].add(token.type)
@@ -380,41 +458,44 @@ def _read(markdown: str) -> dict[str, Any]:
             seen["rows"].append(row)
             row = None
         elif token.type == "inline":
-            seen["inline"].append((token.content, [child.type for child in token.children]))
-            text = _inline_text(token)
+            read = _inline(token)
             if heading:
-                seen["headings"].append(text)
+                seen["headings"].append(read)
                 heading = False
             elif row is not None:
-                row.append(text)
+                row.append(read)
             elif item is not None:
-                seen["items"].append((item, text))
+                seen["items"].append((item, read))
                 item = None
+            else:
+                seen["paragraphs"].append((token.content, read))
     return seen
 
 
-def _assert_shape(markdown: str, findings: list, items: list[tuple[int, str]], title: str) -> None:
+def _assert_shape(markdown: str, findings: list, items: list[tuple[int, Read | None]], title: str) -> None:
+    """The report's blocks, then each title, item, and cell token by token. A top-level item and
+    every other paragraph are ncv's own words, so each is one text token."""
     seen = _read(markdown)
     assert seen["blocks"] <= BLOCKS, sorted(seen["blocks"] - BLOCKS)
-    # Both sides are trimmed here: markdown-it-py 4.2 trims a no-break space off a heading's end
-    # and 4.4 keeps it.
-    title_shown = f"Change validation \u2014 {_spaced(title)}".strip()
-    assert [heading.strip() for heading in seen["headings"]] == [title_shown]
+    assert seen["headings"] == [_line(_words("Change validation \u2014 "), _value(title, "(blank)"))]
     fixed = {FINDINGS_LINE.format(len(findings)), FOOTER}
-    for content, kinds in seen["inline"]:
+    for content, read in seen["paragraphs"]:
         if content not in fixed:
-            assert set(kinds) <= {"text"}, kinds
+            assert [kind for kind, _ in read] == ["text"], read
     depths = [depth for depth, _ in seen["items"]]
     assert depths == [depth for depth, _ in items]
     assert depths.count(1) == 3
-    nested = [(depth, text) for depth, text in seen["items"] if depth > 1]
-    assert nested == [(depth, text) for depth, text in items if depth > 1]
-    cells = [[_visible(value) for value in (f.policy_id, f.device, f.path, f.why)] for f in findings]
+    for depth, read in seen["items"]:
+        if depth == 1:
+            assert [kind for kind, _ in read] == ["text"], read
+    nested = [(depth, read) for depth, read in seen["items"] if depth > 1]
+    assert nested == [(depth, read) for depth, read in items if depth > 1]
     if findings:
-        assert seen["rows"] == [["policy", "device", "path", "why"], *cells]
+        header = [_words(word) for word in ("policy", "device", "path", "why")]
+        assert seen["rows"] == [header, *(_cells(f) for f in findings)]
     else:
         assert seen["rows"] == []
-        assert ("No intent violations.", ["text"]) in seen["inline"]
+        assert ("No intent violations.", _words("No intent violations.")) in seen["paragraphs"]
 
 
 @pytest.mark.parametrize("text", TEXTS)
@@ -473,7 +554,7 @@ def test_two_devices_not_compared_for_one_reason_read_as_one_item_per_note(side)
     seen = _read(markdown)
     assert seen["blocks"] <= BLOCKS
     config, status = EVERY_DEVICE_GONE[side]
-    assert [(depth, text.rsplit(": ", 1)[-1]) for depth, text in seen["items"]] == [
+    assert [(depth, _text(read).rsplit(": ", 1)[-1]) for depth, read in seen["items"]] == [
         (1, "none"),
         (1, f"not compared ({config})"),
         (1, f"not compared ({status})"),
@@ -481,8 +562,8 @@ def test_two_devices_not_compared_for_one_reason_read_as_one_item_per_note(side)
 
 
 def test_the_parser_turns_markup_into_tokens_these_tests_refuse():
-    """Without ncv's escaping, the same texts make the tokens the tests above refuse, so a pass
-    there means the escaping held, not that the parser ignores markup."""
+    """Written as text, not in a code span, the same texts make the tokens the tests above refuse,
+    so a pass there means the code spans held, not that the parser ignores markup."""
     expected = {
         "# h": "heading_open",
         "```": "fence",
@@ -503,17 +584,17 @@ def test_the_parser_turns_markup_into_tokens_these_tests_refuse():
     assert {text: kind in made[text] for text, kind in expected.items()} == dict.fromkeys(expected, True)
 
 
-def _crowded(texts: list[str]) -> tuple[str, list, list[tuple[int, str]]]:
+def _crowded(texts: list[str]) -> tuple[str, list, list[tuple[int, Read | None]]]:
     """One report with each text as an unlisted device, an intent device in both per-device notes,
     an interface name, a status on each side, and the device, path, and why of a finding. Every
     other text's device was compared, and the rest say which snapshot lacks their data."""
     findings = [Finding("V_OPER", text, text, None, None, text, "look") for text in texts]
     config: list = []
     interfaces: list = []
-    items = [(1, ""), *((2, _name(text)) for text in texts), (1, "")]
-    status_items = []
+    items: list[tuple[int, Read | None]] = [(1, None), *((2, _name(text)) for text in texts), (1, None)]
+    status_items: list[tuple[int, Read | None]] = []
     for index, text in enumerate(texts):
-        seen = _visible(text) or "(blank)"
+        seen = _value(text, "(blank)")
         if index % 2:
             missing = list(Missing)[index // 2 % 3]
             config.append(ConfigNotCompared(text, missing))
@@ -523,23 +604,40 @@ def _crowded(texts: list[str]) -> tuple[str, list, list[tuple[int, str]]]:
                 Missing.POST: "not in the post",
                 Missing.BOTH: "in neither",
             }
-            items.append((2, f"{_name(text)}: not compared (its running-config is {gone[missing]} snapshot)"))
+            items.append(
+                (
+                    2,
+                    _line(
+                        _name(text),
+                        _words(f": not compared (its running-config is {gone[missing]} snapshot)"),
+                    ),
+                )
+            )
             status_items.append(
-                (2, f"{_name(text)}: not compared (its interface records are {gone[missing]} snapshot)")
+                (
+                    2,
+                    _line(
+                        _name(text),
+                        _words(f": not compared (its interface records are {gone[missing]} snapshot)"),
+                    ),
+                )
             )
             continue
         config.append(ConfigChange(text, 1, 2))
         changes = (StatusChange(text, text, text, True), StatusChange("Tunnel0", Unreported.NO_RECORD, text))
         interfaces.append(InterfaceChanges(text, changes, 2))
-        items.append((2, f"{_name(text)}: 1 added, 2 removed"))
+        items.append((2, _line(_name(text), _words(": 1 added, 2 removed"))))
         status_items += [
-            (2, f"{_name(text)}: 2 (2 with no status in either snapshot could not be compared)"),
-            (3, f"{_name(text)}: was {seen}, is {seen}{COUNTERS_MARK}"),
-            (3, f"Tunnel0: was not in the pre snapshot, is {seen}"),
+            (
+                2,
+                _line(_name(text), _words(": 2 (2 with no status in either snapshot could not be compared)")),
+            ),
+            (3, _line(_name(text), _words(": was "), seen, _words(", is "), seen, _words(COUNTERS_MARK))),
+            (3, _line(_name("Tunnel0"), _words(": was not in the pre snapshot, is "), seen)),
         ]
     note = NotChecked(tuple(texts), tuple(config), tuple(interfaces))
     _, markdown = report_texts("crowded", findings, note)
-    return markdown, findings, [*items, (1, ""), *status_items]
+    return markdown, findings, [*items, (1, None), *status_items]
 
 
 def test_more_than_a_hundred_texts_twenty_to_a_report_each_keep_to_their_own_items_and_row():
@@ -553,4 +651,4 @@ def test_more_than_a_hundred_texts_twenty_to_a_report_each_keep_to_their_own_ite
         _assert_shape(markdown, findings, items, "crowded")
     for text in MORE:
         _, markdown = report_texts(text, [], NotChecked((), (), ()))
-        _assert_shape(markdown, [], [(1, ""), (1, ""), (1, "")], text)
+        _assert_shape(markdown, [], [(1, None), (1, None), (1, None)], text)

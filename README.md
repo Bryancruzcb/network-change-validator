@@ -72,24 +72,26 @@ python3 -m ncv diff fixtures/pre fixtures/pre --intent intents/demo.yaml --repor
 ```
 
 The report `ncv` wrote for the failing pair (also
-[docs/artifacts/demo-report.md](docs/artifacts/demo-report.md)):
+[docs/artifacts/demo-report.md](docs/artifacts/demo-report.md)). Each value it read from the
+intent or a snapshot is a code span: the intent id in the title, each device and path, each
+value a reason quotes, and each name and status in the notes. Its own words are plain text:
 
 ```markdown
-# Change validation — demo-campus-core
+# Change validation — `demo-campus-core`
 
 Findings: **9**
 
 | policy | device | path | why |
 |---|---|---|---|
-| V_ADJ | r1 | ospf.neighbors.10.0.12.2 | required OSPF neighbor 10.0.12.2 must be FULL on GigabitEthernet0/1 |
-| V_ADJ | r2 | ospf.neighbors.10.0.12.1 | required OSPF neighbor 10.0.12.1 must be FULL on GigabitEthernet0/1 |
-| V_ADJ | r1 | bgp.neighbors.203.0.113.1 | required BGP neighbor 203.0.113.1 must be Established in vrf default with remote AS 65100 |
-| V_ROUTE | r1 | routing.vrfs.default.routes.10.20.0.0/24 | required prefix 10.20.0.0/24 missing from r1 vrf default |
-| V_ROUTE | r2 | routing.vrfs.default.routes.10.10.0.0/24 | required prefix 10.10.0.0/24 missing from r2 vrf default |
-| V_ERR | r1 | interface.GigabitEthernet0/1.counters | GigabitEthernet0/1 errors in_errors=42 (max 10), crc=9 (max 5) |
-| V_OPER | r2 | interface.GigabitEthernet0/1.oper_status | GigabitEthernet0/1 must be up, is down |
-| V_DRIFT | r1 | config.running.must_include | required line missing: ntp server 192.0.2.1 |
-| V_DRIFT | r1 | config.running.must_absent | forbidden line present: username leftover privilege 15 |
+| V_ADJ | `r1` | `ospf.neighbors.10.0.12.2` | required OSPF neighbor `10.0.12.2` must be FULL on `GigabitEthernet0/1` |
+| V_ADJ | `r2` | `ospf.neighbors.10.0.12.1` | required OSPF neighbor `10.0.12.1` must be FULL on `GigabitEthernet0/1` |
+| V_ADJ | `r1` | `bgp.neighbors.203.0.113.1` | required BGP neighbor `203.0.113.1` must be Established in vrf `default` with remote AS `65100` |
+| V_ROUTE | `r1` | `routing.vrfs.default.routes.10.20.0.0/24` | required prefix `10.20.0.0/24` missing from `r1` vrf `default` |
+| V_ROUTE | `r2` | `routing.vrfs.default.routes.10.10.0.0/24` | required prefix `10.10.0.0/24` missing from `r2` vrf `default` |
+| V_ERR | `r1` | `interface.GigabitEthernet0/1.counters` | `GigabitEthernet0/1` errors in_errors=`42` (max `10`), crc=`9` (max `5`) |
+| V_OPER | `r2` | `interface.GigabitEthernet0/1.oper_status` | `GigabitEthernet0/1` must be `up`, is `down` |
+| V_DRIFT | `r1` | `config.running.must_include` | required line missing: `ntp server 192.0.2.1` |
+| V_DRIFT | `r1` | `config.running.must_absent` | forbidden line present: `username leftover privilege 15` |
 
 Not checked by this intent (not findings, and not a complete list):
 
@@ -160,12 +162,12 @@ notes:
   three forms as the config note: `not compared (its interface records are not in the post
   snapshot)`, and so on.
 - In the interface note, a device is also listed when some of its interfaces report no
-  status in either snapshot, as `R3: 0 (2 with no status in either snapshot could not be
-  compared)`. Those interfaces are not listed one by one, since ncv cannot tell whether
+  status in either snapshot, as `` `R3`: 0 (2 with no status in either snapshot could not be
+  compared) ``. Those interfaces are not listed one by one, since ncv cannot tell whether
   their status changed. The count keeps `none` from hiding a device whose records carry no
-  status. So a snapshot compared with itself lists no interface, but its interface note reads
-  `none` only when every intent device has interface records there and each record that no
-  status rule names reports a status.
+  status. So a snapshot compared with itself lists no interface, but its interface note
+  reads `none` only when every intent device has interface records there and each record
+  that no status rule names reports a status.
 
 When the intent lists two or more devices and none of them is compared, each for the same
 reason, a note gives one line in place of the list, for example `- Interfaces on the intent's
@@ -261,19 +263,25 @@ What the interface note cannot see:
 - A device the intent does not list is not compared.
 - The published captures are IOS XE and IOS only, and they hold `up` and `down` only. What
   other platforms report is not known here.
-- `report.md` cannot keep some values apart; `report.json` holds the exact ones. A name or a
-  status that holds the note's own words, such as a status of `not reported`, reads like the
-  note's text, but it stays inside its own list item. Two names or two statuses that differ
-  only in spaces or in an invisible character read the same, so a listed line can read
-  `was up, is up`.
-- On GitHub a name or a status can render as more than text, inside its own list item or
-  table cell. In a file view, one that looks like a URL or an email address becomes a link. In
-  a comment-style view, such as a job summary, one that looks like a mention (`@name`), an
-  issue number (`#1`), or a commit hash also becomes a link, `$x$` renders as math, and a name
-  that starts with `[ ]` shows a checkbox. GitHub applies these after it reads the Markdown,
-  so no escape stops them. This was tried with made-up names through GitHub's Markdown API;
-  the list and the table kept their shape every time. `report.json` holds every name as
-  captured.
+- `report.md` does not show every value exactly; `report.json` holds the exact one. A
+  control or invisible character becomes a space, spaces at the ends are dropped, and a run
+  of more than 32 backticks is cut to 32. So two names or two statuses that differ only in
+  spaces at the ends or in an invisible character read the same, and a listed line can read
+  ``was `up`, is `up` ``. A value with nothing left to show reads `(blank name)` or
+  `(blank)`, as plain text, in the title, the table, and the notes. A status that holds the
+  note's own words, such as `not reported`, still reads apart from them: the status is a
+  code span and the note's words are not.
+- Every value in `report.md` is a code span, so on GitHub it shows as the text it holds. A
+  name such as `@name`, `#1`, `$x$`, or `[ ] x` does not become a mention, an issue link,
+  math, or a checkbox, and a URL does not become a link. This was tried through GitHub's
+  Markdown API with made-up values on 2026-12-20: 58 values, then 122 more, in both of the
+  API's modes (plain Markdown, and GitHub Flavored Markdown with a repository as context).
+  Each value stayed inside its code span, and the title, the table, and the lists kept their
+  shape. The one exception was a run of 80 or more backticks: GitHub reads no code span
+  fence longer than 80 backticks. So ncv cuts a run of more than 32 backticks to 32. In the
+  GitHub Flavored mode, a code span that holds a colour such as `#0969DA` shows a small
+  colour swatch after it. The swatch is not a link or a mention. The API is not a page
+  GitHub serves, so a file view or a job summary was not tried this way.
 
 The section is not a list of everything ncv leaves out. The OSPF DR and BDR roles and the BGP
 TCP ports in the live-lab notes below are two things no part of a report covers.

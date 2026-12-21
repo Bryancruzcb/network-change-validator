@@ -388,14 +388,15 @@ def test_ncvs_report_texts_are_the_second_readings_on_random_snapshots_in_memory
                 validate_section(name, section, name)
         built = _built(intent)
         want = second.reading(intent, pre, post)
-        report_json, report_md = report_texts(
-            "random", evaluate(built, pre, post), not_checked(built, pre, post)
-        )
+        findings = evaluate(built, pre, post)
+        # A reason with no parts would be one code span in report.md, and nobody would notice.
+        assert all(finding.why_parts for finding in findings), f"case {case}"
+        report_json, report_md = report_texts("random", findings, not_checked(built, pre, post))
         payload = json.loads(report_json)
         assert _ordered(payload["not_checked"]) == _ordered(want["not_checked"]), f"case {case}"
         assert _v_oper(payload["findings"]) == want["v_oper"], f"case {case}"
         assert _section(report_md) == second.markdown(want["not_checked"]), f"case {case}"
-        assert _v_oper_rows(report_md) == second.v_oper_rows(want["v_oper"]), f"case {case}"
+        assert _v_oper_rows(report_md) == second.v_oper_rows(want["v_oper_cells"]), f"case {case}"
         _assert_every_name_is_accounted_for(intent, pre, post, payload["not_checked"])
         shapes.update(_shapes(want["not_checked"], want["v_oper"]))
     assert {kind: shapes[kind] for kind, least in SHAPES.items() if shapes[kind] < least} == {}, shapes
@@ -435,7 +436,7 @@ def test_ncv_diffs_report_is_the_second_readings_on_random_snapshot_files(tmp_pa
     _assert_every_name_is_accounted_for(intent, pre, post, payload["not_checked"])
     markdown = (report / "report.md").read_text(encoding="utf-8")
     assert _section(markdown) == second.markdown(want["not_checked"])
-    assert _v_oper_rows(markdown) == second.v_oper_rows(want["v_oper"])
+    assert _v_oper_rows(markdown) == second.v_oper_rows(want["v_oper_cells"])
 
 
 PUBLISHED = list(UNNAMED_CONFIG_CHANGES)
@@ -521,4 +522,4 @@ def test_the_second_reading_of_the_demo_is_its_checked_in_report_with_its_one_v_
     assert _ordered(report["not_checked"]) == _ordered(want["not_checked"])
     assert _v_oper(report["findings"]) == want["v_oper"] != []
     assert _section(markdown) == second.markdown(want["not_checked"])
-    assert _v_oper_rows(markdown) == second.v_oper_rows(want["v_oper"])
+    assert _v_oper_rows(markdown) == second.v_oper_rows(want["v_oper_cells"])

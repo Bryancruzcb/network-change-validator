@@ -19,16 +19,18 @@ class Words:
     text: str
 
 
-# One piece of a finding's reason. A bare str is text ncv read from an intent or a snapshot. Words
-# is ncv's own wording. A part nobody marked is read text, so it can only be quoted, never trusted.
+# One piece of a finding's reason. A bare str is text ncv read from an intent or a snapshot, and
+# report.md writes it as a code span. Words is ncv's own wording, and report.md writes it as text.
+# So a part nobody marked is quoted as a value, never written as ncv's words.
 Part = str | Words
 
 
 @dataclass(frozen=True)
 class Finding:
     """One finding. `why` is the reason as one string, as report.json holds it. `why_parts` is the
-    same reason in pieces, so report.md can tell ncv's words from the values they quote. Equality
-    and repr leave the parts out."""
+    same reason in pieces, so report.md can tell ncv's words from the values they quote. A finding
+    built with no parts has its whole reason in one code span there. Equality and repr leave the
+    parts out."""
 
     policy_id: PolicyId
     device: str

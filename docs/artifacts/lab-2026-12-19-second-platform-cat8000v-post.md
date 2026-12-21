@@ -1,27 +1,27 @@
-# Change validation — devnet-default-lab-second-platform
+# Change validation — `devnet-default-lab-second-platform`
 
 Findings: **9**
 
 | policy | device | path | why |
 |---|---|---|---|
-| V\_ADJ | R1 | ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3 | required OSPF neighbor 3.3.3.3 must be FULL on Ethernet0/3 |
-| V\_ADJ | R3 | ospf.interfaces.GigabitEthernet1.neighbors.1.1.1.1 | required OSPF neighbor 1.1.1.1 must be FULL on GigabitEthernet1 |
-| V\_ADJ | R1 | bgp.vrfs.default.neighbors.10.1.3.3 | required BGP neighbor 10.1.3.3 must be Established in vrf default with remote AS 65003 |
-| V\_ADJ | R3 | bgp.vrfs.default.neighbors.10.1.3.1 | required BGP neighbor 10.1.3.1 must be Established in vrf default with remote AS 65001 |
-| V\_ROUTE | R1 | routing.vrfs.default.routes.10.1.3.0/24 | required prefix 10.1.3.0/24 missing from R1 vrf default |
-| V\_ROUTE | R1 | routing.vrfs.default.routes.3.3.3.3/32 | required prefix 3.3.3.3/32 missing from R1 vrf default |
-| V\_ROUTE | R1 | routing.vrfs.default.routes.172.16.3.0/24 | required prefix 172.16.3.0/24 missing from R1 vrf default |
-| V\_ROUTE | R3 | routing.vrfs.default.routes.1.1.1.0/24 | required prefix 1.1.1.0/24 missing from R3 vrf default |
-| V\_ROUTE | R3 | routing.vrfs.default.routes.10.10.10.0/24 | required prefix 10.10.10.0/24 missing from R3 vrf default |
+| V\_ADJ | `R1` | `ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3` | required OSPF neighbor `3.3.3.3` must be FULL on `Ethernet0/3` |
+| V\_ADJ | `R3` | `ospf.interfaces.GigabitEthernet1.neighbors.1.1.1.1` | required OSPF neighbor `1.1.1.1` must be FULL on `GigabitEthernet1` |
+| V\_ADJ | `R1` | `bgp.vrfs.default.neighbors.10.1.3.3` | required BGP neighbor `10.1.3.3` must be Established in vrf `default` with remote AS `65003` |
+| V\_ADJ | `R3` | `bgp.vrfs.default.neighbors.10.1.3.1` | required BGP neighbor `10.1.3.1` must be Established in vrf `default` with remote AS `65001` |
+| V\_ROUTE | `R1` | `routing.vrfs.default.routes.10.1.3.0/24` | required prefix `10.1.3.0/24` missing from `R1` vrf `default` |
+| V\_ROUTE | `R1` | `routing.vrfs.default.routes.3.3.3.3/32` | required prefix `3.3.3.3/32` missing from `R1` vrf `default` |
+| V\_ROUTE | `R1` | `routing.vrfs.default.routes.172.16.3.0/24` | required prefix `172.16.3.0/24` missing from `R1` vrf `default` |
+| V\_ROUTE | `R3` | `routing.vrfs.default.routes.1.1.1.0/24` | required prefix `1.1.1.0/24` missing from `R3` vrf `default` |
+| V\_ROUTE | `R3` | `routing.vrfs.default.routes.10.10.10.0/24` | required prefix `10.10.10.0/24` missing from `R3` vrf `default` |
 
 Not checked by this intent (not findings, and not a complete list):
 
 - Devices in the snapshots that the intent does not list: 1
-  - R2
+  - `R2`
 - Config lines on the intent's devices that differ between the snapshots and that no rule names:
-  - R1: 1 added, 0 removed
+  - `R1`: 1 added, 0 removed
 - Interfaces on the intent's devices whose status differs between the snapshots and that no status rule names:
-  - R1: 1
-    - Ethernet0/3: was up, is down (a rule checks its counters, not its status)
+  - `R1`: 1
+    - `Ethernet0/3`: was `up`, is `down` (a rule checks its counters, not its status)
 
 _ncv 0.1.0, report format 1._

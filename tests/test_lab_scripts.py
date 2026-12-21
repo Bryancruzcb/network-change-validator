@@ -2988,9 +2988,9 @@ def test_the_notes_a_run_prints_are_the_reports_own_section_from_its_heading_to_
     assert notes == [
         first,
         "- Devices in the snapshots that the intent does not list: 1",
-        "  - R2",
+        "  - `R2`",
         "- Config lines on the intent's devices that differ between the snapshots and that no rule names:",
-        "  - R1: 1 added, 0 removed",
+        "  - `R1`: 1 added, 0 removed",
         "- Interfaces on the intent's devices whose status differs between the snapshots and that no status"
         " rule names: none",
     ]

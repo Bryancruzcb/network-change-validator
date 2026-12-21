@@ -87,8 +87,9 @@
 #   Prints the "Not checked by this intent" section of <report dir>/report.md to the terminal
 #   and the log, unchanged and without its blank lines: from its heading to the line before the
 #   report's footer (_ncv <version>, report format <n>._). It holds counts, device and interface
-#   names, and interface statuses, never a config line. A report.md that is missing or has no
-#   such section gives one line saying so.
+#   names, and interface statuses, never a config line. Each name and status keeps the backticks
+#   of its Markdown code span. A report.md that is missing or has no such section gives one line
+#   saying so.
 #   It never sets unexpected: the notes are not part of the prediction.
 # lab_finish
 #   Logs where the captures and reports are. Then exits 0 when every expect_exit and
@@ -330,7 +331,8 @@ expect_findings() {
 
 # Every line of the section starts with "Not", "- ", or spaces, so none can pass for a "== "
 # step line, and report.py turns control characters in a name into spaces, so a name cannot add
-# a line of its own. The section's own wording, cap, and escaping are kept as written.
+# a line of its own. The section's own wording, cap, and code spans are kept as written, so the
+# log shows the backticks around each name and status.
 lab_report_notes() {
   local md=$1/report.md
   if [ ! -f "$md" ]; then
