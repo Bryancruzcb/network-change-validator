@@ -21,16 +21,17 @@ pcap tools now compare bytes (PR #33), and the report's notes say more (PR #34).
 lab session on 2026-12-20, it gave the ten findings predicted, and it is published (PR #36).
 Asked about the first of the ideas that were his
 call, he said "Use code spans", and every value ncv read is now a code span in `report.md`
-(PR #35). The ideas that were left are triaged at the end of "Open". What is left is under
+(PR #35). Told what was left on 2026-12-21, he said "yes", and the four small ideas for the
+pcap decoder are built (PR #37). The ideas that were left are triaged at the end of "Open". What is left is under
 "Open", and most of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #36 (2026-12-19 and 2026-12-20): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #37 (2026-12-19 to 2026-12-21): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
 intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding,
 packet summaries whose marks compare bytes, notes that say which snapshot lacks a device's
-data, report values written as code spans, and the 2026-12-20 Catalyst 8000V evidence. There
-are 2843 tests and no open PRs. The first of the two lab sessions ran on 2026-12-19 from
+data, report values written as code spans, the 2026-12-20 Catalyst 8000V evidence, and pcap
+marks for a flag on payload and for fragments. There are 2890 tests and no open PRs. The first of the two lab sessions ran on 2026-12-19 from
 18:52 to 19:04 PT. Its three steps (`probe`, `second-platform:cat8000v`, `remove-r3`) all exited
 0, and the run gave exactly the nine findings predicted. It was also the first run on real
 devices of `operating_mode=True`, of `add-r3`'s console check, of OSPF keyed by interface, and
@@ -134,7 +135,7 @@ count beside a boot line (11670). PR #36 published it, and touched no lab itself
   `git checkout -- docs/artifacts` afterwards.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 2843. The `dev` extra now holds `markdown-it-py`. In an
+`.venv/bin/python -m pytest` runs all 2890. The `dev` extra now holds `markdown-it-py`. In an
 environment made before PR #34, run `pip install -e ".[dev]"` again, or the tests that parse
 `report.md` skip (`tests/test_report_render.py` and `tests/test_code_spans.py`). In CI they fail in place of skipping. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
@@ -287,6 +288,12 @@ model mix after each run.
   time stamps are new. The sweep script knows seven more phrases, and "Publishing a run" has
   a step to search for the last published day. It went in as a fast-forward. See "PR #36,
   the 2026-12-20 evidence".
+- PR #37 builds four small ideas for the pcap decoder. A SYN or FIN that rides on payload is
+  recorded at the number it uses, so the same flag sent again alone is marked. The overlap
+  mark says where the first differing byte is. No IPv4 fragment is read as a packet: each is
+  left out and counted. And tests hold where the signed sequence distance changes sign. No
+  published summary changed. It went in as a fast-forward. See "PR #37, pcap marks for
+  flags, a byte position, and fragments".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -2322,6 +2329,66 @@ all three routers were reached through the console server.
 Model mix for this step: 1 opus (the publication), 2 fable (the plan review, and the code
 review with its fixes).
 
+### PR #37, pcap marks for flags, a byte position, and fragments
+
+On 2026-12-21 Bryan was told what was left: the small ideas at the end of "Open", and one
+lab check. He answered "yes". This PR builds the four ideas for the pcap decoder, all from
+PR #33's reviews. Nothing here touched a lab, and no published `summary.txt` changed.
+
+- **A SYN or FIN that rides on payload is recorded.** `flag_positions` gives each flag the
+  sequence number it uses: a SYN at the segment's number, a FIN at that number plus one for a
+  SYN plus the payload's length, modulo 2**32 (RFC 9293 sections 3.1 and 3.4). A segment with
+  payload keeps its payload mark and records its flags. A segment without payload that
+  carries a SYN or a FIN is marked `(retransmission)` when each one it carries was recorded
+  before. Before this, only a flag on a segment with no payload was recorded, under one key
+  for the segment's number and both bits. One more behavior changed with it: a segment with
+  both SYN and FIN is now two keys, so a SYN alone at the same number after it is marked.
+- **The overlap mark says where.** It now reads `(overlap: N of M bytes at positions seen
+  before, D of them different, the first at byte K)`, with K counted from 1 in the segment's
+  payload.
+- **No fragment is read as a packet.** `bgp_pcap.py` leaves out every IPv4 fragment of TCP,
+  and `link_pcap.py` every fragment of TCP and of OSPF, the first fragment too, because
+  neither tool puts fragments together (RFC 791 section 3.1: more-fragments set, or an offset
+  above 0). A last line for each protocol counts them, for example `IPv4 fragments of TCP left
+  out, because this tool does not put fragments together: 2`. Before this, a first fragment
+  was read with a cut payload that fed the marks, a later one could print as a nonsense
+  segment, and a first OSPF fragment printed `OSPF (malformed)`. The handoff note had asked
+  only for fragments after the first. Leaving out the first too is the plan review's design,
+  taken by the orchestrator for Bryan to overrule.
+- **Tests only: the sign change and the flow key.** The plan had asked for a 2^31 window in
+  the seeded generator. The plan review showed that such a window either fails the correct
+  tool or shows nothing, because the test's model keys bytes by absolute number and the tool
+  counts a signed distance. What was really open is that no test held where that distance
+  changes sign: the threshold could move to 2**16 and every test passed. Two hand tests pin
+  it now. The generator also gained flows that differ only by the destination port or the
+  destination address, with a floor for each of the five key fields.
+
+What the reviews found. The plan review (Fable) corrected the plan's account of today's
+code, replaced the far-window idea, found that `link_pcap.py` had the same fragment fault,
+and prototyped all four ideas on a copy to show that no published summary changes. The RFC
+sentences it wrote from memory were then read by the orchestrator at rfc-editor.org and
+matched. The code review (Fable) found no wrong mark, no crash, and no changed output for
+captures without the new cases: the four published captures and 3,300 random ones print the
+same bytes as before. It wrote its own model of which segments are retransmissions, apart
+from the tests' model, and compared it with the tool on 36 hand cases and 33,000 random ones
+with no mismatch. It planted 88 bugs on a copy. Twenty passed the builder's tests, three of
+them a uniform shift that changes no mark. The other seventeen were test gaps: a fragment
+mask that lost one middle offset bit, fragments inside a VLAN tag, `bgp_pcap.py` counting
+OSPF fragments, a header with IPv4 options, and a FIN added to bytes seen before. The review
+commit closes all seventeen with tests and changes no tool code. It also removed a test
+docstring's claim that no RFC sets the 2**31 edge, which nobody had read every RFC to say.
+The orchestrator reworded the same claim in one unpushed commit message.
+
+Checked: Windows 2660 passed and 230 skipped, WSL 2890 passed, lint clean,
+`regen_summaries.py --check` exits 0, and nothing under `fixtures/` changed.
+
+Not verified: any of the new code on a real capture. Of the 2,065 published frames, 42 carry
+a SYN and 3 a FIN, none with payload and none with both; no line carries the overlap mark;
+and no frame is a fragment. The tools' docstrings and `scripts/lab/README.md` say so.
+
+Model mix for this step: 1 opus (the build), 2 fable (the plan review, and the code review
+with its fixes).
+
 ## Test count
 
 **1800 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
@@ -2657,14 +2724,21 @@ Catalyst 8000V tests that now run for both days. In `tests/test_unchecked.py` an
 only are no longer held, because the run made them false and they were rewritten. That made
 2843.
 
+PR #37 adds 47. In `tests/test_bgp_pcap.py`, 44: each flag case built by hand with its
+sequence numbers written out, the first differing byte in each overlap shape, each bit of the
+flags and offset word alone, fragments with and without a VLAN tag and with IPv4 options, the
+count lines, the sign change of the distance at its edges and through the marks, and the
+seeded test's floors for each flow key field. In `tests/test_link_pcap.py`, 3: fragments of
+TCP and of OSPF left out and counted on one timeline. That made 2890.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 2743 passed, 100 skipped (on Windows: 2613 passed, 230 skipped;
-                                       # with the lab extra installed: 2843 passed)
+python3 -m pytest                      # 2790 passed, 100 skipped (on Windows: 2660 passed, 230 skipped;
+                                       # with the lab extra installed: 2890 passed)
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -2841,11 +2915,16 @@ What is open:
   with other bytes gets the `(overlap: ...)` mark and not `(retransmission)`. It still cannot
   mark a resend of bytes the capture never showed. And `(retransmission)` is what a resend
   looks like, not proof of one: a BGP KEEPALIVE is the same 19 bytes every time, so a new one
-  at old positions reads the same. A SYN or FIN that rides on a segment with payload is not
-  recorded, so the same flag sent again alone is not marked. Positions count as a signed
-  32-bit distance from a flow's first sequence number. No published line carries the overlap
-  mark and no published frame is cut short, so that mark and the refusal have met no capture.
-  See "PR #33, pcap marks that compare bytes".
+  at old positions reads the same. Since PR #37 a SYN or FIN is recorded at the number it
+  uses, on a segment with payload too, so the same flag sent again alone is marked. A segment
+  with payload that carries a resent FIN gets the mark of its payload only. Positions count
+  as a signed 32-bit distance from a flow's first sequence number, so a segment 2**31 or more
+  past it is read as lying before it; two tests hold that edge. Since PR #37 no IPv4 fragment
+  is read: each is left out and counted, whatever its ports, so a fragment that is not BGP is
+  counted too. No published line carries the overlap mark, no published frame is cut short or
+  is a fragment, and no published SYN or FIN has payload, so those paths have met no capture.
+  See "PR #33, pcap marks that compare bytes" and "PR #37, pcap marks for flags, a byte
+  position, and fragments".
 - **What ncv does not compare**: OSPF DR and BDR roles, TCP connections and ports, config lines
   no rule names, and devices the intent does not list. An interface's up or down state is
   compared only where an interface rule names `oper_status` (PR #29). One recorded intent does:
@@ -3011,7 +3090,8 @@ or PR #17, nor the console check, settled:
 
 Ideas the reviews left, triaged on 2026-12-20. Bryan said "do what is left", and PRs #32, #33,
 and #34 built the ones that needed no lab and no decision of his. He then decided the first of
-his calls, code spans, and PR #35 built it. What remains, by what it waits for.
+his calls, code spans, and PR #35 built it. On 2026-12-21 he said "yes" to the small ideas,
+and PR #37 built the four for the pcap decoder. What remains, by what it waits for.
 
 Bryan's call:
 
@@ -3072,20 +3152,15 @@ Looked at and left, each for its reason:
   Their paths live in their own scripts, and a copy in `run-session.sh` would be a second
   place to keep in step. From PR #28's reviews.
 
-Small, with no lab and no decision needed, from the reviews of PRs #32 to #35:
+Small, with no lab and no decision needed, from the reviews of PRs #32 to #37:
 
 - The intent and expect file parsed before any prompt, not only found (PR #32).
 - A row in the session table for a run that an unset variable stopped, which bash 5.3 exits
   with 127 (PR #32).
 - A way to keep a password that is a common word from tripping the log warning on ordinary
   text (PR #32).
-- A SYN or FIN that rides on payload recorded, so the same flag sent again alone is marked
-  (PR #33).
 - A warning from the run scripts when a pcap tool exits 2, since `cap_stop` ignores that exit
   and the refusal line lands in the run's `-pcap.txt` (PR #33).
-- The position of the first byte that differs, in an overlap mark (PR #33).
-- IPv4 fragments after the first left out (PR #33).
-- A 2^31 window and two flows that differ only by a port in the seeded generator (PR #33).
 - `report.md` rolled back when the second rename fails, so the pair is never mixed (PR #34).
 - The names of the interfaces with no status in `report.json`, not only their count (PR #34).
 - The config size line's rule limited to ASCII digits (PR #34).
@@ -3112,3 +3187,14 @@ Small, with no lab and no decision needed, from the reviews of PRs #32 to #35:
 - `sweep.sh`'s usage line still gives `nine ninth` as its example (PR #36).
 - The guard's sentences for the 2026-12-20 connects. They need that session's transcripts
   read, which are in `/tmp` in WSL and may be gone (PR #36).
+- The fragment count line saying "whatever their ports", or counting only fragments that
+  could be BGP. Matching a later fragment to its first one is putting fragments together,
+  which the tool does not do (PR #37).
+- Frame numbers in the fragment count line, so a reader can find them in Wireshark (PR #37).
+- Segments with both SYN and FIN in the seeded generator. Hand tests hold them, and the
+  change would shift every draw and floor (PR #37).
+- "Does not begin with a TCP header" for a later fragment, where three places say it holds
+  none: with an 8-byte first fragment, the second holds the header's tail (PR #37).
+- A mark for a segment with payload that carries a new or a resent FIN (PR #37).
+- Two floors of the seeded test are tight on other seeds (source port, and a FIN alone
+  after payload). Only the fixed seed runs (PR #37).
