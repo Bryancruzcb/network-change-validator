@@ -23,10 +23,12 @@ Asked about the first of the ideas that were his
 call, he said "Use code spans", and every value ncv read is now a code span in `report.md`
 (PR #35). Told what was left on 2026-12-21, he said "yes", and the small ideas are built: four
 for the pcap decoder (PR #37) and eleven for the session scripts, the report writer, and the
-tests (PR #38). The ideas that were left are triaged at the end of "Open". What is left is under
+tests (PR #38). He also ran the lab check that was left: on 2026-12-21 the routers refused
+the enable password in three starts, the first refusal `enable-check` has met on real
+routers (PR #39). The ideas that were left are triaged at the end of "Open". What is left is under
 "Open", and most of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #38 (2026-12-19 to 2026-12-21): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #39 (2026-12-19 to 2026-12-21): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
 intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding,
@@ -53,7 +55,10 @@ made-up values. The second lab session ran on 2026-12-20 from 19:57 to 20:10 PT,
 ten findings predicted. It was the first run on a device of four things: a `V_OPER` finding,
 reports that hold the "Not checked by this intent" section, `labctl.py enable-check` (R1 and
 R2 accepted the password, and it has met no refusal on a device), and `add-r3`'s character
-count beside a boot line (11670). PR #36 published it, and touched no lab itself.
+count beside a boot line (11670). PR #36 published it, and touched no lab itself. A lab check
+with no capture followed on 2026-12-21: three starts of `run-session.sh probe`, in each of
+which R1 and R2 refused the enable password, the first one typed wrong on purpose. PR #39
+records it.
 
 **Next steps, in order.**
 
@@ -91,6 +96,10 @@ count beside a boot line (11670). PR #36 published it, and touched no lab itself
 11. *Values as code spans* (no lab). The first of the ideas that were Bryan's call. He was
     asked, and answered "Use code spans", then "Build code spans". Done in PR #35. See "PR
     #35, values as code spans".
+12. *The small ideas, again* (no lab). Bryan said "yes" on 2026-12-21. Done in PRs #37 and
+    #38.
+13. *The wrong-password lab check.* Bryan ran it on 2026-12-21, before the reservation ended.
+    Recorded in PR #39. See "PR #39, a refused enable password on real routers".
 
 **Decisions already made.** Do not reopen these:
 
@@ -121,10 +130,12 @@ count beside a boot line (11670). PR #36 published it, and touched no lab itself
   probe because it was typed wrong. Unicon reports that as `CredentialsExhaustedError ...
   ['default']`, the error a wrong CML login also gives. Since PR #28 the scripts print that the
   router refused the enable password, and a session checks it up front with `labctl.py
-  enable-check`. A router that refuses is left in user mode at its password prompt. If a retry
-  right after a refusal fails with `UniconAuthenticationError: Bad Password sent to device`, or
-  with `CredentialsExhaustedError ... ['default']` again, wait a minute and start again: the
-  console may still sit at that prompt. Both were seen on mock devices only.
+  enable-check`. On Unicon's mock devices a router that refuses is left at its password prompt,
+  and a retry right after fails with `UniconAuthenticationError: Bad Password sent to device`
+  or with `CredentialsExhaustedError ... ['default']` again. On R1 and R2 on 2026-12-21 each
+  console was back at its plain user prompt about 46 to 48 s after a refusal, and neither
+  error was seen. Nothing is known of a sooner retry, so after a refusal wait a minute and
+  start again.
 - The by-hand console check needs a terminal: `ssh -tt developer@10.10.20.161 "open
   /default-lab/R1/0"`. Without `-tt` the console server answers `Can't use tty` and disconnects.
 - Unicon writes its console transcripts to `/tmp` in WSL, where a restart can clear them.
@@ -304,6 +315,14 @@ model mix after each run.
   cannot be replaced. The config size line takes ASCII digits only. `report.json` is the
   same byte for byte. It went in as a fast-forward. See "PR #38, small ideas for the session
   scripts, the report writer, and the tests".
+- PR #39 records a lab check of 2026-12-21 with no capture. In three starts of
+  `run-session.sh probe` R1 and R2 refused the enable password, the first typed wrong on
+  purpose. `enable-check` printed its refusal line each time and nothing ran: its first
+  refusal on real routers. About 46 to 48 s after a refusal each console was back at its
+  plain user prompt, where a mock device read right after its refusal was at its password
+  prompt. No start that day
+  had its password accepted. It went in as a fast-forward. See "PR #39, a refused enable
+  password on real routers".
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -1740,8 +1759,11 @@ Not verified: `enable-check` on the lab. No real router has been sent `disable` 
 by it, and its 25 to 29 s (two connects, and Unicon's 10 s wait after each disconnect) was
 measured by hand on mocks. A router that refuses is left in user mode at its password prompt,
 also seen on mocks only. How long a real router holds that prompt after a refusal is not
-known: on 2026-12-19 the retries came 14 and 18 minutes later and found `R1>` and `R2>`. The
-new console count has not been printed by a real run. The boot facts have not either; the
+known: on 2026-12-19 the retries came 14 and 18 minutes later and found `R1>` and `R2>`. All
+three have met the lab since: `enable-check` and the console count on 2026-12-20, and a
+refusal on 2026-12-21 (see "PR #36, the 2026-12-20 evidence" and "PR #39, a refused enable
+password on real routers"). When this was written, the
+new console count had not been printed by a real run. The boot facts have not either; the
 PR's review ran them over the probe's saved node definitions of 2026-12-19, which gave 250 s
 for `cat8000v`, 180 s for `iosv`, 480 s for `nxosv9000`, and 30 s for `iol-xe`.
 
@@ -2485,6 +2507,90 @@ new test that reads `intent.py`'s source for the first time on the PR.
 Model mix for this step: 1 opus (the build), 2 fable (the plan review, and the code review
 with its fixes).
 
+### PR #39, a refused enable password on real routers
+
+The lab check that the notes had listed as worth two minutes: type a wrong enable password on
+purpose and start again at once. Bryan ran it on 2026-12-21, in the last hours of the
+reservation the 2026-12-19 and 2026-12-20 sessions used. PR #39 records it and brings the
+sentences that said "mock devices only" up to date. It changes comments, docstrings, and docs.
+No script does anything it did not do before, and no capture was taken, so nothing was
+sanitized or published but the facts below. The full account is in `scripts/lab/README.md`,
+under "A whole session with one login".
+
+What was run. `bash scripts/lab/run-session.sh probe`, three times, in the lab clone at
+`8974c33`. Each start stopped at the enable check, so the probe never ran and nothing in the
+lab was changed.
+
+| Start | Session began | Enable check |
+|---|---|---|
+| 1 | 12:29:19 | 12:29:20 to 12:29:52, 32 s |
+| 2 | 12:30:13 | 12:30:14 to 12:30:42, 28 s |
+| 3 | 12:50:39 | 12:50:39 to 12:51:08, 29 s |
+
+Each log is the same seven lines: the CML login was accepted, then `R1: the router refused the
+enable password (NCV_LAB_PASS). Its console answered and asked for it after `enable`, so the
+CML login worked.`, the same for R2, and `the enable check failed (see the lines above);
+nothing ran`. No log holds a password warning.
+
+Who typed what. For the first start Bryan typed a made-up password on purpose. For the second
+and third he was asked for the routers' own enable password, and the routers refused what was
+typed. What was typed is not known, so why those two were refused is not known. No start that
+day had its password accepted.
+
+What the six console transcripts show. They were read through a filter that shows only
+prompts, known commands, and Unicon's own banner lines, and every other line as its length,
+so no password was read.
+
+- Start 1: on connect each console was in enable mode, where the 2026-12-20 session had left
+  it. `enable-check` sent `disable`, then `enable`, and the console printed `Password:` three
+  times with no enable prompt. That is the shape the 2026-12-19 transcripts of failed connects
+  had.
+- Starts 2 and 3: on connect each console was at its plain user prompt, not at a password
+  prompt. Unicon's own connect sent `enable` and met the same three prompts, so the refusal
+  came at the connect, and the script printed the same refusal line for it.
+- R1's next connect opened about 48 s after its refusal, and R2's about 46 s after.
+- The device's lines end with CR LF, and Unicon's own lines with LF.
+
+What it settles. `enable-check` has met a refusal on real routers (IOL, IOS XE 17.15), and
+printed what it was built to print. On Unicon's mock devices a refusal left the console at
+its password prompt, and a retry right after failed with `UniconAuthenticationError: Bad
+Password sent to device` or with `CredentialsExhaustedError`. On R1 and R2 neither that prompt
+nor that error was seen 46 s and more after a refusal. What was seen differs in its timing: a
+mock was read right after its refusal, and the routers 46 s and more after theirs. So the
+routers' result does not disprove what the mocks showed, and how long a real console stays at
+its password prompt is not known.
+
+Not shown: a start after a refusal whose password is accepted, a minute later or sooner; a
+retry sooner than about 46 s; what the routers printed after the third `Password:`; anything on R3, on IOSv, or
+on NX-OS. After the check both consoles were in user mode. The reservation ended on
+2026-12-21 at 17:37, so none of this can be tried again there.
+
+What the review found. The review (Fable) held every sentence to the facts file and fixed
+five in a second commit. The record had said that what follows a refusal "differs between the
+mocks and these routers". That says more than was seen: a mock was read at a connect right
+after its refusal, and the routers about 46 to 48 s after theirs, and both start 1
+transcripts end at a password prompt, as a mock's does. The record now says what was seen on
+each and when, that the routers' result does not disprove what the mocks showed, and that how
+long a real console stays at that prompt is not known. The advice to wait a minute did not
+say what it rests on. It now does: the reason to wait rests on the mocks, the length of the
+wait on R1 and R2, and neither on a start that worked, since no start that day was accepted,
+a minute later or sooner. Two sentences read as if a right password had been refused, and now
+say the routers refused what was typed. A phrase that described the made-up password was cut.
+And a sentence that said the consoles "are" in user mode became past tense.
+
+Checked: Windows 2723 passed and 241 skipped, WSL 2964 passed, lint clean, and `bash -n` on
+`run-session.sh`. The test count did not change: no test pinned a sentence that changed, and
+one test docstring was reworded. Under `fixtures/` one dated sentence was added, in
+`fixtures/lab-2026-12-20/SOURCE.md`, so that its "mock devices only" does not read as true
+today.
+
+Not verified: the logs and transcripts by anyone but the orchestrator, who read them into a
+facts file that the builder and the reviewer took as given. Not read from them: whether Unicon
+sent anything after the third `Password:`.
+
+Model mix for this step: 1 opus (the record), 1 fable (the review of its wording against the
+facts). No plan review: the change is sentences, and the facts file was the plan.
+
 ## Test count
 
 **1800 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
@@ -3093,19 +3199,20 @@ What is open:
   run's log printed the report's notes; the session went on to its prompts, so the file check
   found both files; and no log holds a password warning. The exit-trap scan prints only when it
   finds a value, so no log line shows it running.
-- **`enable-check` has run on the lab once, and met no refusal there** (`scripts/lab/labctl.py`,
-  `run-session.sh`): on 2026-12-20 it printed `R1: the enable password was accepted` and the
-  same for R2. A refusal is still checked on Unicon 26.8's mock devices and against the text of
-  the 2026-12-19 transcripts only. Worth two minutes in a later session: type
-  a wrong enable password on purpose and start again at once. On a mock the next connect then
-  failed with `UniconAuthenticationError: Bad Password sent to device`, or with
-  `CredentialsExhaustedError ... ['default']` again, because the console still sat at its
-  password prompt. How long a real router holds that prompt is not known, and the scripts do
-  not name that case. Also worth a look then: whether a real transcript in `/tmp` ends its lines
-  with `\r\n`. The rule reads every ending the same, but the kept extracts had theirs
-  stripped. One more limit: the check says "accepted" when Unicon got into enable mode, and
-  Unicon tries the CML password after the enable one, so a router whose two passwords are the
-  same would pass with a wrong `NCV_LAB_PASS`. The runs would pass on it too.
+- **`enable-check` has met a refusal on real routers, and no accepted start right after one**
+  (`scripts/lab/labctl.py`, `run-session.sh`): on 2026-12-20 it printed `R1: the enable password
+  was accepted` and the same for R2. On 2026-12-21, in three starts, it printed the refusal
+  line for R1 and R2 and nothing ran. About 46 to 48 s after a refusal each console was back
+  at its plain user prompt. On a mock a connect right after met the password prompt and failed
+  with `UniconAuthenticationError: Bad Password sent to device`, or with
+  `CredentialsExhaustedError ... ['default']` again. Still open: a retry sooner than about 46
+  s, which the scripts do not name; a start whose password is accepted right after a refusal,
+  since all three starts that day were refused; and what a router prints after the third
+  `Password:`. A real transcript ends the device's lines with CR LF and Unicon's own with LF,
+  and the rule reads every ending the same. One more limit: the check says "accepted" when
+  Unicon got into enable mode, and Unicon tries the CML password after the enable one, so a
+  router whose two passwords are the same would pass with a wrong `NCV_LAB_PASS`. The runs
+  would pass on it too. See "PR #39, a refused enable password on real routers".
 
 What the 2026-11-21 sessions settled among the assumptions PR #16 listed as most likely to differ
 from each prediction:
@@ -3161,6 +3268,14 @@ What the 2026-12-20 session settled:
 - **`add-r3`'s count**: 11670 characters beside the boot line, for one Catalyst 8000V boot.
 - **The reset**: it found what the 2026-12-19 session had left on R1 and R2, and removed it.
 - **The session script**: it drove a fifth real session, in one start.
+
+What the 2026-12-21 check settled:
+
+- **A refusal by `enable-check`**: on R1 and R2 it printed its refusal line, and the session
+  stopped with `the enable check failed (see the lines above); nothing ran`.
+- **What a refusal leaves**: 46 s and more after one, the console was at its plain user
+  prompt. The password prompt and the errors a mock gave were not seen.
+- **A transcript's line endings**: CR LF for the device's lines, LF for Unicon's own.
 
 A run that came out as predicted is published as PR #17, PR #27, and PR #36 did, by "Publishing a run" in
 `scripts/lab/README.md`: sanitize
@@ -3232,7 +3347,11 @@ Waits for a lab:
   interface an operator shut from one that is down. It needs a new snapshot field that old
   captures lack, and a lab run to capture it. From PR #29's reviews.
 - A line that names a console still at a password prompt from an earlier refusal. The only
-  evidence is a mock. From PR #28's reviews.
+  evidence is a mock: on R1 and R2 on 2026-12-21 each console was back at its user prompt
+  about 46 s after a refusal, and no sooner retry was tried. From PR #28's reviews.
+- A start whose enable password is accepted right after a refusal, and a retry sooner than
+  46 s. All three starts of the 2026-12-21 check were refused, and that reservation has
+  ended. From PR #39.
 - A check before any login that the expect file's OSPF lines name the intent's interfaces. It
   needs a YAML reader at session start, pytest already holds every committed pair together,
   and its real use is a draft corrected mid-session on a platform with no capture. From PR
@@ -3307,3 +3426,5 @@ Small and still open, from the reviews of PRs #32 to #38:
   them by their text (PR #38).
 - The dangling-link edge of the put-back in the top-level README. The docstring states it
   (PR #38).
+- A line-endings test with the mixed endings a real transcript has: the device's lines with
+  CR LF and Unicon's own with LF. The reader already takes both (PR #39).
