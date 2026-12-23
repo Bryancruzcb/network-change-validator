@@ -1,0 +1,40 @@
+# One NX-OS device of Cisco DevNet's always-on sandboxes, over SSH, for `run-always-on.sh nxos`
+# (docs/ALWAYS-ON.md has the steps). Ready to use as it is, and committed: it names no address and no
+# login, since both come from the sandbox's own page and the login is a new one for each reservation.
+# This file has not run against a device, only against a made-up ssh.
+#
+# An always-on sandbox is a shared lab: other people use the same device at the same time, and a change
+# to it changes it for all of them. So ncv only reads it, and nothing here or in the run configures it.
+# Never point this at a work production network.
+#
+# Use it through scripts/lab/run-always-on.sh, which asks for the four answers. %ENV{} reads the
+# environment when the file is loaded, and a variable that is not set becomes an empty string without
+# any error. pyATS turns a host name into an address at that moment too.
+#
+# Host keys go to output/lab/known_hosts, relative to the repository root and gitignored. The run
+# deletes that file first, since a sandbox that was rebuilt has a new key and ssh refuses a changed one.
+# When ssh and the device share no key or host key algorithm, copy this file to
+# testbeds/lab-always-on.yaml (gitignored), add the option to ssh_options there, and set NCV_TESTBED
+# to that copy. Leave the device's name, its os, and the four %ENV{} values as they are.
+
+testbed:
+  name: always-on-nxos
+  credentials:
+    default:
+      username: "%ENV{NCV_SSH_USER}"
+      password: "%ENV{NCV_SSH_PASS}"
+
+devices:
+  N9K:
+    os: nxos
+    platform: n9k
+    type: switch
+    connections:
+      cli:
+        protocol: ssh
+        ip: "%ENV{NCV_SSH_HOST}"
+        port: "%ENV{NCV_SSH_PORT}"
+        ssh_options: -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=output/lab/known_hosts -o ConnectTimeout=10
+        arguments:
+          learn_hostname: true
+          connection_timeout: 60

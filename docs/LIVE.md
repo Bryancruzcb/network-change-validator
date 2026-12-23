@@ -314,6 +314,9 @@ The first real run followed this runbook with a few differences worth knowing:
   interface down, so the run predicts lost adjacencies and routes and no interface that is down.
 - The scripts that drove the runs, and the sanitizer that prepared their evidence for
   publishing, are in [scripts/lab](../scripts/lab/README.md).
+- The always-on run has not run. It is prepared to capture one of Cisco's always-on DevNet sandboxes
+  twice over SSH, with NX-OS if there is one, and to configure nothing: such a sandbox is shared, and
+  is not a lab you own. [ALWAYS-ON.md](ALWAYS-ON.md) has the steps.
 
 ### When CML says BOOTED
 

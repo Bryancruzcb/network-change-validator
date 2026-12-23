@@ -645,6 +645,9 @@ refusals are checked against Unicon's mock devices only. On 2026-12-19 the guard
 connects to healthy routers and refused none; see "Collection behavior" in
 [docs/LIVE.md](docs/LIVE.md).
 
+[docs/ALWAYS-ON.md](docs/ALWAYS-ON.md) has plain steps for two read-only captures, over SSH, of one of
+the sandboxes Cisco keeps on for anyone to try, an NX-OS one if there is one. The always-on run has not run.
+
 Tests use synthetic data and mocked connections. They verify the lab flag,
 initialization safeguards, normalization, cleanup, and failure reporting **without
 pyATS installed**. One module, `tests/test_live_unicon.py`, checks the connect guard

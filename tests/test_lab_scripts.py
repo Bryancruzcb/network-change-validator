@@ -3216,7 +3216,10 @@ def test_every_session_name_names_a_script_that_exists_and_every_lib_sh_run_has_
     sourcing = {
         path.name for path in lab.glob("*.sh") if '\n. "$here/_lib.sh"\n' in path.read_text(encoding="utf-8")
     }
-    assert sourcing - {"run-session.sh"} == set(BRANCH_RUNS)  # a new run script must be added here too
+    # run-always-on.sh is the one run with no session name: a session is for the CML lab, and Cisco's
+    # always-on sandboxes are reached without it (tests/test_always_on.py)
+    assert "run-always-on.sh" in sourcing
+    assert sourcing - {"run-session.sh", "run-always-on.sh"} == set(BRANCH_RUNS)  # a new one goes here too
     assert set(BRANCH_RUNS) <= set(names.values())
     for name, script in names.items():
         if script.endswith(".sh"):  # the session finds each run's log by the name it gives lab_init
@@ -3320,6 +3323,7 @@ def _capturing_scripts(lab):
     `snap` of its own, or with `ncv snapshot` directly."""
     texts = {path.name: path.read_text(encoding="utf-8") for path in lab.glob("*.sh")}
     texts.pop("_lib.sh")
+    texts.pop("run-always-on.sh")  # it captures no router of the CML lab, which the SSH section is about
     return {name: text for name, text in texts.items() if re.search(r"^snap |ncv snapshot", text, re.M)}
 
 

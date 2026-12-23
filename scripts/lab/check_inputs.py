@@ -15,8 +15,8 @@ names the file and gives the reason, made from the parts of the reader's error, 
 the file: no line of it and no value from it, since an intent's config rule holds config lines. So a
 YAML error gives its line and column, a bad or unmatched expect line its line number, and a refusal
 of ncv's loader its field and its words but not the value it names. Exit 2 also on bad usage, and
-with one line when this interpreter cannot import ncv. It imports ncv, which no other tool in
-scripts/lab does, because the intent's reader is ncv's.
+with one line when this interpreter cannot import ncv. It imports ncv because the intent's reader is
+ncv's.
 
 Usage:
   check_inputs.py <intent.yaml> <expected file>

@@ -29,6 +29,7 @@ no recorded run yet. The rest of this page is about the Cisco lab.
 | `run-ssh-path.sh` | The SSH path run, prepared and not run (the 2026-11-21 probe found port 22 silent on both management addresses, and the 2026-12-19 and 2026-12-20 probes found it refused): captures the routers through the console server and then over SSH to their management addresses, and expects `compare_captures.py` and `ncv diff` against the shipped lab's intent to find no difference between the two. It exits 4, a result rather than a failure, when the management addresses do not both accept TCP port 22. Its only change to the lab is `labctl.py reset`. |
 | `run-r3-ssh.sh` | R3 over SSH, prepared and not run: right after a Catalyst 8000V second-platform run, it captures R3 through the console server and then over SSH to its management address, 10.10.20.190, and expects `compare_captures.py` and `ncv diff` against `intent-r3-ssh.yaml` to find no difference between the two. It stops before it types a password at that address when CML shows no link on R3's management interface, and exits 4, a result rather than a failure, when the address does not accept TCP port 22. It configures nothing and has no reset. |
 | `run-link-stop.sh` | The link-stop run, prepared, not run, and optional: after a Catalyst 8000V second-platform run, CML stops the link between R1 and R3 and no router gets a command, so the link should carry nothing while both ends still read up. It checks its testbed and files before asking for any login, takes a pre and a post capture, and checks the change comparison against `expect-link-stop.txt`. Once it has asked for the stop, every way out starts the link again. |
+| `run-always-on.sh` | The always-on run, prepared and not run: `run-always-on.sh nxos\|iosxe` captures one of Cisco's always-on DevNet sandboxes twice over SSH, a little apart, and compares the two. It is not a run of the CML lab: it needs no VPN, `run-session.sh` has no name for it, and it configures nothing (see "An always-on sandbox"). |
 | `probe.sh` | The read-only probe: from this machine, the VPN route, a TCP test of ports 22 and 23, and a ping to both management addresses; then `cml_lab.py inspect`; then `labctl.py probe` on both routers; then three answers, each with the line it came from. It changes nothing on any device or in CML. |
 | `run-session.sh` | A whole session with one login: `run-session.sh [name ...]` checks every name and the VPN, asks for the logins once (the routers' SSH login only when `ssh-path` is named), checks the CML login with `cml_lab.py check-login` and the enable password with `labctl.py enable-check`, then runs `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `admin-state`, `ssh-path`, `second-platform:<platform>`, `r3-ssh`, `link-stop`, `reset`, `remove-r3`, or `enable-retry` in the order given (by default `probe ospf-deadtimer ibgp bgp-vrf reset`), and ends with a table of each run's exit status, what it means, and where its log is. On every way out after the logins, its exit trap keeps masked extracts of the session's console transcripts with `keep_transcripts.py`. Before any prompt it also checks the testbed file each named run needs and, for `second-platform:<platform>` and `link-stop`, that the run's intent and `expect-*.txt` file exist, can be read, and match (`check_inputs.py`). `reset`, `remove-r3`, and `enable-retry` run `labctl.py reset`, `cml_lab.py remove-r3`, and `labctl.py enable-retry` with the logins it asked for. It drove the three sessions of 2026-11-21 and the sessions of 2026-12-19 and 2026-12-20. |
 | `capture.sh` | One capture (`pre`, `post`, or `restored`) for a run driven by hand. |
@@ -41,6 +42,8 @@ no recorded run yet. The rest of this page is about the Cisco lab.
 | `intent-admin-state.yaml` | The intent the admin-state run reads. It was written before any run of it, and may be corrected before a run, never after one. |
 | `intent-r3-ssh.yaml` | The intent `run-r3-ssh.sh` reads: R3's rules of the Catalyst 8000V one. The run predicts two exits of 0, so it has no expect file. |
 | `intent-second-platform-<platform>.yaml` | The intent each platform's next second-platform run reads. For cat8000v it is the intent the 2026-12-20 run read, whose copy stays beside that run's evidence. For iosv it is the recorded run's intent with one line added: `oper_status: up` on R1's Ethernet0/3 rule. The nxosv9000 one is a draft, written from Genie's NX-OS data with no capture to copy from, and names the same status. Each may be corrected before a run, never after one. |
+| `raw_learn.py` | Reads one device once, through the connect a capture uses, and keeps for each feature every command Genie sent, the raw answer, and Genie's data, with the login values and the secrets `sanitize_capture.py` knows masked. It says which features ncv can capture; exit 0 when at least one and the running config can be. When a login value is still in the masked text it keeps nothing. `run-always-on.sh` runs it before its first capture, since a failed `ncv snapshot` keeps nothing. |
+| `intent_from_snapshot.py` | Writes an intent that says "stay as this snapshot is": each interface that reads up or down, each neighbor that is FULL or Established, and the first 40 routes a device has of its own. It writes no config rule, since a config line can hold a secret. `run-always-on.sh` uses it on a device nobody here set up. |
 | `sweep.sh` | `sweep.sh <word> [<word> ...]` searches the repository for sentences a published run may have made false: each word given (the old count word and its ordinal) as a whole word, and a fixed list of phrases, in any case, untracked files included, leaving out `HANDOFF.md`, the SVGs under `docs/artifacts`, and itself. Exit 0 with the hits, or with `no hits`; 2 on bad usage; any other failure of `git grep` passes through. See "Publishing a run", step 11. |
 | `labctl.py` | The lab actions the scripts above call: `setup-ospf`, `shut`, `noshut`, `wait-full`, `wait-gone`, `setup-bgp`, `bgp-shut`, `bgp-noshut`, `wait-bgp-up`, `wait-bgp-down`, `setup-bgp-fast`, `check-hold-time`, `bgp-block`, `bgp-unblock`, `setup-ospf-fast`, `check-dead-time`, `ospf-block`, `ospf-unblock`, `wait-ospf-lost`, `setup-ibgp`, `wait-ibgp-up`, `wait-ibgp-down`, `check-ibgp-hold-time`, `wait-vrf-gone`, `setup-vrf`, `wait-vrf-bgp-up`, `wait-vrf-bgp-down`, `check-vrf-hold-time`, `vrf-shut`, `vrf-noshut`, `setup-r3-link`, `wait-r3-up`, `wait-r3-down`, `r3-shut`, `r3-noshut`, `setup-tunnel`, `wait-tunnel-up`, `wait-tunnel-down`, `reset`, which removes what these scripts add from both routers, `probe`, which only reads, `enable-retry`, which gives R2 made-up enable passwords on purpose to time a retry (see "What a retry soon after a refusal meets"), and `enable-check`, which asks each router for the enable password by sending disable and then enable and first ran against the lab on 2026-12-20, where R1 and R2 accepted the password. `enable-check` first met a refusal on real routers on 2026-12-21, when the routers refused the enable password in three starts. When a router refuses the enable password, or its console was still at a password prompt from an earlier refusal, every command says so in one line and exits 1 (see "A whole session with one login"). The R3 commands touch R1 alone: R3 is configured only by the day-0 configuration cml_lab.py gives it when it adds the node. |
 | `sanitize_capture.py` | Copies a run's stage directories (`pre/`, `post/`, `restored/`, or the SSH path run's `console/` and `ssh/`: each subdirectory holding a `config.json`) for publishing with passwords, keys, communities, and certificate bodies replaced and `raw/` left out. It exits 2 with its usage when the run holds no stage, and checks the source before it creates anything, so a refused run leaves no half-made destination; a certificate body with no `quit`, or a `-----BEGIN` block with no `-----END`, refuses the run the same way, by line number only. Besides the forms the sandbox routers carried, it knows the IOS, IOS XE, and NX-OS secret forms listed in its docstring, written from Cisco's documentation (the docstring names the two that rest on weaker sources), and under any other keyword it replaces a hash, a type 7 string that holds a letter, a type 6 string that ends in `AAB`, any quoted string after a `7` that stands alone as a word, and a long quoted base64 string after such a `6`. It also removes what lies between `-----BEGIN` and `-----END` markers, and the hashes whose mark is a word, such as `$y$`: SR Linux writes its secrets so, seen on development captures only. A plaintext secret under a keyword it does not know still passes, as does a type 7 string of digits only there, so read every copy before publishing it. Of those forms only `license udi` has met a capture: on the Catalyst 8000V R3 of 2026-12-19 it removed the serial. The 2026-11-21 NX-OS attempt stopped before any capture. On the IOSv R3 of 2026-11-21 and the Catalyst 8000V R3 of 2026-12-19, its `username ... secret` rule replaced the `username admin` line, and on the Catalyst 8000V R3 its certificate rule removed the body of the `certificate ca 01` under `SLA-TrustPoint`. |
@@ -1416,6 +1419,40 @@ interface administratively down. With either the run exits 3. That is a result, 
 `tests/test_next_runs.py` checks all three outcomes on captures built from the 2026-12-20 ones. No
 capture of a stopped link exists.
 
+## An always-on sandbox (prepared, not run)
+
+Every other run here is for the CML lab, which one person reserves and changes. `run-always-on.sh` reads
+one of the devices Cisco keeps on for everyone, for evidence that lab cannot give: NX-OS above all, whose
+node never loaded there. The always-on run has not run. [docs/ALWAYS-ON.md](../../docs/ALWAYS-ON.md) has the
+steps for the person who runs it, from finding the sandbox to reading how the run ended.
+
+What makes it another kind of run:
+
+- **It only reads.** The device is shared, so there is no change, no reset, and no prediction. It captures
+  `first`, writes an intent from that capture with `intent_from_snapshot.py`, waits 120 s (`NCV_GAP`),
+  captures `second`, and compares. The capture against its own intent must exit 0. What differs between
+  `first` and `second` can be anyone's change, so it is recorded and never changes the run's exit.
+- **`raw_learn.py` goes first.** One feature Genie cannot learn fails a whole `ncv snapshot`, which then
+  keeps nothing. So this reads the device once, keeps the raw answers, masked, and names the features the
+  captures can ask for.
+- **It has checks of its own in place of `lab_init`.** `lab_init` wants the VPN and the CML logins. The
+  address, port, and user name are typed by a person, and two of them reach a shell string and all three
+  the `ssh` command, so anything but a plain host name, a number, and a plain user name is refused with
+  exit 2 before it is used.
+- **It gives `keep_transcripts.py` no testbed.** The testbeds here hold the CML lab's addresses, and with
+  one that tool would leave out every session with a sandbox. The extract is kept on every way out after
+  the questions: when a connect fails, it is where ssh's own reason stands.
+
+It exits 0 when it ran to the end, 1 when it stopped early, 2 when it could not start, and 4 when the
+port does not answer. The testbeds, `testbeds/always-on-nxos.yaml` and `testbeds/always-on-iosxe.yaml`,
+are committed and hold no address. `tests/test_always_on.py` runs the whole of it with real Unicon and
+Genie against a made-up `ssh` that answers with Genie's sample text for NX-OS. That rehearses the
+scripts and says nothing of a sandbox.
+
+On NX-OS `compare_captures.py` should always report a config line or two, since a running config there
+starts, in Cisco's samples, with comment lines that hold the time it was printed. The notes in ncv's
+report leave comment lines out.
+
 ## Running a session
 
 Run from WSL or Linux: pyATS does not install on native Windows, and the VPN check uses
@@ -1438,7 +1475,7 @@ directory works.
    its packet capture on the way out, and every exit after the logins scans the log for a
    password value. To run the newer runs one after another with one
    login, use `bash scripts/lab/run-session.sh` instead (see "A whole session with one login"
-   below). The eight run scripts that source `_lib.sh`, `probe.sh`, and `run-session.sh` print
+   below). The nine run scripts that source `_lib.sh`, `probe.sh`, and `run-session.sh` print
    their header with `-h` and start nothing; those that take no argument refuse any other with exit 2.
 
 `probe.sh` takes the same logins and is safe to run first on any reservation: it only reads.

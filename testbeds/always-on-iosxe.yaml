@@ -1,0 +1,36 @@
+# One IOS XE device of Cisco DevNet's always-on sandboxes, over SSH, for `run-always-on.sh iosxe`
+# (docs/ALWAYS-ON.md has the steps). Ready to use as it is, and committed: it names no address and no
+# login. This file has not run against a device, only against a made-up ssh.
+#
+# An always-on sandbox is a shared lab: other people use the same device at the same time, and a change
+# to it changes it for all of them. So ncv only reads it, and nothing here or in the run configures it.
+# Never point this at a work production network.
+#
+# What always-on-nxos.yaml says of %ENV{}, of the host keys, and of a copy with other ssh options holds
+# here too. One thing is added. Unicon always sends `enable` on IOS XE, and the enable credential is what
+# it answers with when the device then asks for a password. It is the login's own password, because the
+# sandbox's page gives no other. Whether a sandbox's login lands in enable mode by itself is not known
+# here.
+
+testbed:
+  name: always-on-iosxe
+  credentials:
+    default:
+      username: "%ENV{NCV_SSH_USER}"
+      password: "%ENV{NCV_SSH_PASS}"
+    enable:
+      password: "%ENV{NCV_SSH_PASS}"
+
+devices:
+  XE:
+    os: iosxe
+    type: router
+    connections:
+      cli:
+        protocol: ssh
+        ip: "%ENV{NCV_SSH_HOST}"
+        port: "%ENV{NCV_SSH_PORT}"
+        ssh_options: -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=output/lab/known_hosts -o ConnectTimeout=10
+        arguments:
+          learn_hostname: true
+          connection_timeout: 60

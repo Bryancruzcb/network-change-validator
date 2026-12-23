@@ -15,7 +15,8 @@
 # four runs recorded before this file existed (run-lab.sh, run-ospf.sh, run-bgp.sh,
 # run-bgp-holdtimer.sh) keep their own copy of these lines: they reproduce recorded runs.
 # srlinux/run-srlinux.sh sources this file too but never calls lab_init, since its lab is on this
-# PC: it sets the same variables itself and has its own checks, snap, and exit trap.
+# PC: it sets the same variables itself and has its own checks, snap, and exit trap. Neither does
+# run-always-on.sh, whose device is one of Cisco's shared sandboxes and needs no VPN and no CML login.
 #
 # lab_init <run-name>
 #   cd to the repository root, refuse with exit 2 unless the sandbox VPN (tun0) is up and the
@@ -140,8 +141,8 @@
 #   this out later exits 2 in the middle of a session and stops it.
 # lab_not_reachable <text>
 #   Logs the text and exits 4: a run whose devices cannot be reached on the path it tests
-#   (run-ssh-path.sh when the management addresses refuse or ignore port 22, and run-r3-ssh.sh when
-#   R3's does). That is a result about the lab, recorded before anything is captured or changed,
+#   (run-ssh-path.sh when the management addresses refuse or ignore port 22, run-r3-ssh.sh when
+#   R3's does, and run-always-on.sh when the sandbox's does). That is a result about the lab, recorded before anything is captured or changed,
 #   not a run that stopped early, so a session table must not report it as exit 1 would be.
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

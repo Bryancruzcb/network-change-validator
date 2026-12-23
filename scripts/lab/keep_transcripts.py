@@ -3,7 +3,8 @@
 
 Unicon writes a transcript of every console connection to /tmp, which WSL empties when it
 restarts, and a transcript is the only record of what a console showed at a password prompt.
-run-session.sh calls this from its exit trap, so the extracts are kept after a failed run too.
+run-session.sh calls this from its exit trap, so the extracts are kept after a failed run too, and
+run-always-on.sh does the same for its SSH sessions, with no testbed file.
 
 Usage: keep_transcripts.py <session start, YYYYMMDDTHHMMSS> <output dir> <transcript dir>
                            [<testbed file> ...]
