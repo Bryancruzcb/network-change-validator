@@ -17,7 +17,7 @@ import struct
 import sys
 
 import pytest
-from test_bgp_pcap import KEEPALIVE, PSH_ACK, TCP_LEFT_OUT, _frame, _ipv4_frame, _pcap
+from test_bgp_pcap import ANY_TCP, KEEPALIVE, PSH_ACK, _frame, _ipv4_frame, _left_out, _pcap
 
 R1, R2 = "1.1.1.1", "1.1.1.2"
 ALL_SPF_ROUTERS = "224.0.0.5"
@@ -285,7 +285,6 @@ def test_a_capture_with_neither_protocol_says_so(link_pcap):
     assert link_pcap.summarize(_pcap([])) == ["no OSPF packets or BGP segments"]
 
 
-OSPF_LEFT_OUT = "IPv4 fragments of OSPF left out, because this tool does not put fragments together: "
 # A later fragment of a TCP packet: offset 0x00B9, 185 units of 8 bytes, byte 1480. Its data is
 # the middle of a payload, and begins 0x00B3, 179, where a TCP header has its source port.
 LATER_TCP = _ipv4_frame(R1, R2, 6, b"\x00\xb3" + bytes(range(38)), flags_and_offset=0x00B9)
@@ -309,8 +308,9 @@ def test_fragments_of_tcp_and_of_ospf_are_left_out_and_counted_one_line_each(lin
     )
     assert link_pcap.summarize(capture) == [
         f"   0.000  1.1.1.1 -> 224.0.0.5  {RFC2328_HELLO_READS}",
-        TCP_LEFT_OUT + "1",
-        OSPF_LEFT_OUT + "2",
+        "IPv4 fragments of TCP, whatever their ports, left out because this tool does not put"
+        " fragments together: 1 (frame 4)",
+        "IPv4 fragments of OSPF, left out because this tool does not put fragments together: 2 (frames 2, 3)",
     ]
 
 
@@ -331,12 +331,12 @@ def test_tagged_fragments_are_left_out_and_counted_and_bgp_pcap_counts_those_of_
     )
     assert link_pcap.summarize(capture) == [
         f"   0.000  vlan 100  1.1.1.1 -> 224.0.0.5  {RFC2328_HELLO_READS}",
-        TCP_LEFT_OUT + "1",
-        OSPF_LEFT_OUT + "2",
+        _left_out(ANY_TCP, 4),
+        _left_out("OSPF", 2, 3),
     ]
     assert link_pcap.bgp_pcap.summarize(capture) == [
         "no TCP segments to or from port 179",
-        TCP_LEFT_OUT + "1",
+        _left_out(ANY_TCP, 4),
     ]
 
 
@@ -346,14 +346,12 @@ def test_with_tcp_fragments_alone_both_tools_give_the_same_report(link_pcap):
     assert link_pcap.summarize(with_bgp) == link_pcap.bgp_pcap.summarize(with_bgp)
     assert link_pcap.summarize(with_bgp) == [
         "   0.000  1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE",
-        TCP_LEFT_OUT + "1",
+        _left_out(ANY_TCP, 2),
     ]
     fragments_only = _pcap([(2.0, LATER_TCP)])
-    assert link_pcap.summarize(fragments_only) == ["no OSPF packets or BGP segments", TCP_LEFT_OUT + "1"]
-    assert link_pcap.bgp_pcap.summarize(fragments_only) == [
-        "no TCP segments to or from port 179",
-        TCP_LEFT_OUT + "1",
-    ]
+    left_out = _left_out(ANY_TCP, 1)
+    assert link_pcap.summarize(fragments_only) == ["no OSPF packets or BGP segments", left_out]
+    assert link_pcap.bgp_pcap.summarize(fragments_only) == ["no TCP segments to or from port 179", left_out]
 
 
 def test_the_published_bgp_capture_reads_exactly_as_bgp_pcap_reads_it(root, link_pcap):

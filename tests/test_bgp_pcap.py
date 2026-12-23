@@ -807,7 +807,18 @@ def test_cli_prints_the_summary_and_reports_bad_input(bgp_pcap, tmp_path, capsys
 # RFC 791 section 3.1: flag bit 0 (0x8000) is reserved, bit 1 (0x4000) is don't fragment, bit 2
 # (0x2000) is more fragments, and the low 13 bits (0x1FFF) are the fragment offset in units of
 # 8 bytes. A packet is whole only when more fragments and the offset are both 0.
-TCP_LEFT_OUT = "IPv4 fragments of TCP left out, because this tool does not put fragments together: "
+ANY_TCP = "TCP, whatever their ports"  # what the line calls fragments of TCP
+
+
+def _left_out(what, *frames):
+    """The line for fragments in these frames, ten at most, written out once."""
+    listed = f"frame{'s' if len(frames) > 1 else ''} {', '.join(str(n) for n in frames)}"
+    return (
+        f"IPv4 fragments of {what}, left out because this tool does not put fragments together:"
+        f" {len(frames)} ({listed})"
+    )
+
+
 KEEPALIVE_LINE = "1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE"
 
 
@@ -832,7 +843,7 @@ def test_a_packet_is_a_fragment_when_more_fragments_is_set_or_its_offset_is_abov
     if whole:
         assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}"]
     else:
-        assert bgp_pcap.summarize(capture) == ["no TCP segments to or from port 179", TCP_LEFT_OUT + "1"]
+        assert bgp_pcap.summarize(capture) == ["no TCP segments to or from port 179", _left_out(ANY_TCP, 1)]
 
 
 @pytest.mark.parametrize("bit", range(16))
@@ -847,7 +858,7 @@ def test_each_bit_of_the_flags_and_offset_word_alone_is_read_as_rfc_791_names_it
     if bit < 2:
         assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}"]
     else:
-        assert bgp_pcap.summarize(capture) == ["no TCP segments to or from port 179", TCP_LEFT_OUT + "1"]
+        assert bgp_pcap.summarize(capture) == ["no TCP segments to or from port 179", _left_out(ANY_TCP, 1)]
 
 
 def test_a_fragment_inside_a_vlan_tag_is_left_out_and_counted_too(bgp_pcap):
@@ -862,7 +873,7 @@ def test_a_fragment_inside_a_vlan_tag_is_left_out_and_counted_too(bgp_pcap):
             (3.0, _ipv4_frame(R1, R2, 6, later_data, vlan=100, flags_and_offset=0x00B9)),
         ]
     )
-    assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}", TCP_LEFT_OUT + "2"]
+    assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}", _left_out(ANY_TCP, 2, 3)]
 
 
 def _with_one_option_word(frame):
@@ -887,7 +898,7 @@ def test_a_header_with_ipv4_options_is_judged_by_the_same_two_bytes(bgp_pcap):
     assert len(whole) == len(plain) + 4 and whole[14 + 6 : 14 + 8] == b"\x40\x00"
     assert bgp_pcap.summarize(_pcap([(1.0, whole), (2.0, first)])) == [
         f"   0.000  {KEEPALIVE_LINE}",
-        TCP_LEFT_OUT + "1",
+        _left_out(ANY_TCP, 2),
     ]
 
 
@@ -898,7 +909,8 @@ def test_tcp_fragments_are_left_out_and_counted_on_a_last_line(bgp_pcap):
     would read as `(retransmission of 20 of 38 bytes)`. Left out, it puts nothing there. A later
     fragment of some other packet holds data that begins 0x00B3, 179, where a TCP header has its
     source port; read as TCP, it would make a line. A first fragment of SSH is TCP too and is
-    counted, though its ports are not BGP's. A UDP fragment is not counted."""
+    counted, though its ports are not BGP's. A UDP fragment is not counted. The frame numbers
+    count every record of the file from 1, read or not."""
     two = KEEPALIVE * 2
     later_data = b"\x00\xb3" + bytes(range(38))  # the middle of some packet, not a TCP header
     capture = _pcap(
@@ -915,12 +927,70 @@ def test_tcp_fragments_are_left_out_and_counted_on_a_last_line(bgp_pcap):
     assert bgp_pcap.summarize(capture) == [
         f"   0.000  {KEEPALIVE_LINE}",
         "   2.000  1.1.1.1:11000 -> 1.1.1.2:179  [PSH,ACK]  KEEPALIVE, KEEPALIVE",  # no mark
-        TCP_LEFT_OUT + "3",
+        "IPv4 fragments of TCP, whatever their ports, left out because this tool does not put"
+        " fragments together: 3 (frames 2, 3, 4)",
     ]
     assert bgp_pcap.fragment_lines(bgp_pcap.pcap_frames(capture), {17: "UDP", 6: "TCP", 89: "OSPF"}) == [
-        "IPv4 fragments of UDP left out, because this tool does not put fragments together: 1",
-        TCP_LEFT_OUT + "3",
+        _left_out("UDP", 5),
+        _left_out("TCP", 2, 3, 4),
     ]
+
+
+@pytest.mark.parametrize(
+    ("count", "listed"),
+    [
+        (1, "frame 1"),
+        (2, "frames 1, 2"),
+        (10, "frames 1, 2, 3, 4, 5, 6, 7, 8, 9, 10"),
+        (11, "frames 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 1 more"),
+        (5000, "frames 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 4990 more"),
+    ],
+)
+def test_a_fragment_line_gives_ten_frame_numbers_at_most(bgp_pcap, count, listed):
+    """The count is always the whole count. The numbers stop at ten, so a capture of nothing but
+    fragments still ends with one short line."""
+    later = _ipv4_frame(R1, R2, 6, bytes(40), flags_and_offset=0x00B9)
+    (none, line) = bgp_pcap.summarize(_pcap([(1.0, later)] * count))
+    assert none == "no TCP segments to or from port 179"
+    assert line.endswith(f"together: {count} ({listed})")
+
+
+def test_a_later_fragment_can_hold_the_end_of_the_tcp_header(bgp_pcap):
+    """A first fragment can hold as few as 8 bytes of data, since the offset counts in units of 8
+    (RFC 791, section 3.1). The 20-byte TCP header is then cut: the first fragment holds the
+    ports and the sequence number, and the second, at offset 1 unit, begins with the header's
+    other 12 bytes. Neither is read, and both are counted."""
+    segment = _tcp(11000, 179, 1000, PSH_ACK, KEEPALIVE)
+    assert len(segment) == 20 + 19
+    capture = _pcap(
+        [
+            (1.0, _ipv4_frame(R1, R2, 6, segment[:8], flags_and_offset=0x2000)),
+            (1.1, _ipv4_frame(R1, R2, 6, segment[8:], flags_and_offset=0x0001)),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == ["no TCP segments to or from port 179", _left_out(ANY_TCP, 1, 2)]
+
+
+def test_a_fragments_frame_number_counts_every_record_of_the_file(bgp_pcap):
+    """Wireshark numbers every record of a file from 1, so the line does too. An ARP frame, a
+    frame too short for an Ethernet header, a whole segment, and a UDP fragment each use a number,
+    though the tool reads the first two as nothing. The three TCP fragments are frames 2, 6, and
+    8: numbers with gaps, which a count on from the first would get wrong."""
+    later = _ipv4_frame(R1, R2, 6, bytes(40), flags_and_offset=0x00B9)
+    arp = b"\xff" * 6 + b"\x52\x54\x00\x00\x00\x01" + b"\x08\x06" + bytes(28)
+    capture = _pcap(
+        [
+            (1.0, arp),
+            (2.0, later),
+            (3.0, bytes(10)),  # shorter than the 14 bytes of an Ethernet header
+            (4.0, _frame(R1, 11000, R2, 179, 1000, PSH_ACK, KEEPALIVE)),
+            (5.0, _ipv4_frame(R1, R2, 17, bytes(40), flags_and_offset=0x00B9)),
+            (6.0, later),
+            (7.0, arp),
+            (8.0, later),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}", _left_out(ANY_TCP, 2, 6, 8)]
 
 
 # The seeded model test. Every flow of a case draws its sequence numbers from one window this

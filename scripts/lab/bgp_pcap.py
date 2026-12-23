@@ -56,15 +56,17 @@ never read as data, and a segment whose payload does not start with a BGP marker
 a message split across segments) is shown as a continuation instead of being reassembled.
 
 IPv4 fragments are not put together. A fragment is a packet with its more-fragments flag set
-or a fragment offset above 0 (RFC 791, section 3.1). One after the first holds no TCP header,
-and the first holds only part of its segment, so neither is read. When the capture holds
-fragments of TCP, the report ends with one line that counts them: `IPv4 fragments of TCP left
-out, because this tool does not put fragments together: N`.
+or a fragment offset above 0 (RFC 791, section 3.1). One after the first does not begin with a
+TCP header, and the first holds only part of its segment, so neither is read. When the capture
+holds fragments of TCP, the report ends with one line that counts them and gives their frame
+numbers, counted from 1 as Wireshark counts them, the first ten at most: `IPv4 fragments of TCP,
+whatever their ports, left out because this tool does not put fragments together: 3 (frames 2,
+3, 7)`. They are counted whatever their ports, so a fragment that is not BGP is counted too.
 
 No published capture holds a SYN or FIN with payload, a segment with both, an overlap mark, or
 an IPv4 fragment, so the record of a flag that rides on payload, the two numbers of a SYN and
-FIN on one segment, the mark's byte K, and the fragment line have met no capture. They are
-checked on frames built in the tests only.
+FIN on one segment, the mark's byte K, and the fragment line with its frame numbers have met no
+capture. They are checked on frames built in the tests only.
 
 Like the rest of scripts/lab this stays outside ncv, and it needs only the standard library.
 Usage: bgp_pcap.py <file.pcap>
@@ -202,27 +204,42 @@ def is_fragment(ip: bytes) -> bool:
     return bool(flags_and_offset & (MORE_FRAGMENTS | FRAGMENT_OFFSET))
 
 
+# What a fragment line says it counted. A fragment of TCP after the first shows no ports, so one
+# that is not BGP cannot be told apart, and every fragment of TCP is counted.
+TCP_FRAGMENTS = {IPPROTO_TCP: "TCP, whatever their ports"}
+FRAMES_NAMED = 10  # the most frame numbers a fragment line gives; it says how many more there are
+
+
+def frame_list(numbers: Sequence[int]) -> str:
+    """Frame numbers in words: `frame 2`, or `frames 2, 3, 7`. Past the first FRAMES_NAMED it
+    says only how many more there are, so the line stays short on a capture full of fragments."""
+    named = ", ".join(str(number) for number in numbers[:FRAMES_NAMED])
+    more = f" and {len(numbers) - FRAMES_NAMED} more" if len(numbers) > FRAMES_NAMED else ""
+    return f"frame{'' if len(numbers) == 1 else 's'} {named}{more}"
+
+
 def fragment_lines(frames: Sequence[tuple[float, bytes]], protocols: Mapping[int, str]) -> list[str]:
-    """For each protocol in `protocols` (IPv4 protocol number to name) with fragments among the
-    frames, in the mapping's order, one line that counts them. A fragment is counted whatever
-    its ports, since one after the first shows none. Other protocols are not counted."""
-    counts = dict.fromkeys(protocols, 0)
-    for _, frame in frames:
+    """For each protocol in `protocols` (IPv4 protocol number to what the line calls it) with
+    fragments among the frames, in the mapping's order, one line that counts them and gives
+    their frame numbers. `frames` is every record of the capture, so a frame's place in it,
+    counted from 1, is its number in Wireshark. Other protocols are not counted."""
+    found: dict[int, list[int]] = {protocol: [] for protocol in protocols}
+    for number, (_, frame) in enumerate(frames, start=1):
         packet = ipv4_packet(frame)
-        if packet is not None and packet[1][9] in counts and is_fragment(packet[1]):
-            counts[packet[1][9]] += 1
+        if packet is not None and packet[1][9] in found and is_fragment(packet[1]):
+            found[packet[1][9]].append(number)
     return [
-        f"IPv4 fragments of {name} left out, because this tool does not put fragments together:"
-        f" {counts[number]}"
-        for number, name in protocols.items()
-        if counts[number]
+        f"IPv4 fragments of {name}, left out because this tool does not put fragments together:"
+        f" {len(found[protocol])} ({frame_list(found[protocol])})"
+        for protocol, name in protocols.items()
+        if found[protocol]
     ]
 
 
 def tcp_segment(time: float, frame: bytes) -> Segment | None:
     """Decode Ethernet, IPv4, and TCP; None unless the frame is a whole IPv4 packet of TCP to or
-    from port 179. A fragment is never read as TCP: one after the first holds no TCP header,
-    and the first holds only part of its segment."""
+    from port 179. A fragment is never read as TCP: one after the first does not begin with a
+    TCP header, and the first holds only part of its segment."""
     packet = ipv4_packet(frame)
     if packet is None or packet[1][9] != IPPROTO_TCP or is_fragment(packet[1]):
         return None
@@ -451,9 +468,9 @@ def describe_segments(segments: list[Segment]) -> list[str]:
 
 def summarize(data: bytes) -> list[str]:
     """The report: one line per BGP-port segment in the capture, oldest first, then the count of
-    IPv4 fragments of TCP left out, when there are any."""
+    IPv4 fragments of TCP left out and their frame numbers, when there are any."""
     frames = pcap_frames(data)
-    left_out = fragment_lines(frames, {IPPROTO_TCP: "TCP"})
+    left_out = fragment_lines(frames, TCP_FRAGMENTS)
     segments = [s for s in (tcp_segment(t, frame) for t, frame in frames) if s]
     if not segments:
         return ["no TCP segments to or from port 179", *left_out]

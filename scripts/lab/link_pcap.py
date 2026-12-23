@@ -24,9 +24,10 @@ bytes it never showed: a resend of bytes sent before the capture began, or whose
 never reached the capture point, gets no mark, or a partial mark when the segment also carries
 bytes the capture did show. A frame the capture cut short stops the read with exit 2, as in
 bgp_pcap.py, whose frame reader this script uses. An IPv4 fragment of TCP or OSPF is left out
-and counted on a last line, one line for each protocol, as in bgp_pcap.py:
-`IPv4 fragments of OSPF left out, because this tool does not put fragments together: N`. A
-first fragment of OSPF holds only part of its packet, and a later one holds no OSPF header.
+and counted on a last line with its frame number, one line for each protocol, as in bgp_pcap.py:
+`IPv4 fragments of OSPF, left out because this tool does not put fragments together: 2 (frames
+4, 5)`. A first fragment of OSPF holds only part of its packet, and a later one does not begin
+with an OSPF header.
 
 Every OSPF body ends at the packet length in the OSPF header, not at the end of the IPv4
 payload. IOS XE runs link-local signaling (RFC 5613) and appends an LLS block after the OSPF
@@ -118,11 +119,12 @@ def describe_ospf(data: bytes) -> str:
 
 def summarize(data: bytes) -> list[str]:
     """The report: one line per OSPF packet and per BGP-port segment, oldest first, then one
-    line for each of TCP and OSPF that counts its IPv4 fragments left out, when there are any.
-    For a capture of untagged BGP alone it is exactly bgp_pcap.summarize's report."""
+    line for each of TCP and OSPF that counts its IPv4 fragments left out and gives their frame
+    numbers, when there are any. For a capture of untagged BGP alone it is exactly
+    bgp_pcap.summarize's report."""
     events: list[tuple[float, int | None, str | bgp_pcap.Segment]] = []
     frames = bgp_pcap.pcap_frames(data)
-    left_out = bgp_pcap.fragment_lines(frames, {bgp_pcap.IPPROTO_TCP: "TCP", IPPROTO_OSPF: "OSPF"})
+    left_out = bgp_pcap.fragment_lines(frames, bgp_pcap.TCP_FRAGMENTS | {IPPROTO_OSPF: "OSPF"})
     for time, frame in frames:
         segment = bgp_pcap.tcp_segment(time, frame)
         if segment:
