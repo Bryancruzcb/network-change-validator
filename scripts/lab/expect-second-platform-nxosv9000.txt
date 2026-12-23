@@ -8,7 +8,7 @@
 # key OSPF neighbors by interface, plus the V_OPER of that intent's status rule. The three
 # platforms' files predict the same findings except R3's OSPF line, which names R3's interface on
 # that platform. If the no-change check shows that the draft intent's R3 interface is wrong,
-# correct it here in R3's OSPF line too, or the rerun exits 3.
+# correct it here in R3's OSPF line too, or check_inputs.py refuses the pair before any login.
 #
 # run-second-platform.sh nxosv9000 checks its change report against this file with
 # check_findings.py, and tests/test_lab_scripts.py reads it to pin the prediction on synthetic

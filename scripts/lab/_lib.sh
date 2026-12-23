@@ -119,9 +119,10 @@
 # lab_second_platform_files <platform>
 #   True when scripts/lab/intent-second-platform-<platform>.yaml and
 #   scripts/lab/expect-second-platform-<platform>.txt both exist, read from the repository
-#   root, and can be read: check_inputs.py loads the intent with ncv's loader and reads the
-#   expect file with check_findings.py's reader. Otherwise it returns 1: a missing file is named
-#   on stderr and nothing is read, and a file that cannot be read gets check_inputs.py's line,
+#   root, and can be read, and the expect file's OSPF lines are paths the intent's rules give:
+#   check_inputs.py loads the intent with ncv's loader and reads the expect file with
+#   check_findings.py's reader. Otherwise it returns 1: a missing file is named on stderr and
+#   nothing is read, and a file that cannot be read or does not match gets check_inputs.py's line,
 #   which names the file and the reason and quotes nothing from it. When check_inputs.py cannot
 #   run at all, one line says so. The run first reads them after R3 has booted, so
 #   run-second-platform.sh and run-session.sh both call it after lab_r3_testbed_fits, before any

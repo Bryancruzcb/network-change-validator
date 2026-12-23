@@ -22,9 +22,10 @@
 #
 # Checks the platform against cml_lab.py's table, that the testbed (NCV_TESTBED, default
 # testbeds/lab-r3.yaml, copied from testbeds/cml-console-r3.yaml.example) gives R3 that platform's
-# pyATS os, and that the platform's intent and expect file exist and can be read (check_inputs.py
-# loads the intent with ncv's loader and reads the expect file with check_findings.py's reader),
-# all before asking for any login (run-session.sh makes the same three checks before its own
+# pyATS os, and that the platform's intent and expect file exist, can be read, and match
+# (check_inputs.py loads the intent with ncv's loader, reads the expect file with check_findings.py's
+# reader, and holds the expect file's OSPF lines to the paths the intent's rules give), all
+# before asking for any login (run-session.sh makes the same three checks before its own
 # prompts). Then: returns R1 and R2 to the shipped configuration, adds R3, sets up OSPF and eBGP
 # between R1 and R2 and R1's side of the R3 link, waits until R1 sees R3 as its OSPF neighbor FULL
 # and its BGP peer with a prefix learned, pre capture of all three routers, no-change check against
@@ -95,7 +96,7 @@ snap pre || { step "pre capture failed, nothing was changed; if R3 failed, check
 step "6/11 no-change check (must exit 0)"
 compare pre pre baseline; rc=$?
 expect_exit baseline 0 "$rc"
-[ "$rc" -eq 0 ] || { step "no-change check exited $rc, stopping before any change: the intent's strings probably differ from what $platform reports; compare $intent with $run/pre, then correct a draft intent and rerun; a corrected R3 interface also goes into R3's OSPF line in scripts/lab/expect-second-platform-$platform.txt, or the rerun exits 3 (every platform's intent in scripts/lab may be corrected before the rerun; a recorded run's copy under fixtures stays as made)"; exit 1; }
+[ "$rc" -eq 0 ] || { step "no-change check exited $rc, stopping before any change: the intent's strings probably differ from what $platform reports; compare $intent with $run/pre, then correct a draft intent and rerun; a corrected R3 interface also goes into R3's OSPF line in scripts/lab/expect-second-platform-$platform.txt, or the rerun is refused before any login (every platform's intent in scripts/lab may be corrected before the rerun; a recorded run's copy under fixtures stays as made)"; exit 1; }
 step "7/11 change: shutdown on R1 Ethernet0/3, the link to R3"
 ctl r3-shut || { step "change failed; $undo_hint"; exit 1; }
 step "8/11 wait until R1 has neither OSPF nor BGP with R3, then 15 s for R3's own 4 s dead interval and 9 s hold time (R3 is judged from R1 only)"

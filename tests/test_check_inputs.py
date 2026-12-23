@@ -1,10 +1,11 @@
 """scripts/lab/check_inputs.py: a run's intent and expect file, read before any prompt.
 
-It loads the intent with ncv's loader and reads the expect file with check_findings.py's reader.
-These tests run it on the committed pairs, which it accepts with no output, and on files each
-reader refuses. For each of those it prints one line that names the file and the reason, and
-quotes nothing from the file. Where a reader's own message would quote a line or a value, the bad
-file here holds a made-up secret there, and the line printed must not hold it.
+It loads the intent with ncv's loader and reads the expect file with check_findings.py's reader,
+then checks that each OSPF line that names an interface is a path the intent's rules give.
+These tests run it on the committed pairs, which it accepts with no output, on files each
+reader refuses, and on pairs that do not match. For each of those it prints one line that names the
+file and the reason, and quotes nothing from the file. Where a reader's own message would quote a
+line or a value, the bad file here holds a made-up secret there, and the line printed must not hold it.
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ import sys
 import pytest
 from test_lab_scripts import _load_script
 
-from ncv.intent import IntentError
+from ncv.intent import IntentError, load_intent
+from ncv.policy import evaluate
 
 SECRET = "made-up-SECRET-value"
 PLATFORMS = ("iosv", "cat8000v", "nxosv9000")
@@ -55,9 +57,152 @@ def _run(check, capsys, intent, expect):
     return code, err
 
 
+# Every expect file in the repository, each with the intent its run reads or read. A newly published
+# run's pair is added here.
+RECORDED = "fixtures/lab-2026-11-21"
+COMMITTED_PAIRS = {
+    **{
+        f"{RECORDED}/expect-{run}.txt": f"{RECORDED}/intent-{run}.yaml"
+        for run in ("ospf-deadtimer", "ibgp", "bgp-vrf", "second-platform-iosv")
+    },
+    **{
+        f"fixtures/{lab}/expect-second-platform-cat8000v.txt": (
+            f"fixtures/{lab}/intent-second-platform-cat8000v.yaml"
+        )
+        for lab in ("lab-2026-12-19", "lab-2026-12-20")
+    },
+    # the next dead-timer and iBGP runs read their recorded intents
+    **{
+        f"scripts/lab/expect-{run}.txt": f"{RECORDED}/intent-{run}.yaml" for run in ("ospf-deadtimer", "ibgp")
+    },
+    **{
+        f"scripts/lab/expect-second-platform-{platform}.txt": (
+            f"scripts/lab/intent-second-platform-{platform}.yaml"
+        )
+        for platform in PLATFORMS
+    },
+}
+
+
+def test_the_pairs_below_are_every_expect_file_in_the_repository(root):
+    paths = [*root.glob("fixtures/lab-*/expect-*.txt"), *root.glob("scripts/lab/expect-*.txt")]
+    assert {path.relative_to(root).as_posix() for path in paths} == set(COMMITTED_PAIRS)
+    assert len(COMMITTED_PAIRS) == 11
+
+
+@pytest.mark.parametrize("expect", sorted(COMMITTED_PAIRS))
+def test_each_committed_pair_is_read_and_matches_with_no_output_and_exit_0(root, check, capsys, expect):
+    assert _run(check, capsys, str(root / COMMITTED_PAIRS[expect]), str(root / expect)) == (0, "")
+
+
 @pytest.mark.parametrize("platform", PLATFORMS)
-def test_each_committed_pair_is_read_with_no_output_and_exit_0(root, check, capsys, platform):
-    assert _run(check, capsys, *_pair(root, platform)) == (0, "")
+def test_r3s_interface_corrected_in_the_intent_alone_names_r3s_ospf_line(
+    root, check, capsys, tmp_path, platform
+):
+    """What the no-change check asks a person to correct: the interface string of a draft intent. It
+    is in R3's OSPF line of the expect file too, and a pair with one of the two corrected would run
+    to its end and exit 3."""
+    intent, expect = _pair(root, platform)
+    (rule,) = [a for a in load_intent(intent).adjacencies if (a.device, a.protocol) == ("R3", "ospf")]
+    with open(intent, encoding="utf-8") as file:
+        text = file.read()
+    assert rule.interface in text
+    corrected = _file(tmp_path, "intent.yaml", text.replace(rule.interface, "Ethernet9/9"))
+    with open(expect, encoding="utf-8") as file:
+        (number,) = [n for n, line in enumerate(file, start=1) if line.startswith("V_ADJ R3 ospf.")]
+    code, err = _run(check, capsys, corrected, expect)
+    assert code == 2
+    assert err == (
+        f"check_inputs.py: {expect}: does not match {corrected}"
+        f" (no OSPF rule there gives the path at line {number})\n"
+    )
+
+
+# Two OSPF rules: one that names its interface, and one that does not, whose finding ncv writes with
+# `*` there. The BGP rule gives no OSPF path.
+SMALL_INTENT = """\
+intent_id: t
+devices: [R1, R2]
+adjacencies:
+  - {device: R1, neighbor: 2.2.2.2, interface: Gi1}
+  - {device: R2, neighbor: 1.1.1.1}
+  - {device: R1, protocol: bgp, neighbor: 3.3.3.3}
+"""
+
+
+@pytest.mark.parametrize(
+    ("lines", "where"),
+    [
+        pytest.param("V_ADJ R1 ospf.interfaces.Gi1.neighbors.2.2.2.2\n", None, id="the named interface"),
+        pytest.param("V_ADJ R2 ospf.interfaces.*.neighbors.1.1.1.1\n", None, id="no interface in the rule"),
+        pytest.param("V_ADJ R1 ospf.interfaces.Gi2.neighbors.2.2.2.2\n", "line 1", id="another interface"),
+        pytest.param("V_ADJ R1 ospf.interfaces.Gi1.neighbors.2.2.2.9\n", "line 1", id="another neighbor"),
+        pytest.param("V_ADJ R2 ospf.interfaces.Gi1.neighbors.2.2.2.2\n", "line 1", id="another device"),
+        pytest.param("V_ADJ R1 ospf.interfaces.*.neighbors.2.2.2.2\n", "line 1", id="a rule that names one"),
+        pytest.param(
+            "V_ADJ R2 ospf.interfaces.Gi1.neighbors.1.1.1.1\n", "line 1", id="a rule that names none"
+        ),
+        pytest.param(
+            "V_ADJ R1 ospf.interfaces.Gi1.neighbors.3.3.3.3\n", "line 1", id="a bgp rule's neighbor"
+        ),
+        pytest.param(f"V_ADJ R1 ospf.interfaces.{SECRET}.neighbors.2.2.2.2\n", "line 1", id="a secret"),
+        pytest.param("V_ADJ R1 ospf.neighbors.9.9.9.9\n", None, id="a flat path names no interface"),
+        pytest.param("V_ROUTE R1 routing.vrfs.default.routes.9.9.9.0/24\n", None, id="not an OSPF path"),
+        pytest.param("NOTE R1 status ospf.interfaces.Gi2 up down\n", None, id="a note"),
+        pytest.param(
+            "# two of the three\nV_ADJ R1 ospf.interfaces.Gi2.neighbors.2.2.2.2\n"
+            "V_ADJ R1 ospf.interfaces.Gi1.neighbors.2.2.2.2\n\n"
+            "V_ADJ R2 ospf.interfaces.Gi1.neighbors.1.1.1.1\n",
+            "lines 2, 5",
+            id="two lines",
+        ),
+    ],
+)
+def test_an_ospf_line_no_rule_of_the_intent_gives_is_named_by_its_number_and_not_quoted(
+    check, capsys, tmp_path, lines, where
+):
+    """The paths a rule gives are the ones ncv's V_ADJ writes. Only the OSPF lines that name an
+    interface are held to the intent: the other lines are read and no more."""
+    intent = _file(tmp_path, "intent.yaml", SMALL_INTENT)
+    expect = _file(tmp_path, "expect.txt", lines)
+    reason = f"does not match {intent} (no OSPF rule there gives the path at {where})"
+    wanted = (2, f"check_inputs.py: {expect}: {reason}\n") if where else (0, "")
+    code, err = _run(check, capsys, intent, expect)
+    assert (code, err) == wanted
+    assert SECRET not in err
+
+
+def test_a_pair_is_matched_only_when_both_files_can_be_read(check, capsys, tmp_path):
+    """One line says what to correct first. The other file's lines may be right once it is."""
+    bad_line = "V_ADJ R1 ospf.interfaces.Gi2.neighbors.2.2.2.2\n"
+    intent = _file(tmp_path, "intent.yaml", SMALL_INTENT)
+    broken_intent = _file(tmp_path, "broken.yaml", "intent_id: t\n")
+    expect = _file(tmp_path, "expect.txt", bad_line)
+    broken_expect = _file(tmp_path, "broken.txt", bad_line + "V_ADJ R1\n")
+    assert _run(check, capsys, broken_intent, expect) == (
+        2,
+        f"check_inputs.py: {broken_intent}: {NOT_AN_INTENT} (devices: expected a list)\n",
+    )
+    reason = "line 2: expected '<policy> <device> <path>'"
+    assert _run(check, capsys, intent, broken_expect) == (
+        2,
+        f"check_inputs.py: {broken_expect}: {NOT_AN_EXPECT_FILE} ({reason})\n",
+    )
+
+
+def test_the_paths_the_check_accepts_are_the_ones_ncv_gives_for_the_same_rules(check, tmp_path):
+    """Both small OSPF rules fail on a snapshot with no data, and each finding's path is accepted as
+    a predicted line. So a path ncv writes in another way fails here, not before a lab session."""
+    intent = load_intent(_file(tmp_path, "intent.yaml", SMALL_INTENT))
+    nothing = {"ospf": {}, "bgp": {}, "routing": {}, "interface": {}, "config": {}}
+    found = [f for f in evaluate(intent, nothing, nothing) if f.path.startswith("ospf.")]
+    paths = [(f.device, f.path) for f in found]
+    assert paths == [
+        ("R1", "ospf.interfaces.Gi1.neighbors.2.2.2.2"),
+        ("R2", "ospf.interfaces.*.neighbors.1.1.1.1"),
+    ]
+    lines = [(n, ("V_ADJ", *path)) for n, path in enumerate(paths, start=1)]
+    assert check.unmatched_ospf_lines(intent, lines) == []
 
 
 BAD_INTENTS = [
@@ -178,29 +323,32 @@ def test_the_value_a_refusal_of_the_loader_names_is_not_printed(check):
         assert check.intent_reason(path, error, IntentError) == reason
 
 
+A_FINDING = "'<policy> <device> <path>'"
+A_NOTE = "a NOTE line in a form check_findings.py lists"
 BAD_EXPECT_FILES = [
-    pytest.param(f"V_ADJ R1 ospf.neighbors.x\nV_ADJ {SECRET}\n", "line 2", id="two fields"),
-    pytest.param(f"# a comment\n\nV_ADJ R1 a {SECRET}  # four\n", "line 3", id="four fields"),
+    pytest.param(f"V_ADJ R1 ospf.neighbors.x\nV_ADJ {SECRET}\n", 2, A_FINDING, id="two fields"),
+    pytest.param(f"# a comment\n\nV_ADJ R1 a {SECRET}  # four\n", 3, A_FINDING, id="four fields"),
+    pytest.param(f"NOTE R1 unlisted\nNOTE {SECRET}\n", 2, A_NOTE, id="a note in no known form"),
 ]
 
 
-@pytest.mark.parametrize(("content", "where"), BAD_EXPECT_FILES)
+@pytest.mark.parametrize(("content", "number", "wanted"), BAD_EXPECT_FILES)
 def test_an_expect_line_the_reader_refuses_is_named_by_its_number_and_not_quoted(
-    root, check, capsys, tmp_path, content, where
+    root, check, capsys, tmp_path, content, number, wanted
 ):
     expect = _file(tmp_path, "expect.txt", content)
     code, err = _run(check, capsys, _pair(root, "iosv")[0], expect)
     assert code == 2
-    reason = f"{where}: expected '<policy> <device> <path>'"
+    reason = f"line {number}: expected {wanted}"
     assert err == f"check_inputs.py: {expect}: {NOT_AN_EXPECT_FILE} ({reason})\n"
     assert SECRET not in err
 
 
 def test_an_error_of_the_expect_reader_in_other_words_is_not_printed(check):
-    """The reader has one complaint today. Words it may gain later are not printed either, since
-    they could quote the line."""
+    """The reader's one complaint is a BadLine, which holds the line's number and the form wanted
+    there. An error of another kind may quote the line, so its words are not printed."""
     error = ValueError(f"expect.txt:1: a new complaint about {SECRET}")
-    assert check.expect_reason("expect.txt", error) == "check_findings.py's reader refused it"
+    assert check.expect_reason(error) == "check_findings.py's reader refused it"
 
 
 def test_an_expect_file_that_is_not_utf_8_is_refused_by_byte_number(root, check, capsys, tmp_path):

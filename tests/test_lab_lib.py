@@ -1044,14 +1044,22 @@ def test_the_session_refuses_a_second_platform_run_whose_intent_or_expect_file_i
     assert not (tmp_path / "output").exists()
 
 
-# A second-platform file that is there but that its reader cannot read, with the reason
-# check_inputs.py gives for it after its own name and the file's.
-UNREADABLE_CAT8000V_FILES = [
+# A second-platform file that is there but that its reader cannot read, or that does not match the
+# committed file beside it, with the reason check_inputs.py gives for it after its own name and the
+# file's.
+REFUSED_CAT8000V_FILES = [
     pytest.param(
         "expect-second-platform-cat8000v.txt",
         "V_ADJ R1\n",
         "not an expect file check_findings.py can read (line 1: expected '<policy> <device> <path>')",
         id="a bad expect line",
+    ),
+    pytest.param(
+        "expect-second-platform-cat8000v.txt",
+        "V_ADJ R3 ospf.interfaces.Ethernet9.neighbors.1.1.1.1\n",
+        "does not match scripts/lab/intent-second-platform-cat8000v.yaml"
+        " (no OSPF rule there gives the path at line 1)",
+        id="an interface the intent does not name",
     ),
     pytest.param(
         "intent-second-platform-cat8000v.yaml",
@@ -1062,8 +1070,8 @@ UNREADABLE_CAT8000V_FILES = [
 ]
 
 
-@pytest.mark.parametrize(("name", "text", "reason"), UNREADABLE_CAT8000V_FILES)
-def test_the_session_refuses_a_second_platform_run_whose_intent_or_expect_file_cannot_be_read(
+@pytest.mark.parametrize(("name", "text", "reason"), REFUSED_CAT8000V_FILES)
+def test_the_session_refuses_a_second_platform_run_whose_files_cannot_be_read_or_do_not_match(
     root, tmp_path, name, text, reason
 ):
     """check_inputs.py reads both files after the platform check, before any prompt, and nothing
@@ -1238,8 +1246,8 @@ def test_the_second_platform_run_needs_nothing_from_fixtures(root, tmp_path, pla
     assert result.stdout == "The sandbox VPN is not connected. Start openconnect first.\n"
 
 
-@pytest.mark.parametrize(("name", "text", "reason"), UNREADABLE_CAT8000V_FILES)
-def test_the_second_platform_run_stops_before_any_login_when_its_intent_or_expect_file_cannot_be_read(
+@pytest.mark.parametrize(("name", "text", "reason"), REFUSED_CAT8000V_FILES)
+def test_the_second_platform_run_stops_before_any_login_when_its_files_cannot_be_read_or_do_not_match(
     root, tmp_path, name, text, reason
 ):
     result = _second_platform_copy(root, tmp_path, "cat8000v", "fixtures/none", {f"scripts/lab/{name}": text})

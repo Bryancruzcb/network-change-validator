@@ -1,17 +1,22 @@
-"""Read a run's intent and its expect file before the run starts, so a file that cannot be read
-stops a session before any login is typed.
+"""Read a run's intent and its expect file before the run starts, so a file that cannot be read,
+or a pair that does not match, stops a session before any login is typed.
 
 The intent is loaded with ncv's own loader and the expect file with check_findings.py's reader:
-the two readers the run uses later. Nothing else is checked: not that the two files agree, and
-not that a prediction is right. It reads the two files and contacts nothing.
+the two readers the run uses later. When both can be read, each OSPF line of the expect file that
+names an interface (`ospf.interfaces.<interface>.neighbors.<router id>`) must be a path that an
+OSPF rule of the intent gives. So an R3 interface corrected in the intent alone is refused here, not
+found by a run that ends with exit 3. Nothing else is checked: not a path in the older flat shape
+(`ospf.neighbors.<router id>`), which names no interface, not the other lines, and not that a
+prediction is right. It reads the two files and contacts nothing.
 
-Exit 0 when both can be read, printing nothing. Exit 2 with one line on stderr for each file
-that cannot, the intent first. Each line names the file and gives the reason, made from the
-parts of the reader's error, and never quotes the file: no line of it and no value from it, since
-an intent's config rule holds config lines. So a YAML error gives its line and column, a bad
-expect line its line number, and a refusal of ncv's loader its field and its words but not the
-value it names. Exit 2 also on bad usage, and with one line when this interpreter cannot import ncv. It
-imports ncv, which no other tool in scripts/lab does, because the intent's reader is ncv's.
+Exit 0 when both can be read and match, printing nothing. Exit 2 with one line on stderr for each
+file that cannot be read, the intent first, or one line for a pair that does not match. Each line
+names the file and gives the reason, made from the parts of the reader's error, and never quotes
+the file: no line of it and no value from it, since an intent's config rule holds config lines. So a
+YAML error gives its line and column, a bad or unmatched expect line its line number, and a refusal
+of ncv's loader its field and its words but not the value it names. Exit 2 also on bad usage, and
+with one line when this interpreter cannot import ncv. It imports ncv, which no other tool in
+scripts/lab does, because the intent's reader is ncv's.
 
 Usage:
   check_inputs.py <intent.yaml> <expected file>
@@ -19,10 +24,13 @@ Usage:
 
 from __future__ import annotations
 
-import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ncv.intent import Intent
 
 # check_findings.py sits next to this file and scripts/lab is not a package.
 HERE = str(Path(__file__).resolve().parent)
@@ -33,11 +41,10 @@ import check_findings  # noqa: E402
 USAGE = "usage: check_inputs.py <intent.yaml> <expected file>"
 NOT_AN_INTENT = "not an intent ncv can load"
 NOT_AN_EXPECT_FILE = "not an expect file check_findings.py can read"
-EXPECT_LINE = "expected '<policy> <device> <path>'"
 
 
 def problem(path: str, kind: str, reason: str) -> str:
-    """One line for a file that cannot be read: the file, what it is not, and why."""
+    """One line for a file the run could not use: the file, what is wrong with it, and why."""
     return f"check_inputs.py: {path}: {kind} ({reason})"
 
 
@@ -63,30 +70,55 @@ def intent_reason(path: str, error: Exception, intent_error: type[Exception]) ->
     return f"{field}: {error.words}" if field else error.words
 
 
-def expect_reason(path: str, error: Exception) -> str:
-    """Why check_findings.py's reader refused the expect file at path, quoting nothing of it. The
-    reader names the file and the line first, then quotes the line, which is left out here."""
+def expect_reason(error: Exception) -> str:
+    """Why check_findings.py's reader refused the expect file, quoting nothing of it. A BadLine gives
+    the line's number and the form wanted there, which hold nothing from the file."""
     reason = unreadable(error)
     if reason:
         return reason
-    number = re.match(re.escape(path) + r":([0-9]+): " + re.escape(EXPECT_LINE), str(error))
-    return f"line {number.group(1)}: {EXPECT_LINE}" if number else "check_findings.py's reader refused it"
+    if not isinstance(error, check_findings.BadLine):
+        return "check_findings.py's reader refused it"
+    return f"line {error.number}: expected {error.wanted}"
+
+
+def unmatched_ospf_lines(intent: Intent, lines: list[tuple[int, check_findings.Line]]) -> list[int]:
+    """The numbers of the expect lines whose OSPF path, keyed by interface, is not one an OSPF rule
+    of the intent gives. A rule that names no interface gives `*` there, as ncv's policy does."""
+    given = {
+        (rule.device, f"ospf.interfaces.{rule.interface or '*'}.neighbors.{rule.neighbor}")
+        for rule in intent.adjacencies
+        if rule.protocol == "ospf"
+    }
+    return [
+        number
+        for number, (first, *rest) in lines
+        if first != "NOTE" and rest[1].startswith("ospf.interfaces.") and tuple(rest) not in given
+    ]
 
 
 def problems(
-    intent_path: str, expected_path: str, load_intent: Callable[[str], object], intent_error: type[Exception]
+    intent_path: str,
+    expected_path: str,
+    load_intent: Callable[[str], Intent],
+    intent_error: type[Exception],
 ) -> list[str]:
-    """A line for each of the two files that cannot be read, the intent first. Empty when both
-    can."""
-    lines = []
+    """A line for each of the two files that cannot be read, the intent first; when both can, a line
+    for an expect file that does not match the intent. Empty when the run can use the pair."""
+    lines, intent, expected = [], None, None
     try:
-        load_intent(intent_path)
+        intent = load_intent(intent_path)
     except Exception as error:  # whatever ncv's loader raises, the run could not read this intent
         lines.append(problem(intent_path, NOT_AN_INTENT, intent_reason(intent_path, error, intent_error)))
     try:
-        check_findings.parse_expected(Path(expected_path).read_text(encoding="utf-8"), expected_path)
+        expected = check_findings.read_lines(Path(expected_path).read_text(encoding="utf-8"), expected_path)
     except (OSError, ValueError) as error:
-        lines.append(problem(expected_path, NOT_AN_EXPECT_FILE, expect_reason(expected_path, error)))
+        lines.append(problem(expected_path, NOT_AN_EXPECT_FILE, expect_reason(error)))
+    if intent is not None and expected is not None:
+        unmatched = unmatched_ospf_lines(intent, expected)
+        if unmatched:
+            where = f"line{'s' if len(unmatched) > 1 else ''} {', '.join(map(str, unmatched))}"
+            reason = f"no OSPF rule there gives the path at {where}"
+            lines.append(problem(expected_path, f"does not match {intent_path}", reason))
     return lines
 
 

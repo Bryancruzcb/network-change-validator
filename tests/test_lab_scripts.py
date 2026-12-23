@@ -2614,7 +2614,7 @@ def test_the_recorded_second_platform_headers_leave_the_next_runs_files_to_their
 
 def test_the_second_platform_stop_message_names_the_prediction_to_correct_with_the_intent(root):
     """A wrong R3 interface string in a draft intent is also in R3's OSPF line of that platform's
-    prediction, so correcting the intent alone would make the rerun exit 3."""
+    prediction, so correcting the intent alone gets the rerun refused before any login."""
     text = (root / "scripts" / "lab" / "run-second-platform.sh").read_text(encoding="utf-8")
     stop = next(line for line in text.splitlines() if "no-change check exited $rc" in line)
     assert "correct a draft intent" in stop
