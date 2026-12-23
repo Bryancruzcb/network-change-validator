@@ -18,12 +18,13 @@ segment: the same positions and the same bytes, which is what a resend looks lik
 of one. `(retransmission of N of M bytes)` means N of the M were seen before, all equal, and
 does not say which of the bytes are the new ones. `(overlap: N of M bytes at positions seen
 before, D of them different, the first at byte K)` means D of those N differ from the bytes
-first seen, and the first of them is byte K of the segment's payload, counted from 1. The mark
-covers the payload only, not a SYN or FIN flag on the same segment. The capture cannot count
-bytes it never showed: a resend of bytes sent before the capture began, or whose original
-never reached the capture point, gets no mark, or a partial mark when the segment also carries
-bytes the capture did show. A frame the capture cut short stops the read with exit 2, as in
-bgp_pcap.py, whose frame reader this script uses. An IPv4 fragment of TCP or OSPF is left out
+first seen, and the first of them is byte K of the segment's payload, counted from 1. These
+marks cover the payload only. A FIN on the same segment gets its own after them: `(FIN seen
+before)`, or `(new FIN)` when the payload has a mark and the FIN was not seen. The capture
+cannot count bytes it never showed: a resend of bytes sent before the capture began, or whose
+original never reached the capture point, gets no mark, or a partial mark when the segment also
+carries bytes the capture did show. A frame the capture cut short stops the read with exit 2, as
+in bgp_pcap.py, whose frame reader this script uses. An IPv4 fragment of TCP or OSPF is left out
 and counted on a last line with its frame number, one line for each protocol, as in bgp_pcap.py:
 `IPv4 fragments of OSPF, left out because this tool does not put fragments together: 2 (frames
 4, 5)`. A first fragment of OSPF holds only part of its packet, and a later one does not begin

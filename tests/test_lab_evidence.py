@@ -200,6 +200,8 @@ def test_holdtimer_pcap_shows_r1s_hold_timer_expiring(root, monkeypatch):
     }
     assert not any("(retransmission of " in line for line in lines)
     assert not any("(overlap" in line for line in lines)
+    assert not any("(new FIN)" in line or "(FIN seen before)" in line for line in lines)
+    assert not any(line.startswith("IPv4 fragments of ") for line in lines)
     assert not any("Cease" in line for line in lines)
     opens = sorted(line.split("  OPEN ")[-1] for line in lines if "  OPEN " in line)
     assert opens == ["AS 65001 hold 9 id 1.1.1.1", "AS 65002 hold 9 id 2.2.2.2"]
@@ -1372,11 +1374,14 @@ def _at(line):
 def test_each_2026_11_21_link_summary_is_what_link_pcap_reads_from_the_capture(root, monkeypatch, run):
     """summary.txt is the current link_pcap.py's reading of link.pcap. The decoder must read the
     capture the same way, line for line, or the facts pinned below would describe a stale text.
-    No published line carries a partial retransmission mark or an overlap mark."""
+    No published line carries a partial retransmission mark, an overlap mark, or a FIN mark, and no
+    published summary ends with a fragment line."""
     lines = _link_pcap(root, monkeypatch).summarize((_pcap_dir(root, run) / "link.pcap").read_bytes())
     assert lines == _summary(root, run)
     assert not any("(retransmission of " in line for line in lines)
     assert not any("(overlap" in line for line in lines)
+    assert not any("(new FIN)" in line or "(FIN seen before)" in line for line in lines)
+    assert not any(line.startswith("IPv4 fragments of ") for line in lines)
 
 
 def _regen_summaries(root, monkeypatch):

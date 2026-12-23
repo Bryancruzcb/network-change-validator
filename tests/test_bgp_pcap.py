@@ -232,9 +232,10 @@ def test_the_piece_helpers_do_not_change_their_input(bgp_pcap):
 
 
 def _mark(line):
-    """The mark at the end of a summary line, or "" when it has none."""
-    last = line.rsplit("  ", 1)[1]
-    return last if last.startswith(("(retransmission", "(overlap")) else ""
+    """The marks at the end of a summary line, the payload's and then the FIN's, or "" when it
+    has none. A mark is the only thing on a line that opens with two spaces and a parenthesis."""
+    _, opened, rest = line.partition("  (")
+    return "(" + rest if opened else ""
 
 
 UPDATE_21 = _bgp(2, bytes(range(1, 22)))  # 40 bytes
@@ -554,6 +555,7 @@ def test_a_syn_or_fin_sent_again_is_marked_whatever_other_flags_it_carries(bgp_p
 
 
 RESENT = "(retransmission)"
+NEW_FIN, FIN_SEEN = "(new FIN)", "(FIN seen before)"
 FIN_PSH_ACK = FIN | PSH_ACK  # 0x01 | 0x18 = 0x19
 
 
@@ -607,21 +609,87 @@ def test_a_syn_and_fin_on_one_segment_without_payload_use_two_numbers(bgp_pcap):
     assert _r1_marks(bgp_pcap, sends) == ["", "", RESENT, RESENT, ""]
 
 
-def test_the_mark_of_a_segment_with_payload_still_covers_its_payload_only(bgp_pcap):
-    """A FIN alone at 1019, then the 19 bytes below it, 1000 to 1018, with that same FIN. Those
-    bytes are new, so the segment is not marked, though its FIN was seen. Then the same bytes
-    without a FIN, every one seen before, and the FIN alone again: both marked."""
-    sends = [(1019, FIN_ACK), (1000, FIN_PSH_ACK, KEEPALIVE), (1000, PSH_ACK, KEEPALIVE), (1019, FIN_ACK)]
-    assert _r1_marks(bgp_pcap, sends) == ["", "", RESENT, RESENT]
-
-
 def test_a_fin_added_to_bytes_seen_before_is_recorded_though_the_segment_adds_no_byte(bgp_pcap):
     """The 19 bytes at 1000 to 1018, then the same 19 bytes again with a FIN, which uses 1019
-    (1000 + 19). The second segment is marked for its payload, every byte of it seen before. It
-    adds no byte to the flow, and its FIN is recorded all the same: the FIN alone at 1019 is
-    then marked."""
+    (1000 + 19). The second segment is marked for its payload, every byte of it seen before, and
+    for its FIN, which was not. It adds no byte to the flow, and its FIN is recorded all the
+    same: the FIN alone at 1019 is then marked."""
     sends = [(1000, PSH_ACK, KEEPALIVE), (1000, FIN_PSH_ACK, KEEPALIVE), (1019, FIN_ACK)]
-    assert _r1_marks(bgp_pcap, sends) == ["", RESENT, RESENT]
+    assert _r1_marks(bgp_pcap, sends) == ["", f"{RESENT}  {NEW_FIN}", RESENT]
+
+
+@pytest.mark.parametrize(
+    ("sends", "marks"),
+    [
+        ([(1000, FIN_PSH_ACK, KEEPALIVE)] * 2, ["", f"{RESENT}  {FIN_SEEN}"]),
+        # the FIN alone first, at 1000 + 19 = 1019, then the bytes below it, which are new, with it
+        ([(1019, FIN_ACK), (1000, FIN_PSH_ACK, KEEPALIVE)], ["", FIN_SEEN]),
+        (
+            [(1000, PSH_ACK, KEEPALIVE)] + [(1000, FIN_PSH_ACK, _changed(KEEPALIVE, 3))] * 2,
+            ["", f"{_overlap(19, 19, 1, 4)}  {NEW_FIN}", f"{_overlap(19, 19, 1, 4)}  {FIN_SEEN}"],
+        ),
+        (
+            [(1000, PSH_ACK, KEEPALIVE), (1000, FIN_PSH_ACK, KEEPALIVE + OTHER_21)],
+            ["", f"(retransmission of 19 of 40 bytes)  {NEW_FIN}"],
+        ),
+        (
+            # the FIN alone at 1000 + 40 = 1040, then 19 of the 40 bytes below it, then all 40 with it
+            [(1040, FIN_ACK), (1000, PSH_ACK, KEEPALIVE), (1000, FIN_PSH_ACK, KEEPALIVE + OTHER_21)],
+            ["", "", f"(retransmission of 19 of 40 bytes)  {FIN_SEEN}"],
+        ),
+        # a FIN after ten of the bytes uses 1010, not 1019, so it is another FIN
+        (
+            [(1000, FIN_PSH_ACK, KEEPALIVE), (1000, FIN_PSH_ACK, KEEPALIVE[:10])],
+            ["", f"{RESENT}  {NEW_FIN}"],
+        ),
+        # the bytes again without the FIN
+        ([(1000, FIN_PSH_ACK, KEEPALIVE), (1000, PSH_ACK, KEEPALIVE)], ["", RESENT]),
+        # a SYN at 1019 is not a FIN at 1019
+        ([(1019, SYN), (1000, FIN_PSH_ACK, KEEPALIVE)], ["", ""]),
+        # the SYN was seen each time, the FIN at 5000 + 1 + 19 = 5020 only from the second on
+        (
+            [(5000, SYN, KEEPALIVE)] + [(5000, SYN | FIN, KEEPALIVE)] * 2,
+            ["", f"{RESENT}  {NEW_FIN}", f"{RESENT}  {FIN_SEEN}"],
+        ),
+        # a SYN with a new number starts the flow over, and the FIN before it is forgotten
+        ([(1000, FIN_PSH_ACK, KEEPALIVE), (999, SYN), (1000, FIN_PSH_ACK, KEEPALIVE)], ["", "", ""]),
+        # a SYN seen before, now with bytes that were not: a SYN gets no mark on payload
+        ([(5000, SYN), (5000, SYN, KEEPALIVE)], ["", ""]),
+    ],
+    ids=[
+        "the-whole-segment-again",
+        "the-fin-came-first-alone",
+        "bytes-that-differ",
+        "some-bytes-new-and-the-fin",
+        "some-bytes-new-the-fin-seen",
+        "a-fin-at-another-number",
+        "the-bytes-again-without-the-fin",
+        "a-syn-at-the-fins-number",
+        "a-syn-and-a-fin",
+        "a-new-connection",
+        "a-syn-seen-before-on-new-bytes",
+    ],
+)
+def test_a_fin_on_payload_gets_a_mark_of_its_own_after_the_payloads(bgp_pcap, sends, marks):
+    """The payload's mark covers the payload only, so a FIN on the same segment has its own. A
+    FIN recorded before is marked whatever the payload's mark. One not recorded before is marked
+    only beside a payload mark: with no mark at all, neither the bytes nor the FIN were seen."""
+    assert _r1_marks(bgp_pcap, sends) == marks
+
+
+def test_a_fin_mark_comes_last_on_the_line(bgp_pcap):
+    """A close could look like this: R1 sends a NOTIFICATION, no ACK comes, R1 closes, and TCP
+    sends the NOTIFICATION again with the FIN on it, twice. The frames are built here. No
+    published capture holds a FIN on payload."""
+    flow = "1.1.1.1:11000 -> 1.1.1.2:179"
+    sends = [(1000, PSH_ACK, ADMIN_SHUTDOWN)] + [(1000, FIN_PSH_ACK, ADMIN_SHUTDOWN)] * 2
+    capture = _pcap([(float(n), _frame(R1, 11000, R2, 179, *send)) for n, send in enumerate(sends)])
+    cease = "NOTIFICATION 6/2 Cease: Administrative Shutdown"
+    assert bgp_pcap.summarize(capture) == [
+        f"   0.000  {flow}  [PSH,ACK]  {cease}",
+        f"   1.000  {flow}  [FIN,PSH,ACK]  {cease}  (retransmission)  (new FIN)",
+        f"   2.000  {flow}  [FIN,PSH,ACK]  {cease}  (retransmission)  (FIN seen before)",
+    ]
 
 
 def test_the_first_different_byte_counts_bytes_at_new_positions_before_it(bgp_pcap):
@@ -1105,7 +1173,9 @@ def _model_marks(segments, seen):
                 flow["bytes"][position] = byte
                 new_before = new_before or first_different is None
             cursor += 1
+        fin_seen = False
         if s.flags & FIN:
+            fin_seen = (cursor % 2**32, "FIN") in flow["flags"]
             carried.add((cursor % 2**32, "FIN"))
         if s.payload:
             seen["payload below the flow's first sequence number"] += (s.seq - flow["first"]) % 2**32 >= 2**31
@@ -1134,6 +1204,10 @@ def _model_marks(segments, seen):
                 seen["partial retransmission"] += 1
             else:
                 seen["no position seen"] += 1
+            if fin_seen:
+                mark += "  (FIN seen before)"
+            elif s.flags & FIN and mark:
+                mark += "  (new FIN)"
         elif carried and carried <= flow["flags"]:
             mark = "  (retransmission)"
             seen["the same SYN or FIN again"] += 1

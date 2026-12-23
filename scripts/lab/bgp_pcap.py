@@ -20,18 +20,25 @@ first seen stay the reference; a later segment never replaces them.
 
 `(retransmission)` means the same positions and the same bytes, which is what a resend looks
 like. It is not proof of one: a BGP KEEPALIVE is the same 19 bytes every time, so a new
-KEEPALIVE at old positions would read the same. The mark covers the payload only, not a SYN or
-FIN flag on the same segment. A SYN uses one sequence number itself, so the payload of a SYN
-counts from the number above the SYN's (RFC 9293, section 3.1). The capture cannot count bytes
-it never showed: a resend of bytes sent before the capture began, or whose original never
-reached the capture point, gets no mark, or a partial mark when the segment also carries bytes
-the capture did show.
+KEEPALIVE at old positions would read the same. Each of these marks covers the payload only. A
+SYN uses one sequence number itself, so the payload of a SYN counts from the number above the
+SYN's (RFC 9293, section 3.1). The capture cannot count bytes it never showed: a resend of
+bytes sent before the capture began, or whose original never reached the capture point, gets no
+mark, or a partial mark when the segment also carries bytes the capture did show.
 
 Every SYN and FIN is recorded at the sequence number it uses, with or without payload. A SYN
 uses its segment's number. A FIN comes after the segment's last payload byte and uses the next
 number (RFC 9293, section 3.4). A segment without payload that carries a SYN or a FIN is marked
 `(retransmission)` when each one it carries was recorded before, so a FIN first sent with data
 and sent again alone is marked.
+
+A FIN that rides on payload gets a mark of its own, after the payload's. `(FIN seen before)`
+means the same FIN, at the number it uses, was recorded before. `(new FIN)` means it was not,
+and is written only when the payload has a mark, so `(retransmission)  (new FIN)` reads as
+bytes seen before, sent again with a FIN added to them. No mark means that the payload and the
+FIN are both new to the capture. A SYN gets no mark of its own on a segment with payload. On a
+marked segment it was seen before too, because a SYN with a new number starts the flow over. A
+SYN sent again with bytes the capture had not shown gets no mark, which is a limit.
 
 Three more limits. A TCP keep-alive probe uses the sequence number one below the next new byte
 (RFC 9293, section 3.8.4). With no payload it is a bare ACK and gets no mark. With the one
@@ -64,9 +71,9 @@ whatever their ports, left out because this tool does not put fragments together
 3, 7)`. They are counted whatever their ports, so a fragment that is not BGP is counted too.
 
 No published capture holds a SYN or FIN with payload, a segment with both, an overlap mark, or
-an IPv4 fragment, so the record of a flag that rides on payload, the two numbers of a SYN and
-FIN on one segment, the mark's byte K, and the fragment line with its frame numbers have met no
-capture. They are checked on frames built in the tests only.
+an IPv4 fragment, so the record of a flag that rides on payload, the two FIN marks, the two
+numbers of a SYN and FIN on one segment, the mark's byte K, and the fragment line with its frame
+numbers have met no capture. They are checked on frames built in the tests only.
 
 Like the rest of scripts/lab this stays outside ncv, and it needs only the standard library.
 Usage: bgp_pcap.py <file.pcap>
@@ -409,28 +416,41 @@ def flag_positions(seg: Segment) -> frozenset[tuple[int, int]]:
     return frozenset(keys)
 
 
+def fin_mark(fin_seen: bool, payload_marked: bool) -> str:
+    """The mark for a FIN that rides on payload, written after the payload's own. A FIN seen
+    before always gets one. A new FIN gets one only beside a payload mark, where a reader would
+    otherwise take it for part of the resend."""
+    if fin_seen:
+        return "  (FIN seen before)"
+    return "  (new FIN)" if payload_marked else ""
+
+
 def next_flow(flow: Flow | None, seg: Segment) -> tuple[str, Flow]:
     """The mark for seg, and its flow with seg added.
 
     A segment with payload is marked by how many of its payload positions the flow showed
-    before and whether each of those holds the byte first seen there, and by nothing else. Its
-    bytes at new positions join the flow's; its bytes at old ones change nothing. The payload
-    of a SYN starts one position above the SYN's number, which the SYN itself uses. Every SYN
-    and FIN is recorded at the number it uses (flag_positions), with or without payload. A
-    segment without payload is marked when each SYN and FIN it carries was recorded before. A
-    bare ACK uses no sequence space, so it is never marked. A SYN whose number differs from the
-    flow's SYN starts a new connection on the same ports, which starts the flow over."""
+    before and whether each of those holds the byte first seen there, and then, when it carries
+    a FIN, by whether that FIN was recorded before (fin_mark). Its bytes at new positions join
+    the flow's; its bytes at old ones change nothing. The payload of a SYN starts one position
+    above the SYN's number, which the SYN itself uses. Every SYN and FIN is recorded at the
+    number it uses (flag_positions), with or without payload. A segment without payload is
+    marked when each SYN and FIN it carries was recorded before. A bare ACK uses no sequence
+    space, so it is never marked. A SYN whose number differs from the flow's SYN starts a new
+    connection on the same ports, which starts the flow over."""
     if flow is None or (seg.flags & SYN and seg.seq != flow.syn):
         flow = Flow(base=seg.seq, syn=seg.seq if seg.flags & SYN else None)
     keys = flag_positions(seg)
+    flags_seen = keys <= flow.flag_keys  # also true of a segment that carries neither flag
     fresh: tuple[Piece, ...] = ()
     if seg.payload:
         start = relative_seq(seg.seq, flow.base) + (1 if seg.flags & SYN else 0)
         old, different, where, fresh = compare_payload(flow.first, start, seg.payload)
         mark = payload_mark(old, different, where, len(seg.payload))
+        if seg.flags & FIN:  # a SYN beside it was seen too, or it would have started the flow over
+            mark += fin_mark(flags_seen, bool(mark))
     else:
-        mark = "  (retransmission)" if keys and keys <= flow.flag_keys else ""
-    if fresh or not keys <= flow.flag_keys:
+        mark = "  (retransmission)" if keys and flags_seen else ""
+    if fresh or not flags_seen:
         flow = replace(flow, first=with_pieces(flow.first, fresh), flag_keys=flow.flag_keys | keys)
     return mark, flow
 
@@ -448,11 +468,12 @@ def describe_segments(segments: list[Segment]) -> list[str]:
     `(retransmission of N of M bytes)` means N of the M were seen before, all equal.
     `(overlap: N of M bytes at positions seen before, D of them different, the first at byte K)`
     means D of those N differ, and the first of them is byte K of the payload, counted from 1.
-    A partial mark does not say which of the segment's bytes are the new ones, and the
-    mark covers the payload only, not a SYN or FIN flag on the same segment. The capture cannot
-    count bytes it never showed: a resend of bytes sent before the capture began, or whose
-    original never reached the capture point, gets no mark, or a partial mark when the segment
-    also carries bytes the capture did show."""
+    A partial mark does not say which of the segment's bytes are the new ones. These marks cover
+    the payload only. A FIN on the same segment gets its own after them: `(FIN seen before)`, or
+    `(new FIN)` when the payload has a mark and the FIN was not seen. The capture cannot count
+    bytes it never showed: a resend of bytes sent before the capture began, or whose original
+    never reached the capture point, gets no mark, or a partial mark when the segment also
+    carries bytes the capture did show."""
     flows: dict[tuple[int | None, str, int, str, int], Flow] = {}
     lines = []
     for seg in segments:
