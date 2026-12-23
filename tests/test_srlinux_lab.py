@@ -155,6 +155,21 @@ def test_the_two_status_reasons_tell_the_disabled_port_from_the_one_that_lost_it
     assert f'srl2\'s port only lost its link, so its reason ends "{NOT_MARKED}"' in readme
 
 
+def test_the_lab_scripts_page_speaks_of_why_lines_in_its_own_files_only(root):
+    """scripts/lab/README.md says which expect file holds WHY lines. It says so of the files beside
+    it, which its table row names: this lab's file holds two as well."""
+    check, lab = _check_findings(root), root / "scripts" / "lab"
+    holders = [
+        path.name
+        for path in sorted(lab.glob("expect-*.txt"))
+        if check.parse_expected_reasons(path.read_text(encoding="utf-8"), path.name)
+    ]
+    assert holders == ["expect-admin-state.txt"]
+    readme = " ".join((lab / "README.md").read_text(encoding="utf-8").split())
+    assert "word for word; of the files here only the admin-state one holds any." in readme
+    assert "only the admin-state file holds any" not in readme
+
+
 def test_a_status_rule_on_the_subinterface_does_not_say_that_nobody_shut_it(root, tmp_path):
     """No rule of the lab's intent names one. srl1's went down because an operator disabled its
     port, and it reads `enable` all the same, so its reason leaves the admin state out."""
@@ -372,6 +387,36 @@ def test_the_script_run_on_the_saved_answers_ends_with_the_prediction(lab):
     ]
     assert len(lab.calls("containerlab deploy")) == 1
     assert lab.calls()[-1].endswith("containerlab destroy --cleanup -t srl.clab.yml")
+    assert len(lab.calls("containerlab destroy")) == 1
+
+
+@needs_bash
+def test_a_run_whose_two_reasons_end_the_other_way_round_exits_3(lab):
+    """The findings and the notes are the predicted ones, by rule, router, and path. Only the two
+    reasons differ: the copy's expect file has their endings the other way round. The answers are
+    the saved ones, so this is the script's check and no router's behavior."""
+    path = lab.copy / EXPECT
+    text = path.read_text(encoding="utf-8")
+    swapped = text.replace(MARKED, "@").replace(NOT_MARKED, MARKED).replace("@", NOT_MARKED)
+    assert swapped != text
+    path.write_text(swapped, encoding="utf-8")
+    code, out, err = lab.run()
+    assert code == 3, out + err
+    lines = out.splitlines()
+    why = "WHY V_OPER {} interface.ethernet-1/1.oper_status ethernet-1/1 must be up, is down{}"
+    differences = [
+        "missing: " + why.format("srl1", NOT_MARKED),
+        "missing: " + why.format("srl2", MARKED),
+        "unexpected: " + why.format("srl1", MARKED),
+        "unexpected: " + why.format("srl2", NOT_MARKED),
+    ]
+    assert [line for line in lines if line.startswith(("missing:", "unexpected:"))] == differences
+    assert f"change: findings, reasons, or notes are not the ones {EXPECT} predicts" in lines
+    assert REASONS_AS_PREDICTED not in lines
+    log = (lab.copy / "output" / "lab" / "srlinux-test.log").read_text(encoding="utf-8").splitlines()
+    assert all(line in log for line in differences)
+    # The run still went to the end: it undid the change, compared, and destroyed the lab.
+    assert "restored exit=0" in lines
     assert len(lab.calls("containerlab destroy")) == 1
 
 
