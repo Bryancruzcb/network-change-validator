@@ -145,6 +145,10 @@ adjacencies:
         pytest.param(
             "V_ADJ R1 ospf.interfaces.Gi1.neighbors.3.3.3.3\n", "line 1", id="a bgp rule's neighbor"
         ),
+        # The bgp rule names no interface. Read as an OSPF rule, it would give this path.
+        pytest.param(
+            "V_ADJ R1 ospf.interfaces.*.neighbors.3.3.3.3\n", "line 1", id="a bgp rule is not an OSPF rule"
+        ),
         pytest.param(f"V_ADJ R1 ospf.interfaces.{SECRET}.neighbors.2.2.2.2\n", "line 1", id="a secret"),
         pytest.param("V_ADJ R1 ospf.neighbors.9.9.9.9\n", None, id="a flat path names no interface"),
         pytest.param("V_ROUTE R1 routing.vrfs.default.routes.9.9.9.0/24\n", None, id="not an OSPF path"),
@@ -170,6 +174,19 @@ def test_an_ospf_line_no_rule_of_the_intent_gives_is_named_by_its_number_and_not
     code, err = _run(check, capsys, intent, expect)
     assert (code, err) == wanted
     assert SECRET not in err
+
+
+@pytest.mark.parametrize(
+    "rules",
+    ["", "adjacencies:\n  - {device: R1, protocol: bgp, neighbor: 2.2.2.2}\n"],
+    ids=["no adjacency rule", "a bgp rule only"],
+)
+def test_an_ospf_line_is_refused_when_the_intent_has_no_ospf_rule(check, capsys, tmp_path, rules):
+    """No rule gives the path, so no finding of that intent can have it."""
+    intent = _file(tmp_path, "intent.yaml", "intent_id: t\ndevices: [R1]\n" + rules)
+    expect = _file(tmp_path, "expect.txt", "V_ADJ R1 ospf.interfaces.Gi1.neighbors.2.2.2.2\n")
+    reason = f"does not match {intent} (no OSPF rule there gives the path at line 1)"
+    assert _run(check, capsys, intent, expect) == (2, f"check_inputs.py: {expect}: {reason}\n")
 
 
 def test_a_pair_is_matched_only_when_both_files_can_be_read(check, capsys, tmp_path):
