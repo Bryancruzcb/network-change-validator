@@ -164,17 +164,20 @@ set or a fragment offset above 0 (RFC 791, section 3.1). A fragment after the fi
 begin with a TCP or OSPF header, and the first holds only part of its segment or packet, so no
 fragment is read. Each is counted instead, and the report ends with one line for each protocol
 that had any, such as `IPv4 fragments of TCP, whatever their ports, left out because this tool
-does not put fragments together: 3 (frames 2, 3, 7)`. `bgp_pcap.py` counts fragments of TCP,
-and `link_pcap.py` those of TCP and of OSPF. A TCP fragment is counted whatever its ports, since
-a later one shows none, so the count can hold fragments that are not BGP. The frame numbers are
-Wireshark's: every frame of the file counts, from 1. The line gives the first ten and then how
-many more there are. To list them all in Wireshark, use the display filter
-`(ip.flags.mf == 1 || ip.frag_offset > 0) && ip.proto == 6 && !icmp`, with 89 in place of 6 for
-OSPF. The `!icmp` is there because an ICMP error quotes the header of the packet it reports, and
-Wireshark reads the quoted header too. On 2026-12-22 TShark 5.0.0 listed the same frames as the
-tools with this filter on two captures built for the check, with untagged and VLAN-tagged
-frames. The filter has met no lab capture. The exit code stays 0. No published capture holds a
-fragment, so the fragment line is checked on frames built in the tests only.
+does not put fragments together: 3 (frames 2, 3, 7)`. `bgp_pcap.py` counts fragments of TCP, and
+`link_pcap.py` those of TCP and of OSPF. A TCP fragment is counted whatever its ports, since a
+later one shows none, so the count can hold fragments that are not BGP. The exit code stays 0.
+The frame numbers are Wireshark's: every frame of the file counts, from 1. The line gives the
+first ten and then how many more there are. To list them all in Wireshark, use the display
+filter `(ip.flags.mf == 1 || ip.frag_offset > 0) && ip.proto == 6 && !icmp`, with 89 in place of
+6 for OSPF. The `!icmp` is there because an ICMP error quotes the header of the packet it
+reports, and Wireshark reads the quoted header too. On 2026-12-22 TShark 5.0.0 listed the same
+frames as the tools with this filter on two captures built for the check, with untagged and
+VLAN-tagged frames. On a third, it listed more than the tools count: a TCP fragment carried
+inside another IPv4 packet (IP in IP, and GRE) and one under two VLAN tags. The tools read only
+the outer IPv4 header, under one VLAN tag at most, so they count neither. The filter has met no
+lab capture. No published capture holds a fragment, so the fragment line is checked on frames
+built in the tests only.
 
 ## The OSPF dead-timer run
 

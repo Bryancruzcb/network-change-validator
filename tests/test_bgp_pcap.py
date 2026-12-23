@@ -1061,6 +1061,29 @@ def test_a_fragments_frame_number_counts_every_record_of_the_file(bgp_pcap):
     assert bgp_pcap.summarize(capture) == [f"   0.000  {KEEPALIVE_LINE}", _left_out(ANY_TCP, 2, 6, 8)]
 
 
+def test_a_fragment_in_a_tunnel_or_under_two_vlan_tags_is_not_counted(bgp_pcap):
+    """The tool reads only the outer IPv4 header, under one VLAN tag at most. A TCP fragment
+    carried inside another IPv4 packet (IP in IP, protocol 4, or GRE, protocol 47) or under two
+    tags is not read, so it is not counted. Wireshark reads through all four, so the display
+    filter in scripts/lab/README.md lists them too, as the README says. The plain fragment and
+    the one under one tag are frames 1 and 6, and only they are counted."""
+    fragment = _ipv4_frame(R1, R2, 6, bytes(40), flags_and_offset=0x2000)
+    packet = fragment[14:]  # the IPv4 packet, without its Ethernet header
+    assert len(packet) == 20 + 40
+    tagged = _ipv4_frame(R1, R2, 6, bytes(40), vlan=100, flags_and_offset=0x2000)
+    capture = _pcap(
+        [
+            (1.0, fragment),
+            (2.0, _ipv4_frame("10.0.0.1", "10.0.0.2", 4, packet)),
+            (3.0, _ipv4_frame("10.0.0.1", "10.0.0.2", 47, struct.pack("!HH", 0, 0x0800) + packet)),
+            (4.0, tagged[:12] + struct.pack("!HH", 0x8100, 200) + tagged[12:]),  # two 802.1Q tags
+            (5.0, tagged[:12] + struct.pack("!HH", 0x88A8, 200) + tagged[12:]),  # 802.1ad, then 802.1Q
+            (6.0, tagged),
+        ]
+    )
+    assert bgp_pcap.summarize(capture) == ["no TCP segments to or from port 179", _left_out(ANY_TCP, 1, 6)]
+
+
 # The seeded model test. Every flow of a case draws its sequence numbers from one window this
 # wide, so flows collide unless the flow key holds every field, and resends overlap often.
 WINDOW = 48
