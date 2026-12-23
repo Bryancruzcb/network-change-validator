@@ -22,6 +22,7 @@ import sys
 from collections import Counter
 from copy import deepcopy
 from dataclasses import replace
+from datetime import datetime
 
 import pytest
 import yaml
@@ -954,6 +955,89 @@ def test_the_2026_12_22_note_gives_each_capture_time_and_each_change_falls_betwe
             at = stamp.split()[5]
             assert f"07:{change}" < at < times[f"{run}/post"][0] and at in text, run
     assert times["r3-ssh/console"][-1] < times["r3-ssh/ssh"][0]
+
+
+def test_live_md_says_how_long_a_device_took_to_read_in_the_2026_12_22_captures(root):
+    """docs/LIVE.md gives the shortest and the longest read of one device and the pause before the next
+    one. Both come from `captured` in the session's 23 device captures."""
+    took, pauses = [], []
+    for capture in _captures_1222(root):
+        read = json.loads((capture / "SOURCE.json").read_text(encoding="utf-8"))["captured"].values()
+        moments = [[datetime.fromisoformat(when[edge]) for edge in ("start", "end")] for when in read]
+        took += [(end - start).total_seconds() for start, end in moments]
+        pauses += [(later[0] - sooner[1]).total_seconds() for sooner, later in itertools.pairwise(moments)]
+    assert len(took) == 23 and set(pauses) == {10, 11}
+    assert (
+        f"In them a device took {min(took):.0f} to {max(took):.0f} seconds to read, the next one began"
+        " about 10 seconds after it"
+    ) in _one_line(root / "docs" / "LIVE.md")
+
+
+def _config_lines(root, lab):
+    """Each device's running configs in one day's captures: a list of lines for each capture of it."""
+    configs = {}
+    for path in sorted((root / "fixtures" / lab).glob("*/*/config.json")):
+        for device, record in json.loads(path.read_text(encoding="utf-8")).items():
+            configs.setdefault(device, []).append(record["running"].splitlines())
+    return configs
+
+
+def _lines_not_in(configs, others):
+    """The lines of these configs that none of the others holds, but for the size and the stamp."""
+    known = {line for config in others for line in config}
+    moving = ("Current configuration : ", "! Last configuration change at ")
+    return {
+        line for config in configs for line in config if line not in known and not line.startswith(moving)
+    }
+
+
+def test_the_2026_12_22_note_counts_the_config_texts_and_names_each_line_no_earlier_config_holds(root):
+    """What SOURCE.md says reading the configs found, held to the configs. The 23 hold nine texts. Set
+    against every config published before for the same router, the lines that are new besides the size
+    and the stamp are four on R1 and five on R3, and labctl.py's tunnel lines and cml_lab.py's day-0
+    configuration hold each of them. One line of R3's 2026-12-20 config is gone, and R3's stamp is the
+    same in every capture of it."""
+    note = _one_line(root / "fixtures" / LAB_1222 / "SOURCE.md")
+    now = _config_lines(root, LAB_1222)
+    texts = {device: len({tuple(config) for config in configs}) for device, configs in now.items()}
+    assert (sum(map(len, now.values())), texts) == (23, {"R1": 6, "R2": 2, "R3": 1})
+    word = COUNT_WORDS
+    assert (
+        f"The 23 texts are {word[sum(texts.values())]} different ones: {word[texts['R1']]} of R1,"
+        f" {word[texts['R2']]} of R2, and {word[texts['R3']]} of R3."
+    ) in note
+    earlier = {}
+    for day in sorted((root / "fixtures").glob("lab-*")):
+        if day.name != LAB_1222:
+            for device, configs in _config_lines(root, day.name).items():
+                earlier.setdefault(device, []).extend(configs)
+    new = {device: _lines_not_in(configs, earlier[device]) for device, configs in now.items()}
+    assert new == {
+        "R1": {
+            "interface Tunnel100",
+            " ip address 172.16.100.1 255.255.255.252",
+            " tunnel source Ethernet0/0",
+            " tunnel destination 1.1.1.2",
+        },
+        "R2": set(),
+        "R3": {
+            "vrf definition NCV-MGMT",
+            "ip domain name ncv.example",
+            " vrf forwarding NCV-MGMT",
+            " ip address 10.10.20.190 255.255.255.0",
+            "ip route vrf NCV-MGMT 0.0.0.0 0.0.0.0 10.10.20.254",
+        },
+    }
+    assert "Against each router's configs published before this session, the new lines are" in note
+    sent_to_r1 = _load_script(root, "labctl.py").tunnel_setup_lines()
+    day0 = _load_script(root, "cml_lab.py").cat8000v_day0("made-up", "GigabitEthernet1")
+    assert {line.strip() for line in new["R1"]} <= set(sent_to_r1)
+    assert {line.strip() for line in new["R3"]} <= {line.strip() for line in day0}
+    assert _lines_not_in(_config_lines(root, LAB_1220)["R3"], now["R3"]) == {" length 0"}
+    assert "R3 also has one line fewer than on 2026-12-20, ` length 0` under `line vty 0 4`." in note
+    (stamp,) = {line for config in now["R3"] for line in config if line.startswith("! Last configuration")}
+    captures = word[len(now["R3"])]
+    assert f"R3's config stamp, {stamp.split()[5]} UTC, is the same in all {captures} captures of it." in note
 
 
 # The oper_status rule, replayed on the published captures. Most recorded intents name no status (see

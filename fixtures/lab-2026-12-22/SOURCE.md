@@ -225,8 +225,8 @@ A short session followed, from 23:49 to 23:55 PT: `bash scripts/lab/run-session.
 `7f8dc2c`. That commit holds PR #53, which changes how `ncv` connects through a console server, and this
 was its first start on real routers. The admin-state run gave the same three findings, the same note, and
 the same two reasons, with exits 0, 1, and 0. Its captures are not published and it is not counted as a
-run here: it repeated a run an hour old, and its result was known. What it showed of the connect is in
-`docs/LIVE.md`, under "Collection behavior".
+run here: it repeated a run begun 41 minutes before, and its result was known. What it showed of the
+connect is in `docs/LIVE.md`, under "Collection behavior".
 
 ## The console extracts
 
@@ -278,12 +278,13 @@ capture:
 
 Then every config was read. The 23 texts are nine different ones: six of R1, two of R2, and one of R3. R3's
 and one each of R1's and R2's were read line by line, and the others by their difference from those. Against
-the configs published on 2026-12-20, the new lines are the size and stamp lines; on R1 the four lines of
-Tunnel100; and on R3 the VRF NCV-MGMT, the domain name `ncv.example`, GigabitEthernet2's VRF and address,
-and the VRF's default route to 10.10.20.254. But for the size and the stamp, the scripts in this repository
-sent all of them. R3 also has one line fewer than on 2026-12-20, ` length 0` under `line vty 0 4`. Nothing
-here explains that, and no claim rests on it. The RSA key is not in a running config. The sanitizer needed no
-new rule. The `raw/` directory the collector writes is not included. No packet capture was taken.
+each router's configs published before this session, the new lines are the size and stamp lines; on R1 the
+four lines of Tunnel100; and on R3 the VRF NCV-MGMT, the domain name `ncv.example`, GigabitEthernet2's VRF
+and address, and the VRF's default route to 10.10.20.254. But for the size and the stamp, the scripts in this
+repository sent all of them. R3 also has one line fewer than on 2026-12-20, ` length 0` under `line vty 0 4`.
+Nothing here explains that, and no claim rests on it. `tests/test_lab_evidence.py` holds the count of texts
+and these lines to the configs. The RSA key is not in a running config. The sanitizer needed no new rule. The
+`raw/` directory the collector writes is not included. No packet capture was taken.
 
 ## What this does not establish
 

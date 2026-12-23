@@ -618,7 +618,7 @@ Real routers have met this setting at a healthy console only. On 2026-12-22, fro
 Pacific time, a short session ran `probe admin-state` at `7f8dc2c`, the first start on real routers
 with the patterns added. `ncv` made six console connects in it, to R1 and R2 for each of three
 captures. Each showed one prompt after the escape line, and Unicon went on 3.0 to 3.3 seconds after
-it started `ssh`. In the session an hour earlier, without the added patterns, `ncv`'s 22 console
+it started `ssh`. In the session of 23:07 to 23:34, without the added patterns, `ncv`'s 22 console
 connects took 3.0 to 3.2 seconds. So a healthy console connected as before. No router was at a
 guarded prompt, so the held return itself has met no device. The run gave the three findings, the
 note, and the two reasons of the published one, and its captures are not published. These times were
