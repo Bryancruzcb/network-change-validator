@@ -20,7 +20,8 @@ The intent was merged in PR #16, and its rules have not changed since. The expec
 merged in PR #16, and PR #25 rewrote its two OSPF lines to the by-interface paths. PR #25 was
 merged at 17:21 PT, an hour and a half before the session began; it changed where the two OSPF
 findings are reported, not which findings were predicted. Only the header comments of the two
-files were reworded when they were placed here. The change comparison gave exactly the findings
+files were reworded: when they were placed here, and once more on 2026-12-22, because PR #32 had
+changed the next run's files that they point to. The change comparison gave exactly the findings
 of the expect file. The match is on the findings only. The comments beside the findings in the
 expect file are the prediction's reasons as written before the run; this note says which of
 them the capture shows. The synthetic fixtures in `fixtures/pre` and `fixtures/post` are

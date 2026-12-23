@@ -780,7 +780,7 @@ interface also appears in R3's OSPF line of
 `scripts/lab/expect-second-platform-<platform>.txt`, so a corrected interface goes there too, or
 the rerun exits 3; a test checks that each OSPF line names the interface its intent does. Every
 platform's intent in `scripts/lab` may be corrected the same way before a run, never after one.
-The recorded intents under `fixtures/` are evidence and stay as they are.
+The recorded intents under `fixtures/` are evidence: their rules stay as they are.
 
 Predicted findings, pinned on synthetic snapshots in `tests/test_lab_scripts.py` and merged with
 the script and the intent before the run (PR #16; PR #25 then rewrote the Catalyst 8000V
@@ -1446,7 +1446,8 @@ first published with its intent copied, as step 4 says.
    `regen_summaries.py` exits 2 naming it. If the run's log holds a "no packet timeline" or "no
    packet summary" step, that file is not a summary: do not copy it.
 4. Keep the run's intent and expect file next to its evidence, their rules and findings
-   unchanged; only the header comments change, to say which run used them. For the
+   unchanged; only the header comments change, to say which run used them, or later to correct a
+   sentence that a newer change made out of date. For the
    second-platform run, copy both: `scripts/lab` holds the next run's intent and prediction,
    the run script keeps reading both there, and nothing is repointed after a run. For a run
    whose intent is still in `scripts/lab`, and whose next prediction names no rule that intent

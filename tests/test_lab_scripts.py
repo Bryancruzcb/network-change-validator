@@ -2585,6 +2585,33 @@ def test_the_next_cat8000v_prediction_holds_the_recorded_runs_findings_and_r1s_s
     assert _expected(root, *NEXT, name) == sorted([*_expected(root, *RECORDED_1219, name), NEXT_V_OPER])
 
 
+def _header(root, place, name):
+    """The comment lines at the top of a file, joined into one line."""
+    text = root.joinpath(*place, name).read_text(encoding="utf-8")
+    return " ".join(line[1:].strip() for line in re.match(r"(?:#.*\n)*", text).group().splitlines())
+
+
+def test_the_recorded_second_platform_headers_leave_the_next_runs_files_to_their_own_headers(root):
+    """Each recorded file's header once said what the next run's file held "today", and PR #32
+    made that false. Each now says what was so when its run was recorded and what PR #32 added,
+    and points at the next run's file for the rest. That file's own header names the recorded
+    one, so the pointer leads somewhere. The tests above hold the difference itself."""
+    draft = _header(root, NEXT, "intent-second-platform-nxosv9000.yaml")
+    for platform, place in RECORDED_SECOND_PLATFORM.items():
+        name = f"intent-second-platform-{platform}.yaml"
+        header = _header(root, place, name)
+        assert "this file differs from it only" not in header
+        assert "When this run was recorded, this file differed from it only in those two strings." in header
+        assert "That file's header says how the recorded intents differ from it." in header
+        assert "/".join((*place, name)) in draft
+    name = "expect-second-platform-cat8000v.txt"
+    header = _header(root, RECORDED_1219, name)
+    assert "today" not in header
+    assert "It held the same findings when this copy was made." in header
+    assert "Its own header says what it holds now." in header
+    assert "/".join((*RECORDED_1219, name)) in _header(root, NEXT, name)
+
+
 def test_the_second_platform_stop_message_names_the_prediction_to_correct_with_the_intent(root):
     """A wrong R3 interface string in a draft intent is also in R3's OSPF line of that platform's
     prediction, so correcting the intent alone would make the rerun exit 3."""

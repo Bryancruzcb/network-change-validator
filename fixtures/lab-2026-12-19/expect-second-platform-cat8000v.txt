@@ -7,8 +7,9 @@
 # everything after a # are ignored.
 #
 # This file is the recorded run's prediction, and tests/test_lab_evidence.py holds it to the
-# recorded captures. The next run's prediction is scripts/lab/expect-second-platform-cat8000v.txt,
-# which today holds the same findings.
+# recorded captures. The next run's prediction is scripts/lab/expect-second-platform-cat8000v.txt.
+# It held the same findings when this copy was made. PR #32 then gave it one more: R1's
+# Ethernet0/3 no longer up. Its own header says what it holds now.
 #
 # Nine findings, on the assumption that R3's interface stays up when R1 shuts its own end (CML
 # does not pass carrier across a link). If it goes down too, R3 also loses its connected
