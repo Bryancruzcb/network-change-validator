@@ -651,10 +651,10 @@ def test_a_counter_above_zero_is_read_as_a_number():
 
 def test_a_port_the_change_disabled_keeps_its_counters(capture):
     """The prediction in scripts/lab/srlinux leans on this: with no counters the run would give
-    V_ERR findings too."""
-    for device in ("srl1", "srl2"):
+    V_ERR findings too. The whole record is held: the two differ in the admin state alone."""
+    for device, enabled in (("srl1", False), ("srl2", True)):
         record = capture["post"]["interface"][device]["interfaces"]["ethernet-1/1"]
-        assert (record["oper_status"], record["in_errors"], record["crc"]) == ("down", 0, 0)
+        assert record == {"oper_status": "down", "enabled": enabled, "in_errors": 0, "crc": 0}
 
 
 def test_the_admin_state_tells_the_port_the_change_disabled_from_the_far_end(capture):
