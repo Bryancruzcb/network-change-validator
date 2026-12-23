@@ -44,6 +44,7 @@ import re
 
 import pytest
 import yaml
+from built_captures import STAGES, admin_state
 
 from ncv.cli import main
 from ncv.intent import load_intent
@@ -2243,6 +2244,35 @@ def test_reset_after_the_second_platform_run_removes_bgp_ospf_and_returns_ethern
     assert labctl.reset_lines("\n".join(_r3_run_config([" shutdown"]))) == undo
 
 
+def test_labctl_setup_tunnel_lines_for_r1(root):
+    labctl = _load_script(root, "labctl.py")
+    assert labctl.tunnel_setup_lines() == [
+        "interface Tunnel100",
+        "ip address 172.16.100.1 255.255.255.252",
+        "tunnel source Ethernet0/0",
+        "tunnel destination 1.1.1.2",
+        "no shutdown",
+    ]
+
+
+def test_reset_after_the_admin_state_run_undoes_the_shutdown_and_removes_the_tunnel(root, tmp_path):
+    """From R1's config before the change and after it: the published 2026-09-12 one with the tunnel
+    added, which is made up. Another tunnel stays, and R2 needs nothing."""
+    labctl = _load_script(root, "labctl.py")
+    run = admin_state(root, tmp_path)
+    configs = {
+        stage: json.loads((run / stage / "config.json").read_text(encoding="utf-8")) for stage in STAGES
+    }
+    lines = {stage: labctl.reset_lines(config["R1"]["running"]) for stage, config in configs.items()}
+    assert lines == {
+        "pre": ["no interface Tunnel100"],
+        "post": ["interface Ethernet0/1", "no shutdown", "no interface Tunnel100"],
+        "restored": ["no interface Tunnel100"],
+    }
+    assert [labctl.reset_lines(config["R2"]["running"]) for config in configs.values()] == [[], [], []]
+    assert labctl.reset_lines("interface Tunnel1\n tunnel source Ethernet0/0\n") == []
+
+
 @pytest.mark.parametrize(
     ("script", "expected", "expect_dir"),
     [
@@ -2853,6 +2883,73 @@ def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the
         assert root.joinpath(*_second_platform_expect(platform)).is_file()
 
 
+def test_the_admin_state_run_adds_the_tunnel_shuts_ethernet0_1_and_removes_the_tunnel_last(root):
+    text = (root / "scripts" / "lab" / "run-admin-state.sh").read_text(encoding="utf-8")
+    assert "It is prepared and has not run:" in text.splitlines()[1]
+    steps = [
+        "lab_init admin-state",
+        "\nlab_reset\n",
+        "ctl setup-tunnel ",
+        "ctl wait-tunnel-up 60 ",
+        "snap pre ",
+        'compare pre pre baseline; rc=$?\nexpect_exit baseline 0 "$rc"',
+        "ctl shut ",
+        "ctl wait-tunnel-down 60 ",
+        "snap post ",
+        'compare pre post change; expect_exit change 1 "$?"',
+        'expect_findings change "$out-change" scripts/lab/expect-admin-state.txt',
+        "ctl noshut ",
+        "snap restored ",
+        'compare pre restored restored; expect_exit restored 0 "$?"',
+        "\nctl reset ",
+        "\nlab_finish\n",
+    ]
+    positions = [text.index(step) for step in steps]
+    assert positions == sorted(positions)
+    assert "features=routing,interface\n" in text
+    assert "\nintent=scripts/lab/intent-admin-state.yaml\n" in text
+    # one operator command is the whole change: the tunnel is set up and never touched again
+    assert re.findall(r"^ctl (\S+)", text, re.M) == [
+        "setup-tunnel",
+        "wait-tunnel-up",
+        "shut",
+        "wait-tunnel-down",
+        "noshut",
+        "wait-tunnel-up",
+        "reset",
+    ]
+    # the undo it names is the one change.sh has
+    change = (root / "scripts" / "lab" / "change.sh").read_text(encoding="utf-8")
+    assert "run scripts/lab/change.sh undo," in text and "\n  undo) cmd=noshut ;;\n" in change
+
+
+TUNNEL_PLACES = (
+    "README.md",
+    "docs/LIVE.md",
+    "docs/EXPLAIN.md",
+    *(
+        f"scripts/lab/{name}"
+        for name in (
+            "README.md",
+            "labctl.py",
+            "run-admin-state.sh",
+            "intent-admin-state.yaml",
+            "expect-admin-state.txt",
+        )
+    ),
+)
+
+
+def test_the_tunnel_is_never_called_a_failed_link(root):
+    """R2 has no end for Tunnel100 and no packet crosses it. What the run is to show is a GRE tunnel
+    that lost its route to its destination, and every place says that or says less."""
+    for name in TUNNEL_PLACES:
+        text = " ".join((root / name).read_text(encoding="utf-8").replace("#", " ").split())
+        for sentence in re.split(r"(?<=[.:;])\s", text):
+            if "tunnel" in sentence.lower() and "failed link" in sentence:
+                assert "not a failed link" in sentence, (name, sentence)
+
+
 # run-session.sh runs the scripts that source _lib.sh after asking for the logins once. Its
 # `case` is the one place a session name meets its script, so a run added here and forgotten there
 # would never run.
@@ -2862,6 +2959,7 @@ BRANCH_RUNS = (
     "run-ospf-deadtimer.sh",
     "run-ibgp.sh",
     "run-bgp-vrf.sh",
+    "run-admin-state.sh",
     "run-ssh-path.sh",
     "run-second-platform.sh",
 )
@@ -2883,6 +2981,7 @@ def test_every_session_name_names_a_script_that_exists_and_every_lib_sh_run_has_
         "ospf-deadtimer",
         "ibgp",
         "bgp-vrf",
+        "admin-state",
         "ssh-path",
         "second-platform:*",
         "reset",
@@ -2909,7 +3008,7 @@ def test_each_run_script_that_takes_no_arguments_says_so_before_anything_else(ro
     lab = root / "scripts" / "lab"
     start = '\nset -uo pipefail\nhere=$(cd "$(dirname "$0")" && pwd)\n. "$here/_lib.sh"\n'
     start += 'lab_takes_no_arguments "$@"\n'
-    for script in ("probe.sh", "run-ospf-deadtimer.sh", "run-ibgp.sh", "run-bgp-vrf.sh", "run-ssh-path.sh"):
+    for script in (name for name in BRANCH_RUNS if name != "run-second-platform.sh"):
         text = (lab / script).read_text(encoding="utf-8")
         assert text[text.index("\nset -uo pipefail\n") :].startswith(start), script
 
@@ -3012,7 +3111,12 @@ def test_the_readme_names_the_runs_that_can_be_pointed_at_the_ssh_testbed(root):
     through_lib = {
         name for name, text in scripts.items() if '. "$here/_lib.sh"' in text and "NCV_TESTBED=" not in text
     }
-    assert through_lib == {"run-ospf-deadtimer.sh", "run-ibgp.sh", "run-bgp-vrf.sh"}
+    assert through_lib == {
+        "run-ospf-deadtimer.sh",
+        "run-ibgp.sh",
+        "run-bgp-vrf.sh",
+        "run-admin-state.sh",
+    }
     readme = (lab / "README.md").read_text(encoding="utf-8")
     section = " ".join(readme[readme.index("## The SSH path") :].split("\nThe steps:")[0].split())
     pointable = section[section.index("With that file in place") : section.index("No run has gone over SSH")]
@@ -3091,6 +3195,30 @@ def test_each_readme_prediction_table_names_the_findings_in_its_expect_file(root
         assert COUNT_WORDS.get(count.group(1)) == len(expected), count.group(1)
 
 
+def test_the_readmes_admin_state_table_is_the_expect_file(root):
+    """The three findings, in the change row, and the reasons under the table, word for word."""
+    check = _load_script(root, "check_findings.py")
+    path = root.joinpath(*NEXT, "expect-admin-state.txt")
+    text = path.read_text(encoding="utf-8")
+    readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
+    section = readme[readme.index("## The admin-state run") :]
+    section = section[: section.index("\n## ", 1)]
+    rows = [line.split(" | ")[1:] for line in section.splitlines() if line.startswith("| pre vs")]
+    assert [row[0] for row in rows] == ["0", "1", "0"]
+    assert rows[0][1] == rows[2][1] == "none |"
+    change = re.sub(r"[`|]", "", rows[1][1])
+    assert change.startswith("three: ")
+    assert sorted(change.strip().removeprefix("three: ").split("; ")) == [
+        " ".join(finding) for finding in _expected(root, *NEXT, path.name)
+    ]
+    reasons = [" ".join(line[4:]) for line in check.parse_expected_reasons(text, path.name)]
+    assert len(reasons) == 2
+    for reason in reasons:
+        assert f"    {reason}\n" in section
+    assert "`NOTE R1 config +1 -0`" in section
+    assert check.parse_expected_notes(text, path.name) == {("NOTE", "R1", "config", "+1", "-0")}
+
+
 def _indented_blocks(text):
     """The README's indented code blocks, each as its lines with the four-space indent removed."""
     blocks, current = [], []
@@ -3117,6 +3245,7 @@ def test_each_configuration_block_in_the_readme_is_what_its_builder_sends(root):
         labctl.ibgp_setup_lines("R1"),
         labctl.vrf_setup_lines("R1"),
         labctl.r3_link_lines(),
+        labctl.tunnel_setup_lines(),
     ):
         assert [line for line in lines if line != "exit"] in stripped, lines[0]
     day0 = cml.redact(cml.day0_config("nxosv9000", "not-a-real-password"), "not-a-real-password")
@@ -3410,6 +3539,25 @@ NOT_YET_CAPTURED = {
     ],
     "scripts/lab/srlinux/README.md": ["No recorded run has shown either ending yet."],
 }
+
+
+# Where the repository says that the admin-state run is prepared and has not run. Its first published
+# run makes each of these false.
+ADMIN_STATE_CAVEATS = {
+    "scripts/lab/run-admin-state.sh": ["in one command. It is prepared and has not run:"],
+    "scripts/lab/intent-admin-state.yaml": ["This intent has not run in a lab."],
+    "scripts/lab/expect-admin-state.txt": ["This prediction has not run in a lab, and no capture holds a"],
+    "scripts/lab/labctl.py": ["This has not run on a device."],
+    "scripts/lab/run-session.sh": ["run-admin-state.sh: it has not run in a lab"],
+    "scripts/lab/README.md": ["The admin-state run has not run"],
+    "README.md": ["The admin-state run has not run"],
+    "docs/LIVE.md": ["The admin-state run has not run"],
+}
+
+
+@pytest.mark.parametrize("name", sorted(ADMIN_STATE_CAVEATS))
+def test_the_sweep_finds_each_sentence_the_first_admin_state_run_makes_false(root, name):
+    _assert_the_sweep_finds(root, name, ADMIN_STATE_CAVEATS[name])
 
 
 @pytest.mark.parametrize("name", sorted(NOT_YET_CAPTURED))

@@ -632,6 +632,9 @@ This was read in Genie 26.8's source, and its parsers were run on status lines m
 No recorded run holds the field yet: `ncv` began to store it after the last one.
 A capture made before that has no `enabled` and loads as before. The policy details in the
 root README say how a `V_OPER` reason reads it.
+The admin-state run has not run. It is prepared to put both values in one capture of R1, `false` on an
+interface the operator shuts and `true` on a tunnel that loses its route to its destination
+([scripts/lab](../scripts/lab/README.md)).
 
 `SOURCE.json` also says, under `captured`, when each device was read. The times here are made up:
 

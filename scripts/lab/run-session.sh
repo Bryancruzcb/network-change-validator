@@ -42,6 +42,7 @@
 #   ospf-deadtimer              run-ospf-deadtimer.sh
 #   ibgp                        run-ibgp.sh
 #   bgp-vrf                     run-bgp-vrf.sh
+#   admin-state                 run-admin-state.sh: it has not run in a lab, so it is in no default
 #   ssh-path                    run-ssh-path.sh: only once the probe says port 22 answers
 #   second-platform:<platform>  run-second-platform.sh <platform>: only once the probe says R1
 #                               Ethernet0/3 is free and the platform has an image
@@ -88,8 +89,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 usage() {
   cat >&2 <<'EOF'
 usage: run-session.sh [name ...]
-names: probe, ospf-deadtimer, ibgp, bgp-vrf, ssh-path, second-platform:<platform>, reset,
-  remove-r3, enable-retry
+names: probe, ospf-deadtimer, ibgp, bgp-vrf, admin-state, ssh-path,
+  second-platform:<platform>, reset, remove-r3, enable-retry
   with no names: probe ospf-deadtimer ibgp bgp-vrf reset
   ssh-path needs the probe to say the management addresses answer on port 22, and
   testbeds/lab-ssh.yaml; second-platform:<platform> (nxosv9000, cat8000v, or iosv) needs the
@@ -108,6 +109,7 @@ session_script() {
     ospf-deadtimer) echo "run-ospf-deadtimer.sh" ;;
     ibgp) echo "run-ibgp.sh" ;;
     bgp-vrf) echo "run-bgp-vrf.sh" ;;
+    admin-state) echo "run-admin-state.sh" ;;
     ssh-path) echo "run-ssh-path.sh" ;;
     second-platform:*) echo "run-second-platform.sh ${1#second-platform:}" ;;
     reset) echo "labctl.py reset" ;;

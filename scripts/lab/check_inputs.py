@@ -92,7 +92,9 @@ def unmatched_ospf_lines(intent: Intent, lines: list[tuple[int, check_findings.L
     return [
         number
         for number, (first, *rest) in lines
-        if first != "NOTE" and rest[1].startswith("ospf.interfaces.") and tuple(rest) not in given
+        if first not in check_findings.MARKS
+        and rest[1].startswith("ospf.interfaces.")
+        and tuple(rest) not in given
     ]
 
 

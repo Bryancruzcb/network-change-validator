@@ -1,4 +1,5 @@
-"""Check a lab comparison's findings, and its notes, against the prediction written before the run.
+"""Check a lab comparison's findings, their reasons, and its notes against the prediction written
+before the run.
 
 A comparison that exits 1 has found something, but not necessarily what the run predicted:
 one V_ADJ in place of two, or an extra V_DRIFT, exits 1 all the same. So each run that
@@ -31,10 +32,21 @@ config counts for one device, are both accepted, and no report matches such a fi
 the notes are not predicted: the mark that a counters rule names an interface, which comes from
 the intent alone, and which snapshot lacks a device's data.
 
+A finding is compared by its policy, device, and path, and its reason is not read. A line whose
+first word is WHY gives the reason of one finding the same file predicts, word for word:
+
+  WHY <policy> <device> <path> <the reason, word for word>
+
+The reason is the finding's `why` in report.json. Runs of spaces count as one, and a reason that
+holds a `#` cannot be written. A finding with no WHY line may have any reason. One that is missing
+gets its own `missing:` line and none for its reason. Two WHY lines for one finding are both
+accepted, and no report matches such a file.
+
 Exit 0 when the report's (policy_id, device, path) set equals the file's and, when the file holds
-NOTE lines, its set of notes does too; 1 when one does not (each difference printed as a
-`missing:` or `unexpected:` line), and 2 on bad usage or input that cannot be read. Standard
-library only, and outside ncv like the rest of scripts/lab.
+NOTE lines, its set of notes does too, and each reason the file gives is the one in the report; 1
+when one is not (each difference printed as a `missing:` or `unexpected:` line), and 2 on bad usage
+or input that cannot be read. On a match of a file with WHY lines, a second line counts them.
+Standard library only, and outside ncv like the rest of scripts/lab.
 
 Usage:
   check_findings.py <report.json> <expected file>
@@ -53,6 +65,8 @@ USAGE = "usage: check_findings.py <report.json> <expected file>"
 
 FINDING_LINE = "'<policy> <device> <path>'"
 NOTE_LINE = "a NOTE line in a form check_findings.py lists"
+WHY_LINE = "'WHY <policy> <device> <path> <the reason, word for word>' for a finding this file predicts"
+MARKS = ("NOTE", "WHY")  # the first word of a line that is not a finding
 
 Finding = tuple[str, str, str]
 Line = tuple[str, ...]  # the fields of one line of an expected file; a note's first is NOTE
@@ -76,9 +90,9 @@ class BadLine(ValueError):
 
 def read_lines(text: str, source: str) -> list[tuple[int, Line]]:
     """Each line of an expected file that predicts something: its number and its fields. A line
-    that, once its comment is cut off, is neither exactly three fields nor a note in a known form
-    is refused with its file and line number, so a typo cannot quietly turn into a prediction
-    nobody meant."""
+    that, once its comment is cut off, is neither exactly three fields, nor a note in a known form,
+    nor the reason of a finding the file predicts is refused with its file and line number, so a
+    typo cannot quietly turn into a prediction nobody meant."""
     lines = []
     for number, raw in enumerate(text.splitlines(), start=1):
         fields = tuple(raw.split("#", 1)[0].split())
@@ -87,20 +101,32 @@ def read_lines(text: str, source: str) -> list[tuple[int, Line]]:
         if fields[0].upper() == "NOTE":  # `note R1 unlisted` would pass for a finding
             if not _NOTE.fullmatch(" ".join(fields)):
                 raise BadLine(source, number, NOTE_LINE, raw.strip())
+        elif fields[0].upper() == "WHY":
+            if fields[0] != "WHY" or len(fields) < 5:
+                raise BadLine(source, number, WHY_LINE, raw.strip())
         elif len(fields) != 3:
             raise BadLine(source, number, FINDING_LINE, raw.strip())
         lines.append((number, fields))
+    predicted = {fields for _, fields in lines if fields[0] not in MARKS}
+    for number, fields in lines:
+        if fields[0] == "WHY" and fields[1:4] not in predicted:
+            raise BadLine(source, number, WHY_LINE, " ".join(fields))
     return lines
 
 
 def parse_expected(text: str, source: str) -> frozenset[Finding]:
     """The findings an expected file names."""
-    return frozenset(fields for _, fields in read_lines(text, source) if fields[0] != "NOTE")
+    return frozenset(fields for _, fields in read_lines(text, source) if fields[0] not in MARKS)
 
 
 def parse_expected_notes(text: str, source: str) -> frozenset[Line]:
     """The notes an expected file names. None at all when it predicts findings only."""
     return frozenset(fields for _, fields in read_lines(text, source) if fields[0] == "NOTE")
+
+
+def parse_expected_reasons(text: str, source: str) -> frozenset[Line]:
+    """The reasons an expected file gives, each in the fields of its WHY line."""
+    return frozenset(fields for _, fields in read_lines(text, source) if fields[0] == "WHY")
 
 
 def report_findings(report: object, source: str) -> frozenset[Finding]:
@@ -119,6 +145,19 @@ def _of(kind: type, value: object) -> Any:
     if type(value) is not kind:
         raise TypeError(f"expected {kind.__name__}")
     return value
+
+
+def report_reasons(report: Any, source: str, findings: frozenset[Finding]) -> frozenset[Line]:
+    """The reason of each of `findings` in a report that report_findings has read, in the fields a
+    WHY line has."""
+    try:
+        return frozenset(
+            ("WHY", *finding, *_of(str, row["why"]).split())
+            for row in report["findings"]
+            if (finding := (row["policy_id"], row["device"], row["path"])) in findings
+        )
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"{source}: a finding's why is not text") from error
 
 
 def report_notes(report: object, source: str) -> frozenset[Line]:
@@ -177,13 +216,21 @@ def main(argv: list[str] | None = None) -> int:
         expected = parse_expected(text, str(expected_path))
         expected_notes = parse_expected_notes(text, str(expected_path))
         got_notes = report_notes(report, str(report_path)) if expected_notes else frozenset()
+        reasons = parse_expected_reasons(text, str(expected_path))
+        named = frozenset(line[1:4] for line in reasons) & got  # a missing finding has its own line
+        reasons = frozenset(line for line in reasons if line[1:4] in named)
+        got_reasons = report_reasons(report, str(report_path), named)
     except json.JSONDecodeError as error:
         print(f"check_findings.py: {report_path}: not JSON: {error}", file=sys.stderr)
         return 2
     except ValueError as error:
         print(f"check_findings.py: {error}", file=sys.stderr)
         return 2
-    lines = differences(got, expected) + differences(got_notes, expected_notes)
+    lines = [
+        *differences(got, expected),
+        *differences(got_notes, expected_notes),
+        *differences(got_reasons, reasons),
+    ]
     for line in lines:
         print(line)
     found, predicted = f"{len(got)} findings", f"{len(expected)}"
@@ -194,6 +241,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{found} in {report_path}; {expected_path} predicts {predicted}")
         return 1
     print(f"{found}, as {expected_path} predicts")
+    if reasons:
+        print(f"{len(reasons)} reason{'' if len(reasons) == 1 else 's'}, word for word as predicted")
     return 0
 
 

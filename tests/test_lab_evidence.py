@@ -941,15 +941,16 @@ def test_only_the_2026_12_20_intent_names_an_oper_status_and_only_its_prediction
             assert "V_OPER" not in text and "oper_status" not in text, path
 
 
-def test_the_next_second_platform_runs_predict_r1s_status_and_no_other_run_predicts_one(root):
+def test_the_next_second_platform_runs_predict_r1s_status_and_only_admin_state_does_too(root):
     """The three intents prepared in scripts/lab for the next second-platform runs each hold one
     status rule, R1 Ethernet0/3 wanting up, on the rule that also checks its counters. R3's rule
     names no status: R3's records on NX-OS may carry none. Each of their predictions holds that
     one V_OPER line, and the next OSPF dead-timer and iBGP predictions hold none. The cat8000v
     prediction ran on a device on 2026-12-20 and gave its V_OPER. The iosv and nxosv9000 ones
-    have not run on a device: they are checked by replay and on synthetic snapshots only."""
+    have not run on a device: they are checked by replay and on synthetic snapshots only. The
+    admin-state run predicts two of its own, and tests/test_next_runs.py holds those."""
     lab = root / "scripts" / "lab"
-    prepared = sorted(lab.glob("intent-*.yaml"))
+    prepared = sorted(set(lab.glob("intent-*.yaml")) - {lab / "intent-admin-state.yaml"})
     assert [path.name for path in prepared] == [
         f"intent-second-platform-{platform}.yaml" for platform in ("cat8000v", "iosv", "nxosv9000")
     ]
@@ -958,7 +959,7 @@ def test_the_next_second_platform_runs_predict_r1s_status_and_no_other_run_predi
         statuses = [(rule.device, rule.name, rule.oper_status, rule.counter_limits) for rule in rules]
         assert statuses[0] == ("R1", "Ethernet0/3", "up", (0, 0)), path
         assert [(device, wanted) for device, _, wanted, _ in statuses[1:]] == [("R3", None)], path
-    expects = sorted(lab.glob("expect-*.txt"))
+    expects = sorted(set(lab.glob("expect-*.txt")) - {lab / "expect-admin-state.txt"})
     assert len(expects) + len(sorted((root / "fixtures").glob("lab-*/expect-*.txt"))) == 11
     check = _load_script(root, "check_findings.py")
     for path in expects:
@@ -1087,12 +1088,13 @@ def test_each_next_predictions_notes_are_the_ones_its_recorded_captures_replay_t
 
 
 def test_the_next_nxosv9000_prediction_holds_no_note_and_every_other_next_one_does(root):
-    """No NX-OS capture exists, so nothing says what R3's notes would be."""
+    """No NX-OS capture exists, so nothing says what R3's notes would be. The admin-state run has no
+    recorded captures to replay either: tests/test_next_runs.py checks its one note."""
     check = _load_script(root, "check_findings.py")
     names = [path.stem.removeprefix("expect-") for path in (root / "scripts" / "lab").glob("expect-*.txt")]
     without = [name for name in names if not _next_notes(root, check, name)]
     assert without == ["second-platform-nxosv9000"]
-    assert {name for name, *_ in NEXT_NOTES} == set(names) - set(without)
+    assert {name for name, *_ in NEXT_NOTES} == set(names) - {*without, "admin-state"}
 
 
 # What the report's "Not checked by this intent" section counts on each published run, from a count

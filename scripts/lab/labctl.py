@@ -34,6 +34,9 @@ Usage, with the logins in the NCV_* environment (the run-*.sh scripts prompt for
   labctl.py wait-r3-up [seconds]      poll R1 until R3 is its OSPF neighbor FULL and BGP peer with a prefix
   labctl.py wait-r3-down [seconds]    poll R1 until R3 is neither its OSPF neighbor FULL nor its BGP peer
   labctl.py r3-shut | r3-noshut       shutdown / no shutdown on R1 Ethernet0/3, the link to R3
+  labctl.py setup-tunnel              a GRE tunnel on R1, Tunnel100, from Ethernet0/0 to 1.1.1.2
+  labctl.py wait-tunnel-up [seconds]  poll R1 until Tunnel100 is up and its line protocol up
+  labctl.py wait-tunnel-down [seconds]  poll R1 until Tunnel100 is up and its line protocol down
   labctl.py reset                     remove what these scripts add from R1 and R2, back to what ships
   labctl.py probe                     print what a fixed list of read-only commands shows on R1 and R2
   labctl.py enable-check              exit 1 unless R1 and R2 take the enable password after `disable`
@@ -56,7 +59,8 @@ its own. The check-* commands print each show command and the raw text they pars
 before their reading, so a run's log keeps that text. R3, the second platform's router, is
 configured only by the day-0 configuration cml_lab.py gives it when it adds the node; the r3
 commands here touch R1 alone, judge R3 from R1's side, and so never send NX-OS configuration.
-Genie is imported only when a command
+The tunnel commands touch R1 alone too, R2 has no end for the tunnel, and none of them has run on a
+device. Genie is imported only when a command
 runs, so the show-output parsers, the planned configuration lines, and the command table here
 can be tested without the lab extra installed.
 """
@@ -144,6 +148,17 @@ R3_ASN = 65003
 # What wait-r3-up prints from R1 when it times out, to tell "line protocol down" (the link, or
 # R3 not booted) from "up, but no OSPF" (R3's configuration).
 R3_DIAGNOSTICS = (f"show interfaces {R3_LINK['interface']} | include line protocol", "show cdp neighbors")
+# The admin-state run: a GRE tunnel on R1 from its LAN port to R2's address on the R1-R2 link.
+# Cisco's technote 118361 gives a missing route to a tunnel's destination as a reason for a line
+# protocol that is down, and Ethernet0/1's connected route is the only one R1 has to 1.1.1.2. So
+# shutting Ethernet0/1 should take the tunnel down too, though nobody shut the tunnel. R2 gets no end
+# for it and no packet crosses it. This has not run on a device.
+TUNNEL = {
+    "interface": "Tunnel100",
+    "address": "172.16.100.1/30",
+    "source": "Ethernet0/0",
+    "destination": BGP["R1"]["peer"],
+}
 # What `probe` runs on each router, in order. Every one only reads; `show running-config` is left
 # out because it holds the passwords. A fresh or reset lab runs neither OSPF nor BGP, so nothing
 # here asks about them: the check-* commands print that raw text during the runs.
@@ -384,6 +399,20 @@ def r3_link_lines() -> list[str]:
     ]
 
 
+def tunnel_setup_lines() -> list[str]:
+    """The configuration setup-tunnel sends to R1. No keepalive, so its source and its route to the
+    destination decide its line protocol. `no shutdown` closes it for the reason vrf_setup_lines
+    gives."""
+    address = ip_interface(TUNNEL["address"])
+    return [
+        f"interface {TUNNEL['interface']}",
+        f"ip address {address.ip} {address.netmask}",
+        f"tunnel source {TUNNEL['source']}",
+        f"tunnel destination {TUNNEL['destination']}",
+        "no shutdown",
+    ]
+
+
 def _block_lines(acl: str, entries: list[str]) -> list[str]:
     """An ACL whose `entries` drop what a run blocks and whose last line passes everything else,
     then its inbound binding on the link. `exit` leaves ACL mode before the interface line."""
@@ -452,10 +481,12 @@ _ACCESS_GROUP = re.compile(r"ip access-group (NCV-\S+) (in|out)")
 _ACCESS_LIST = re.compile(r"ip access-list extended (NCV-\S+)")
 # The BGP processes and interfaces the scripts create, by name, so reset never removes one a
 # reservation shipped with or an operator added: the eBGP runs' AS 65001 and 65002, the iBGP
-# run's AS 65010, the iBGP loopbacks, and the VRF run's loopback and subinterface.
+# run's AS 65010, the iBGP loopbacks, the VRF run's loopback and subinterface, and the admin-state
+# run's tunnel.
 _ADDED_BGP = frozenset(f"router bgp {asn}" for asn in (*(cfg["asn"] for cfg in BGP.values()), IBGP_ASN))
 _ADDED_INTERFACES = frozenset(
-    f"interface {name}" for name in [*LOOPBACKS["R1"], *LOOPBACKS["R2"], VRF_LOOPBACK, VRF_INTERFACE]
+    f"interface {name}"
+    for name in [*LOOPBACKS["R1"], *LOOPBACKS["R2"], VRF_LOOPBACK, VRF_INTERFACE, TUNNEL["interface"]]
 )
 _LINK_RESETS = (
     ("shutdown", "no shutdown"),
@@ -539,6 +570,32 @@ def r3_down(state) -> bool:
     """Neither: the OSPF neighbor is not FULL (or gone) and the session is not Established."""
     ospf, prefixes = state
     return ospf is not True and prefixes is None
+
+
+_STATUS_LINE = re.compile(r"(\S+) is (.+), line protocol is (\w+)")
+
+
+def port_state(output: str, name: str) -> tuple[str, str] | None:
+    """From `show interfaces <name>`: the interface's status and its line protocol, in the words IOS
+    prints (`up`, `down`, `administratively down`, `deleted`), or None when no line gives them."""
+    for line in output.splitlines():
+        match = _STATUS_LINE.match(line.strip())
+        if match and match[1] == name:
+            return match[2], match[3]
+    return None
+
+
+def tunnel_check(dev, name):
+    """Tunnel100 on R1 as port_state gives it. None too when R1 refuses the command, as it does for
+    an interface it does not have: Unicon raises on `% Invalid input`, and a wait started before
+    setup-tunnel should time out and say so, not end in a traceback."""
+    try:
+        output = dev.execute(f"show interfaces {TUNNEL['interface']} | include line protocol")
+    except Exception as err:
+        if _raised(err, "SubCommandFailure"):
+            return None
+        raise
+    return port_state(output, TUNNEL["interface"])
 
 
 # A line of Unicon's console transcript that marks its `enable` service, such as
@@ -1166,6 +1223,26 @@ COMMANDS: dict[str, tuple[str, Callable[[Any, int], int]]] = {
     "r3-noshut": (
         "r3-noshut",
         _send("R1", [f"interface {R3_LINK['interface']}", "no shutdown"], "show ip interface brief"),
+    ),
+    "setup-tunnel": ("setup-tunnel", _send("R1", tunnel_setup_lines(), "show ip interface brief")),
+    "wait-tunnel-up": (
+        "wait-tunnel-up [seconds]",
+        _wait_for(
+            ["R1"],
+            tunnel_check,
+            lambda state: state == ("up", "up"),
+            f"{TUNNEL['interface']} to be up with its line protocol up",
+        ),
+    ),
+    # up and down, not `administratively down`: the run is about a tunnel nobody shut
+    "wait-tunnel-down": (
+        "wait-tunnel-down [seconds]",
+        _wait_for(
+            ["R1"],
+            tunnel_check,
+            lambda state: state == ("up", "down"),
+            f"{TUNNEL['interface']} to be up with its line protocol down",
+        ),
     ),
     "reset": ("reset", lambda tb, seconds: reset(tb)),
     "probe": ("probe", lambda tb, seconds: probe(tb)),

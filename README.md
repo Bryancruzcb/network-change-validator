@@ -562,6 +562,9 @@ Policy details:
   The words are the same for every collector. `deleted` is a state that IOS and IOS XE show.
   No recorded run has shown either ending yet. They are checked on snapshots built in the tests
   and on answers two SR Linux containers gave in development.
+  The admin-state run has not run: it is prepared to show both in one comparison, with an
+  interface the operator shuts and a GRE tunnel that loses its route to its destination
+  ([scripts/lab](scripts/lab/README.md)).
 - An interface rule checks what it names. A rule that names `oper_status` and no limit checks
   the status only. A rule that names a limit, even a limit of 0, checks both counters, the
   one it leaves out against 0. A rule that names none of the three checks both counters

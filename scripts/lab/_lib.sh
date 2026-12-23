@@ -87,9 +87,10 @@
 #   unexpected=1. Call it after each comparison: baseline 0, change 1, restored 0.
 # expect_findings <label> <report dir> <expected file>
 #   Runs check_findings.py on <report dir>/report.json and the expected file, logs what it
-#   prints, and sets unexpected=1 unless the findings are exactly the predicted ones and, when the
-#   file holds NOTE lines, the notes are too. An exit code alone cannot say that: a change
-#   comparison exits 1 whatever it found. Then it calls lab_report_notes on the same report.
+#   prints, and sets unexpected=1 unless the findings are exactly the predicted ones, with the
+#   reason each WHY line of the file gives, and, when the file holds NOTE lines, the notes are too.
+#   An exit code alone cannot say that: a change comparison exits 1 whatever it found. Then it calls
+#   lab_report_notes on the same report.
 # lab_report_notes <report dir>
 #   Prints the "Not checked by this intent" section of <report dir>/report.md to the terminal
 #   and the log, unchanged and without its blank lines: from its heading to the line before the

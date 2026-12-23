@@ -81,13 +81,14 @@ COMMITTED_PAIRS = {
         )
         for platform in PLATFORMS
     },
+    "scripts/lab/expect-admin-state.txt": "scripts/lab/intent-admin-state.yaml",
 }
 
 
 def test_the_pairs_below_are_every_expect_file_in_the_repository(root):
     paths = [*root.glob("fixtures/lab-*/expect-*.txt"), *root.glob("scripts/lab/expect-*.txt")]
     assert {path.relative_to(root).as_posix() for path in paths} == set(COMMITTED_PAIRS)
-    assert len(COMMITTED_PAIRS) == 11
+    assert len(COMMITTED_PAIRS) == 12
 
 
 @pytest.mark.parametrize("expect", sorted(COMMITTED_PAIRS))
@@ -153,6 +154,9 @@ adjacencies:
         pytest.param("V_ADJ R1 ospf.neighbors.9.9.9.9\n", None, id="a flat path names no interface"),
         pytest.param("V_ROUTE R1 routing.vrfs.default.routes.9.9.9.0/24\n", None, id="not an OSPF path"),
         pytest.param("NOTE R1 status ospf.interfaces.Gi2 up down\n", None, id="a note"),
+        pytest.param(
+            "V_ADJ ospf.interfaces.Gi2 p\nWHY V_ADJ ospf.interfaces.Gi2 p gone\n", None, id="a reason"
+        ),
         pytest.param(
             "# two of the three\nV_ADJ R1 ospf.interfaces.Gi2.neighbors.2.2.2.2\n"
             "V_ADJ R1 ospf.interfaces.Gi1.neighbors.2.2.2.2\n\n"
@@ -342,10 +346,12 @@ def test_the_value_a_refusal_of_the_loader_names_is_not_printed(check):
 
 A_FINDING = "'<policy> <device> <path>'"
 A_NOTE = "a NOTE line in a form check_findings.py lists"
+A_REASON = "'WHY <policy> <device> <path> <the reason, word for word>' for a finding this file predicts"
 BAD_EXPECT_FILES = [
     pytest.param(f"V_ADJ R1 ospf.neighbors.x\nV_ADJ {SECRET}\n", 2, A_FINDING, id="two fields"),
     pytest.param(f"# a comment\n\nV_ADJ R1 a {SECRET}  # four\n", 3, A_FINDING, id="four fields"),
     pytest.param(f"NOTE R1 unlisted\nNOTE {SECRET}\n", 2, A_NOTE, id="a note in no known form"),
+    pytest.param(f"V_ADJ R1 a\nWHY V_ADJ R1 b {SECRET}\n", 2, A_REASON, id="a reason of no finding"),
 ]
 
 

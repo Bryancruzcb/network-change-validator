@@ -30,6 +30,7 @@ import subprocess
 import sys
 
 import pytest
+from built_captures import admin_state
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32" or shutil.which("bash") is None,
@@ -639,6 +640,7 @@ NO_ARGUMENT_SCRIPTS = (
     "run-ospf-deadtimer.sh",
     "run-ibgp.sh",
     "run-bgp-vrf.sh",
+    "run-admin-state.sh",
     "run-ssh-path.sh",
 )
 
@@ -700,6 +702,7 @@ SESSION_RUNS = {
     "run-ospf-deadtimer.sh": "ospf-deadtimer",
     "run-ibgp.sh": "ibgp",
     "run-bgp-vrf.sh": "bgp-vrf",
+    "run-admin-state.sh": "admin-state",
     "run-ssh-path.sh": "ssh-path",
     "run-second-platform.sh": "second-platform",
 }
@@ -1497,10 +1500,11 @@ def test_the_probe_scans_its_log_once_through_its_exit_trap(root, tmp_path, leak
     assert log.count(warning) == (1 if leak else 0)
 
 
-# The interpreter of the session and the hold-timer run below: the lab replaced, and nothing else.
+# The interpreter of the sessions and the runs below: the lab replaced, and nothing else.
 # labctl.py, cml_lab.py, and cml_capture.py log the call to $T_CALLS and exit 0, or with the code in
-# $T_CODES/<command>, first printing the enable password when T_LEAK is set, as a tool's error text
-# might. `ncv snapshot` copies that stage of the published capture in $T_CAPTURES, and
+# $T_CODES/<command>, or in $T_CODES/<command>-<n> for the nth call of it, first printing the enable
+# password when T_LEAK is set, as a tool's error text might. `ncv snapshot` copies that stage of the
+# captures in $T_CAPTURES, or in its folder of the run's name when it has one, and
 # `cml_capture.py stop <file>` copies $T_PCAP to the file. What needs no lab runs for real:
 # cml_lab.py platform-os, ncv diff, check_findings.py, check_inputs.py, bgp_pcap.py, and
 # keep_transcripts.py.
@@ -1509,7 +1513,9 @@ if [ "$1" = -m ]; then
   [ "$3" = snapshot ] || exec "$T_REAL_PY" "$@"
   while [ $# -gt 1 ]; do [ "$1" != --output ] || stage=$2; shift; done
   echo "ncv snapshot $stage" >> "$T_CALLS"
-  mkdir -p "$stage" && cp -r "$T_CAPTURES/${stage##*/}/." "$stage"
+  run=${stage%/*} run=${run##*/} captures=$T_CAPTURES
+  [ ! -d "$captures/${run%-t*}" ] || captures=$captures/${run%-t*}
+  mkdir -p "$stage" && cp -r "$captures/${stage##*/}/." "$stage"
   exit
 fi
 tool=${1##*/}
@@ -1521,9 +1527,12 @@ esac
 shift
 echo "$tool $*" >> "$T_CALLS"
 [ "$tool $1" != "cml_lab.py inspect" ] || echo "answer: R1 Ethernet0/3 is free"
-if [ -f "$T_CODES/$1" ]; then
+code=$T_CODES/$1
+nth=$code-$(grep -c "^$tool $1" "$T_CALLS")
+[ ! -f "$nth" ] || code=$nth
+if [ -f "$code" ]; then
   [ -z "${T_LEAK:-}" ] || echo "R1: could not connect: the console said $NCV_LAB_PASS"
-  exit "$(cat "$T_CODES/$1")"
+  exit "$(cat "$code")"
 fi
 [ "$tool $1" != "cml_capture.py stop" ] || exec cp "$T_PCAP" "$2"
 exit 0
@@ -1579,6 +1588,38 @@ def _without_the_lab(root, tmp_path, stand_ins, codes, **extra):
     return env
 
 
+LIVE_STAND_INS = {
+    "ip": "#!/bin/sh\nexit 0\n",
+    "ping": '#!/bin/sh\necho "ping $*"\n',
+    "timeout": "#!/bin/sh\nexit 124\n",
+    "sleep": "#!/bin/sh\nexit 0\n",  # a run's fixed waits
+}
+
+
+def _clone(root, tmp_path):
+    """A copy of scripts/lab with the two console testbeds in place, R3 a Catalyst 8000V."""
+    clone = tmp_path / "clone"
+    shutil.copytree(root / "scripts" / "lab", clone / "scripts" / "lab")
+    (clone / "testbeds").mkdir()
+    testbeds = {**_lab_testbed(root), "lab-r3.yaml": _testbeds(root, r3_os="iosxe")["lab-r3.yaml"]}
+    for name, text in testbeds.items():
+        (clone / "testbeds" / name).write_text(text, encoding="utf-8")
+    return clone
+
+
+def _live_run(root, tmp_path, run, captures, codes=None, **extra):
+    """scripts/lab/run-<run>.sh alone, from start to end, with the logins typed in and only the lab
+    replaced, as in _live_session. Returns (process, calls, the log's lines)."""
+    clone = _clone(root, tmp_path)
+    env = _without_the_lab(
+        root, tmp_path, LIVE_STAND_INS, codes, NCV_STAMP="t", T_CAPTURES=str(captures), **extra
+    )
+    command = ["bash", str(clone / "scripts" / "lab" / f"run-{run}.sh")]
+    result = subprocess.run(command, input=TYPED, capture_output=True, text=True, env=env, timeout=60)
+    log = (clone / "output" / "lab" / f"{run}-t.log").read_text(encoding="utf-8").splitlines()
+    return result, (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines(), log
+
+
 def _live_session(root, tmp_path, codes=None, leak=False, names=LIVE_NAMES):
     """`bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3`, the 2026-12-19
     session's command, or the `names` given, from a copy of scripts/lab with the logins typed in.
@@ -1586,18 +1627,7 @@ def _live_session(root, tmp_path, codes=None, leak=False, names=LIVE_NAMES):
     with lab_init and the exit trap it installs. Only the lab is a stand-in (LAB_PYTHON, and `ip`,
     `ping`, `timeout`, and `sleep` on PATH), and the folder of Unicon's transcripts is an empty one.
     Returns (process, calls, session log, the run's log)."""
-    clone = tmp_path / "clone"
-    shutil.copytree(root / "scripts" / "lab", clone / "scripts" / "lab")
-    (clone / "testbeds").mkdir()
-    testbeds = {**_lab_testbed(root), "lab-r3.yaml": _testbeds(root, r3_os="iosxe")["lab-r3.yaml"]}
-    for name, text in testbeds.items():
-        (clone / "testbeds" / name).write_text(text, encoding="utf-8")
-    stand_ins = {
-        "ip": "#!/bin/sh\nexit 0\n",
-        "ping": '#!/bin/sh\necho "ping $*"\n',
-        "timeout": "#!/bin/sh\nexit 124\n",
-        "sleep": "#!/bin/sh\nexit 0\n",  # step 8's fixed 15 s
-    }
+    clone, stand_ins = _clone(root, tmp_path), LIVE_STAND_INS
     captures = root / "fixtures" / "lab-2026-12-19" / "second-platform-cat8000v"
     transcripts = tmp_path / "transcripts"
     transcripts.mkdir()
@@ -1695,6 +1725,82 @@ def test_the_whole_session_minus_the_lab_warns_once_after_a_run_that_finished(ro
     assert result.stdout.count("a password value appears in ") == 1
     assert _row(session_log, "second-platform:cat8000v", 0).endswith(PREDICTED_EXITS_AND_FINDINGS)
     assert "where it stopped" not in session_log
+
+
+# Every call run-admin-state.sh makes to the lab, in order. The captures it gets are the 2026-09-12
+# ones with a made-up tunnel (tests/built_captures.py), so these rehearse the script and its files,
+# not a router.
+ADMIN_STATE_CALLS = [
+    "labctl.py reset",
+    "labctl.py setup-tunnel",
+    "labctl.py wait-tunnel-up 60",
+    "ncv snapshot captures/admin-state-t/pre",
+    "labctl.py shut",
+    "labctl.py wait-tunnel-down 60",
+    "ncv snapshot captures/admin-state-t/post",
+    "labctl.py noshut",
+    "labctl.py wait-tunnel-up 60",
+    "ncv snapshot captures/admin-state-t/restored",
+    "labctl.py reset",
+]
+ADMIN_STATE_VERDICT = [
+    "3 findings and 1 note, as scripts/lab/expect-admin-state.txt predicts",
+    "2 reasons, word for word as predicted",
+]
+
+
+def test_the_admin_state_run_minus_the_lab_gives_its_prediction_and_removes_the_tunnel(root, tmp_path):
+    captures = admin_state(root, tmp_path / "built")
+    result, calls, log = _live_run(root, tmp_path, "admin-state", captures)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == ADMIN_STATE_CALLS
+    assert _in_order(log, ["baseline exit=0", "change exit=1", *ADMIN_STATE_VERDICT, "restored exit=0"])
+    assert log[log.index(ADMIN_STATE_VERDICT[1]) + 1] == NOTES[0]
+    done = "done: captures in captures/admin-state-t, reports and log in output/lab/"
+    assert log[-1].endswith(done)
+    # the reasons are in the report and not in the log, as the script's header says
+    report = tmp_path / "clone" / "output" / "lab" / "admin-state-t-change" / "report.md"
+    assert "administratively down or deleted" in report.read_text(encoding="utf-8")
+    assert not any("administratively down" in line for line in log)
+    for secret in SECRETS:
+        assert secret not in "\n".join([result.stdout, result.stderr, *log])
+
+
+@pytest.mark.parametrize(
+    ("codes", "stopped_after", "said"),
+    [
+        ({"setup-tunnel": 1}, 2, "tunnel setup failed, stopping before any capture; R1 may still hold"),
+        ({"wait-tunnel-up": 1}, 3, "Tunnel100 never came up, stopping before any capture"),
+        ({"shut": 1}, 5, "change failed; run scripts/lab/change.sh undo, or let the next run's"),
+        ({"noshut": 1}, 8, "undo failed; run scripts/lab/change.sh undo, or let the next run's"),
+        (
+            {"reset-2": 1},
+            11,
+            "the comparisons are done, but the closing reset failed: R1 may still hold Tunnel100;"
+            " run bash scripts/lab/run-session.sh reset",
+        ),
+    ],
+)
+def test_the_admin_state_run_stops_early_with_a_step_that_says_what_may_be_left(
+    root, tmp_path, codes, stopped_after, said
+):
+    captures = admin_state(root, tmp_path / "built")
+    result, calls, log = _live_run(root, tmp_path, "admin-state", captures, codes)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert calls == ADMIN_STATE_CALLS[:stopped_after]
+    assert said in log[-1]
+    if "reset-2" in codes:
+        assert _in_order(log, [*ADMIN_STATE_VERDICT, "restored exit=0"])
+
+
+def test_an_admin_state_wait_that_times_out_after_the_change_is_said_and_the_run_goes_on(root, tmp_path):
+    captures = admin_state(root, tmp_path / "built")
+    codes = {"wait-tunnel-down": 1, "wait-tunnel-up-2": 1}
+    result, calls, log = _live_run(root, tmp_path, "admin-state", captures, codes)
+    assert (result.returncode, calls) == (0, ADMIN_STATE_CALLS)
+    text = "\n".join(log)
+    assert "R1 does not show Tunnel100 up with its line protocol down, capturing anyway" in text
+    assert "Tunnel100 is not back up yet, capturing anyway" in text
 
 
 # Every call run-bgp-holdtimer.sh makes to the lab, in order.

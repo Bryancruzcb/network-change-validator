@@ -1,0 +1,48 @@
+# Intent for the admin-state run (scripts/lab/run-admin-state.sh): two interfaces of R1 that are down
+# for two reasons in one capture. It was written before any run of it, and may be corrected before a
+# run, never after one.
+#
+# The run gives R1 a GRE tunnel, Tunnel100, from its Ethernet0/0 to 1.1.1.2, R2's address on the R1-R2
+# link, and then shuts R1 Ethernet0/1 and nothing else. The names, the prefix, and the protocol of
+# Ethernet0/1's route are as the 2026-09-12 captures report them. What Tunnel100's record looks like
+# comes from Genie's parser on made-up text.
+# This intent has not run in a lab.
+intent_id: devnet-default-lab-admin-state
+version: 1
+
+devices:
+  - R1
+  - R2
+
+routes:
+  # The route to the tunnel's destination, 1.1.1.2. Nothing else on R1 covers that address: R1 has no
+  # default route outside vrf Mgmt-intf.
+  - device: R1
+    vrf: default
+    prefix: 1.1.1.0/24
+    protocol: connected
+
+interfaces:
+  # The interface the change shuts.
+  - device: R1
+    name: Ethernet0/1
+    oper_status: up
+  # The tunnel, which nobody shuts. Its line protocol needs the route above.
+  - device: R1
+    name: Tunnel100
+    oper_status: up
+  # The tunnel's source. It stays up, so a lost source is not why the tunnel goes down.
+  - device: R1
+    name: Ethernet0/0
+    oper_status: up
+  # The far end of the link R1 shuts. It stayed up on 2026-09-12, when the same change was made.
+  - device: R2
+    name: Ethernet0/1
+    oper_status: up
+
+config:
+  must_include:
+    - device: R1
+      lines:
+        - "tunnel source Ethernet0/0"
+        - "tunnel destination 1.1.1.2"

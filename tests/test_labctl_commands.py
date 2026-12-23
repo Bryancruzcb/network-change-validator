@@ -215,6 +215,7 @@ CONFIGURE_COMMANDS = {
     "setup-r3-link": _on_r1(lambda m: m.r3_link_lines(), INTERFACE_BRIEF),
     "r3-shut": _on_r1(lambda m: ["interface Ethernet0/3", "shutdown"], INTERFACE_BRIEF),
     "r3-noshut": _on_r1(lambda m: ["interface Ethernet0/3", "no shutdown"], INTERFACE_BRIEF),
+    "setup-tunnel": _on_r1(lambda m: m.tunnel_setup_lines(), INTERFACE_BRIEF),
 }
 
 
@@ -479,6 +480,76 @@ def test_the_r3_checks_ignore_the_r1_r2_peers(labctl):
     assert state == (None, None)
 
 
+# The admin-state run: R1's Tunnel100, as the one line the waits ask for prints it. The text is made
+# up in the form IOS documents; no lab session has shown a tunnel's.
+TUNNEL = "show interfaces Tunnel100 | include line protocol"
+TUNNEL_UP = "Tunnel100 is up, line protocol is up \n"
+TUNNEL_NO_ROUTE = "Tunnel100 is up, line protocol is down \n"
+TUNNEL_SHUT = "Tunnel100 is administratively down, line protocol is down \n"
+
+
+@pytest.mark.parametrize(
+    ("output", "name", "state"),
+    [
+        (TUNNEL_UP, "Tunnel100", ("up", "up")),
+        (TUNNEL_NO_ROUTE, "Tunnel100", ("up", "down")),
+        (TUNNEL_SHUT, "Tunnel100", ("administratively down", "down")),
+        ("Ethernet0/3 is deleted, line protocol is down", "Ethernet0/3", ("deleted", "down")),
+        ("R1#\r\n  Tunnel100 is up, line protocol is up\r\n", "Tunnel100", ("up", "up")),
+        (f"Tunnel10 is up, line protocol is up\n{TUNNEL_NO_ROUTE}", "Tunnel100", ("up", "down")),
+        (TUNNEL_UP, "Tunnel10", None),
+        ("% Invalid input detected at '^' marker.", "Tunnel100", None),
+        ("", "Tunnel100", None),
+    ],
+)
+def test_port_state_reads_an_interfaces_status_line_as_ios_prints_it(labctl, output, name, state):
+    assert labctl.port_state(output, name) == state
+
+
+@pytest.mark.parametrize(
+    ("command", "satisfied"), [("wait-tunnel-up", TUNNEL_UP), ("wait-tunnel-down", TUNNEL_NO_ROUTE)]
+)
+def test_a_tunnel_wait_reads_r1_only_and_logs_the_routers_own_words(
+    labctl, monkeypatch, capsys, command, satisfied
+):
+    code, log = _run(labctl, monkeypatch, [command], {"R1": {TUNNEL: satisfied}})
+    assert code == 0
+    assert log == _session("R1", ("execute", TUNNEL))
+    assert labctl.time.sleeps == []
+    assert str({"R1": labctl.port_state(satisfied, "Tunnel100")}) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("command", "never", "label"),
+    [
+        ("wait-tunnel-up", TUNNEL_NO_ROUTE, "Tunnel100 to be up with its line protocol up"),
+        ("wait-tunnel-down", TUNNEL_UP, "Tunnel100 to be up with its line protocol down"),
+        # shut, which the run never does to it, is not the state the run waits for
+        ("wait-tunnel-down", TUNNEL_SHUT, "Tunnel100 to be up with its line protocol down"),
+    ],
+)
+def test_a_tunnel_wait_that_never_comes_true_times_out_with_exit_1(
+    labctl, monkeypatch, capsys, command, never, label
+):
+    code, log = _run(labctl, monkeypatch, [command, "0"], {"R1": {TUNNEL: never}})
+    assert code == 1
+    assert log == _session("R1", ("execute", TUNNEL), ("execute", TUNNEL))
+    assert capsys.readouterr().out.splitlines()[-1] == f"timed out waiting for {label}"
+
+
+def test_a_wait_for_a_tunnel_that_does_not_exist_times_out_without_a_traceback(labctl, monkeypatch, capsys):
+    """Unicon raises on `% Invalid input`, which is what R1 answers about an interface it does not
+    have. The wait reads that as no state, and any other error still ends the command."""
+    refused = SubCommandFailure("% Invalid input detected at '^' marker.")
+    code, _ = _run(labctl, monkeypatch, ["wait-tunnel-up", "0"], {"R1": {TUNNEL: refused}})
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "{'R1': None}" in out and "Invalid input" not in out
+    assert out.splitlines()[-1] == "timed out waiting for Tunnel100 to be up with its line protocol up"
+    with pytest.raises(TimeoutError):
+        _run(labctl, monkeypatch, ["wait-tunnel-up", "0"], {"R1": {TUNNEL: TimeoutError("console")}})
+
+
 BGP_NEIGHBORS = "show bgp ipv4 unicast neighbors"
 
 
@@ -641,6 +712,8 @@ def test_reset_prints_only_the_type_of_a_failed_running_config_read_and_exits_1(
         (["setup-r3-link"], SHOWS, {"R1": "configure"}),
         (["wait-r3-up"], R3_UP, {"R1": "execute"}),
         (["wait-r3-down"], R3_DOWN, {"R1": "execute"}),
+        (["setup-tunnel"], SHOWS, {"R1": "configure"}),
+        (["wait-tunnel-down"], {}, {"R1": "execute"}),
     ],
 )
 def test_a_command_that_raises_still_disconnects_every_router_it_reached(
@@ -653,8 +726,8 @@ def test_a_command_that_raises_still_disconnects_every_router_it_reached(
 
 def test_every_command_in_the_table_is_exercised_here(labctl):
     checks = {"check-hold-time", "check-dead-time", "check-ibgp-hold-time", "check-vrf-hold-time", "reset"}
-    r3_waits = {"wait-r3-up", "wait-r3-down"}
-    exercised = set(CONFIGURE_COMMANDS) | set(WAIT_COMMANDS) | checks | r3_waits
+    r1_waits = {"wait-r3-up", "wait-r3-down", "wait-tunnel-up", "wait-tunnel-down"}
+    exercised = set(CONFIGURE_COMMANDS) | set(WAIT_COMMANDS) | checks | r1_waits
     exercised |= {"probe", "enable-check", "enable-retry"}
     assert exercised == set(labctl.COMMANDS)
 
@@ -669,6 +742,7 @@ def test_usage_is_the_old_text_with_the_later_commands_added(labctl):
         " | wait-vrf-gone [seconds] | setup-vrf | wait-vrf-bgp-up [seconds] | wait-vrf-bgp-down [seconds]"
         " | check-vrf-hold-time | vrf-shut | vrf-noshut"
         " | setup-r3-link | wait-r3-up [seconds] | wait-r3-down [seconds] | r3-shut | r3-noshut"
+        " | setup-tunnel | wait-tunnel-up [seconds] | wait-tunnel-down [seconds]"
         " | reset | probe | enable-check | enable-retry"
     )
 
