@@ -178,7 +178,8 @@ def test_every_policy_has_a_readme_row_and_a_chip_color_and_the_demo_fires_each_
 
 def test_every_policy_id_in_a_checked_in_report_or_an_expect_file_is_one_of_the_five(root):
     """An expect file is read before a lab session, so a typo in its policy field fails here
-    first. A line's first field is its policy, once a `#` comment is cut off."""
+    first. A line's first field is its policy, once a `#` comment is cut off, except in a line that
+    predicts a note: its first field is NOTE, and check_findings.py holds it to a known form."""
     reports = sorted((root / "docs" / "artifacts").glob("*.json"))
     expect_files = sorted(
         [*(root / "fixtures").glob("lab-*/expect-*.txt"), *(root / "scripts" / "lab").glob("expect-*.txt")]
@@ -192,7 +193,7 @@ def test_every_policy_id_in_a_checked_in_report_or_an_expect_file_is_one_of_the_
         lines = path.read_text(encoding="utf-8").splitlines()
         seen[path.name] = {
             line.split("#", 1)[0].split()[0] for line in lines if line.split("#", 1)[0].split()
-        }
+        } - {"NOTE"}
     assert {name: sorted(ids - set(POLICY_IDS)) for name, ids in seen.items()} == dict.fromkeys(seen, [])
     assert all(seen.values())
 

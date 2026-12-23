@@ -980,9 +980,10 @@ def _next_run_diff(root, tmp_path, lab, run, platform, after):
 def test_the_next_cat8000v_intent_and_prediction_replayed_on_each_cat8000v_run(root, tmp_path, capsys, lab):
     """What the next cat8000v run would check, replayed on each recorded Catalyst 8000V run: no
     finding against pre or restored, and against post exactly the ten findings of the next run's
-    expect file, as check_findings.py reads them, the run script's own check. The tenth is R1's
-    V_OPER. With a status rule on R1 Ethernet0/3, the report's interface note lists nothing. The
-    2026-12-20 run read this intent and this expect file, and gave the same."""
+    expect file and its two notes, as check_findings.py reads them, the run script's own check. The
+    tenth is R1's V_OPER. With a status rule on R1 Ethernet0/3, the report's interface note lists
+    nothing. The 2026-12-20 run read this intent and this expect file, which held no NOTE line yet,
+    and gave the same."""
     check = _load_script(root, "check_findings.py")
     expect = root / "scripts" / "lab" / "expect-second-platform-cat8000v.txt"
     predicted = sorted(check.parse_expected(expect.read_text(encoding="utf-8"), expect.name))
@@ -997,7 +998,7 @@ def test_the_next_cat8000v_intent_and_prediction_replayed_on_each_cat8000v_run(r
     assert payload["not_checked"]["interface_status"] == {"R1": {}, "R3": {}}
     capsys.readouterr()
     assert check.main(["check_findings.py", str(report), str(expect)]) == 0
-    assert capsys.readouterr().out == f"10 findings, as {expect} predicts\n"
+    assert capsys.readouterr().out == f"10 findings and 2 notes, as {expect} predicts\n"
 
 
 def test_the_next_iosv_intent_replayed_on_the_2026_11_21_captures_adds_only_r1s_status(root, tmp_path):
@@ -1017,6 +1018,62 @@ def test_the_next_iosv_intent_replayed_on_the_2026_11_21_captures_adds_only_r1s_
     assert (code, findings) == (1, predicted)
     payload = json.loads(report.read_text(encoding="utf-8"))
     assert payload["not_checked"]["interface_status"] == {"R1": {}, "R3": {}}
+
+
+# The notes each next run's expect file predicts, and what they rest on: the published captures, pre
+# against post, with the intent the next run reads. The last column is the published report that holds
+# exactly these notes, for a reader to open. The iosv replay has none: the published report of that run
+# was made with its recorded intent, which names no status, so it also lists R1 Ethernet0/3.
+SECOND_PLATFORM_NOTES = {"NOTE R1 config +1 -0", "NOTE R2 unlisted"}
+BLOCK_ACL_NOTES = {"NOTE R1 config +4 -0"}
+NEXT_NOTES = [
+    ("ospf-deadtimer", LAB_1121, "ospf-deadtimer", BLOCK_ACL_NOTES, "lab-2026-11-21-ospf-deadtimer-post"),
+    ("ibgp", LAB_1121, "ibgp", BLOCK_ACL_NOTES, "lab-2026-11-21-ibgp-post"),
+    ("second-platform-iosv", LAB_1121, "second-platform-iosv", SECOND_PLATFORM_NOTES, None),
+    (RUN_1219, LAB_1219, RUN_1219, SECOND_PLATFORM_NOTES, None),
+    (RUN_1219, LAB_1220, RUN_1219, SECOND_PLATFORM_NOTES, "lab-2026-12-20-second-platform-cat8000v-post"),
+]
+
+
+def _next_notes(root, check, name):
+    """The notes scripts/lab/expect-<name>.txt predicts, each as its line."""
+    path = root / "scripts" / "lab" / f"expect-{name}.txt"
+    notes = check.parse_expected_notes(path.read_text(encoding="utf-8"), path.name)
+    return {" ".join(note) for note in notes}
+
+
+@pytest.mark.parametrize(
+    "name,lab,run,notes,published", NEXT_NOTES, ids=[_run_id(lab, run) for _, lab, run, _, _ in NEXT_NOTES]
+)
+def test_each_next_predictions_notes_are_the_ones_its_recorded_captures_replay_to(
+    root, tmp_path, name, lab, run, notes, published
+):
+    """The next run's intent is in scripts/lab when it names a status the recorded one does not, and
+    beside the evidence when the run reads its recorded intent. These are every note of each replay,
+    since a file with one NOTE line predicts them all."""
+    check = _load_script(root, "check_findings.py")
+    captures = root / "fixtures" / lab / run
+    upcoming = root / "scripts" / "lab" / f"intent-{name}.yaml"
+    intent = upcoming if upcoming.is_file() else root / "fixtures" / lab / f"intent-{run}.yaml"
+    report = tmp_path / "report"
+    arguments = ["diff", str(captures / "pre"), str(captures / "post"), "--intent", str(intent)]
+    assert main([*arguments, "--report", str(report)]) == 1
+    reports = [report / "report.json"]
+    if published:
+        reports.append(root / "docs" / "artifacts" / f"{published}.json")
+    for path in reports:
+        got = check.report_notes(json.loads(path.read_text(encoding="utf-8")), path.name)
+        assert {" ".join(note) for note in got} == notes, path
+    assert _next_notes(root, check, name) == notes
+
+
+def test_the_next_nxosv9000_prediction_holds_no_note_and_every_other_next_one_does(root):
+    """No NX-OS capture exists, so nothing says what R3's notes would be."""
+    check = _load_script(root, "check_findings.py")
+    names = [path.stem.removeprefix("expect-") for path in (root / "scripts" / "lab").glob("expect-*.txt")]
+    without = [name for name in names if not _next_notes(root, check, name)]
+    assert without == ["second-platform-nxosv9000"]
+    assert {name for name, *_ in NEXT_NOTES} == set(names) - set(without)
 
 
 # What the report's "Not checked by this intent" section counts on each published run, from a count

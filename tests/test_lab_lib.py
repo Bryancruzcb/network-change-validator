@@ -117,7 +117,7 @@ def test_expect_findings_flags_a_change_that_exited_1_with_other_findings(root, 
     log = _log(tmp_path)
     assert "missing: V_ADJ R2 ospf.neighbors.1.1.1.1" in log
     assert "unexpected: V_DRIFT R1 config.running.must_absent" in log
-    assert f"change: findings are not the ones {tmp_path / 'expect.txt'} predicts" in log
+    assert f"change: findings or notes are not the ones {tmp_path / 'expect.txt'} predicts" in log
 
 
 def test_expect_findings_flags_a_report_that_was_never_written(root, tmp_path):
@@ -129,8 +129,8 @@ def test_expect_findings_flags_a_report_that_was_never_written(root, tmp_path):
 
 @pytest.mark.parametrize("findings", [PREDICTED, PREDICTED[:1]])
 def test_a_report_with_no_report_md_prints_one_line_and_leaves_the_verdict_alone(root, tmp_path, findings):
-    """The notes are not part of the prediction: with or without them, unexpected is what the
-    findings make it."""
+    """report.md is only what the log shows: check_findings.py reads the notes a file predicts from
+    report.json. So with no report.md, unexpected is what the findings make it."""
     result = _bash(root, tmp_path, CHECK, _report_dir(tmp_path, findings))
     report = tmp_path / "out-change"
     line = f'no "Not checked by this intent" notes: {report}/report.md is missing'
@@ -175,6 +175,8 @@ compare pre restored restored; expect_exit restored 0 "$?"
 lab_finish
 """
 MADE_UP_LOGINS = {"NCV_CML_PASS": "made-up-cml", "NCV_LAB_PASS": "made-up-enable"}
+# The step lab_finish logs before it exits 3.
+UNPREDICTED = "the run finished, but a comparison did not give the predicted exit, findings, or notes"
 
 
 def _in_order(lines, wanted):
@@ -183,13 +185,13 @@ def _in_order(lines, wanted):
 
 
 def test_the_next_cat8000v_run_rehearsed_on_its_recorded_captures_exits_0_with_its_notes(root, tmp_path):
-    """Parts of the next run that need no lab, on the code the session runs: ten findings as
-    predicted, the report's notes after the verdict, no password warning, exit 0."""
+    """Parts of the next run that need no lab, on the code the session runs: ten findings and two
+    notes as predicted, the report's notes after the verdict, no password warning, exit 0."""
     env = {"T_ROOT": str(root), "T_EXPECT": NEXT_CAT8000V_EXPECT, **MADE_UP_LOGINS}
     result = _bash(root, tmp_path, REHEARSAL, env)
     assert result.returncode == 0, result.stdout + result.stderr
     lines = _log(tmp_path).splitlines()
-    verdict = f"10 findings, as {NEXT_CAT8000V_EXPECT} predicts"
+    verdict = f"10 findings and 2 notes, as {NEXT_CAT8000V_EXPECT} predicts"
     assert _in_order(lines, ["baseline exit=0", "change exit=1", verdict, *NOTES, "restored exit=0"])
     assert lines[lines.index(verdict) + 1 : lines.index(verdict) + 1 + len(NOTES)] == NOTES
     assert lines.count(NOTES[0]) == 1
@@ -215,9 +217,31 @@ def test_the_rehearsal_exits_3_when_the_prediction_lacks_r1s_status(root, tmp_pa
     assert result.returncode == 3
     lines = _log(tmp_path).splitlines()
     unexpected = "unexpected: V_OPER R1 interface.Ethernet0/3.oper_status"
-    flagged = f"change: findings are not the ones {expect} predicts"
+    flagged = f"change: findings or notes are not the ones {expect} predicts"
     assert _in_order(lines, [unexpected, flagged, *NOTES, "restored exit=0"])
-    assert "the run finished, but a comparison did not give the predicted exit or findings" in lines[-1]
+    assert UNPREDICTED in lines[-1]
+
+
+def test_the_rehearsal_exits_3_when_only_a_note_differs_from_the_prediction(root, tmp_path):
+    """Every finding as predicted, and one note not: a file with a NOTE line predicts them all."""
+    expect = tmp_path / "expect.txt"
+    text = (root / NEXT_CAT8000V_EXPECT).read_text(encoding="utf-8")
+    assert text.count("\nNOTE R1 config +1 -0\n") == 1
+    changed = text.replace("\nNOTE R1 config +1 -0\n", "\nNOTE R1 config +2 -0\n")
+    expect.write_text(changed, encoding="utf-8")
+    env = {"T_ROOT": str(root), "T_EXPECT": str(expect), **MADE_UP_LOGINS}
+    result = _bash(root, tmp_path, REHEARSAL, env)
+    assert result.returncode == 3
+    lines = _log(tmp_path).splitlines()
+    verdict = [
+        "missing: NOTE R1 config +2 -0",
+        "unexpected: NOTE R1 config +1 -0",
+        f"10 findings and 2 notes in {tmp_path / 'out'}-change/report.json; {expect} predicts 10 and 2",
+        f"change: findings or notes are not the ones {expect} predicts",
+    ]
+    at = lines.index("change exit=1") + 1
+    assert lines[at : at + len(verdict) + 1] == [*verdict, NOTES[0]]
+    assert UNPREDICTED in lines[-1]
 
 
 @pytest.mark.parametrize(
@@ -233,7 +257,7 @@ def test_lab_finish_exits_0_only_when_every_check_passed_and_3_otherwise(root, t
     result = _bash(root, tmp_path, f"{checks}; lab_finish; echo not-reached", env)
     assert result.returncode == code
     assert "not-reached" not in result.stdout
-    assert ("did not give the predicted exit or findings" in result.stdout) is (code == 3)
+    assert (UNPREDICTED in result.stdout) is (code == 3)
 
 
 def test_lab_finish_warns_when_a_password_appears_in_the_log_and_never_prints_it(root, tmp_path):
@@ -875,7 +899,8 @@ def test_a_run_that_stops_early_shows_where_and_the_session_goes_on(root, tmp_pa
     # the failed step, not the capture cleanup the stand-in wrote after it
     assert _after(logged, _row(logged, "ibgp", 1)) == "where it stopped: 12:00:01 2/2 the step it stopped at"
     assert _row(logged, "bgp-vrf", 3).endswith(
-        "ran to the end, but a comparison or the findings differed from the prediction: read the report"
+        "ran to the end, but a comparison, the findings, or the notes differed from the prediction:"
+        " read the report"
     )
     assert "to go on" not in logged
 
@@ -1442,12 +1467,13 @@ def _live_session(root, tmp_path, codes=None, leak=False):
 def test_the_whole_session_minus_the_lab_runs_the_next_cat8000v_run_as_predicted(root, tmp_path):
     """The next session's command, end to end on the published captures: the checks before the
     prompts pass, the run makes its eleven steps' calls in order, the change comparison gives the
-    ten predicted findings, the report's notes follow the verdict once on the terminal and in the
-    run's log, no password warning is printed, and the table says the prediction held."""
+    ten predicted findings and the two predicted notes, the report's notes follow the verdict once on
+    the terminal and in the run's log, no password warning is printed, and the table says the
+    prediction held."""
     result, calls, session_log, run_log = _live_session(root, tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls == LIVE_CALLS
-    verdict = f"10 findings, as {NEXT_CAT8000V_EXPECT} predicts"
+    verdict = f"10 findings and 2 notes, as {NEXT_CAT8000V_EXPECT} predicts"
     for lines in (result.stdout.splitlines(), run_log.splitlines()):
         at = lines.index(verdict)
         assert lines[at - 1] == "change exit=1"
@@ -1474,7 +1500,8 @@ def test_the_whole_session_minus_the_lab_shows_where_a_run_stopped_and_warns_onc
     assert result.returncode == 3, result.stdout + result.stderr
     assert calls == [*LIVE_CALLS[: LIVE_CALLS.index("labctl.py r3-noshut") + 1], "cml_lab.py remove-r3"]
     lines = run_log.splitlines()
-    assert f"10 findings, as {NEXT_CAT8000V_EXPECT} predicts" in lines  # it stopped after the change
+    verdict = f"10 findings and 2 notes, as {NEXT_CAT8000V_EXPECT} predicts"
+    assert verdict in lines  # it stopped after the change
     warning = WARNING.format("output/lab/second-platform-t-2.log")
     assert lines[-1].endswith(warning)
     assert [warning in line for line in lines].count(True) == 1

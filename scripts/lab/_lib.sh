@@ -84,9 +84,9 @@
 #   unexpected=1. Call it after each comparison: baseline 0, change 1, restored 0.
 # expect_findings <label> <report dir> <expected file>
 #   Runs check_findings.py on <report dir>/report.json and the expected file, logs what it
-#   prints, and sets unexpected=1 unless the findings are exactly the predicted ones. An exit
-#   code alone cannot say that: a change comparison exits 1 whatever it found. Then it calls
-#   lab_report_notes on the same report.
+#   prints, and sets unexpected=1 unless the findings are exactly the predicted ones and, when the
+#   file holds NOTE lines, the notes are too. An exit code alone cannot say that: a change
+#   comparison exits 1 whatever it found. Then it calls lab_report_notes on the same report.
 # lab_report_notes <report dir>
 #   Prints the "Not checked by this intent" section of <report dir>/report.md to the terminal
 #   and the log, unchanged and without its blank lines: from its heading to the line before the
@@ -94,11 +94,11 @@
 #   names, and interface statuses, never a config line. Each name and status keeps the backticks
 #   of its Markdown code span. A report.md that is missing or has no such section gives one line
 #   saying so.
-#   It never sets unexpected: the notes are not part of the prediction.
+#   It never sets unexpected: check_findings.py judges the notes a file predicts, from report.json.
 # lab_finish
 #   Logs where the captures and reports are. Then exits 0 when every expect_exit and
-#   expect_findings passed, and 3 when one did not, so run-session.sh can tell a run whose exits
-#   and findings came out as predicted from one that finished but did not. Exit 1 stays
+#   expect_findings passed, and 3 when one did not, so run-session.sh can tell a run whose exits,
+#   findings, and predicted notes came out as predicted from one that finished but did not. Exit 1 stays
 #   "stopped early" and exit 2 "could not start", as in the existing scripts. The exit trap then
 #   scans the log.
 # lab_takes_no_arguments "$@"
@@ -341,7 +341,7 @@ expect_findings() {
   "$py" "$here/check_findings.py" "$report/report.json" "$expected" 2>&1 | tee -a "$log"
   rc=${PIPESTATUS[0]}
   if [ "$rc" -ne 0 ]; then
-    echo "$label: findings are not the ones $expected predicts" | tee -a "$log"
+    echo "$label: findings or notes are not the ones $expected predicts" | tee -a "$log"
     unexpected=1
   fi
   lab_report_notes "$report"
@@ -387,7 +387,7 @@ lab_warn_if_log_holds_a_password() {
 lab_finish() {
   step "done: captures in $run, reports and log in output/lab/"
   if [ "$unexpected" -ne 0 ]; then
-    step "the run finished, but a comparison did not give the predicted exit or findings"
+    step "the run finished, but a comparison did not give the predicted exit, findings, or notes"
     exit 3
   fi
   exit 0

@@ -3015,7 +3015,7 @@ def test_the_notes_a_run_prints_are_the_reports_own_section_from_its_heading_to_
     report.py rewords fails here and not in a live run. The report is a replay of the 2026-12-19
     captures with the next cat8000v intent: R2 is listed, R1 has one config line added (the
     `shutdown`), and no interface is listed, since R1's status rule names Ethernet0/3. It never
-    sets unexpected, so the notes are not part of the prediction."""
+    sets unexpected: check_findings.py judges the notes a file predicts, from report.json."""
     body = _lib_function(root, "lab_report_notes")
     start, end = NOTES_START.pattern, NOTES_END.pattern
     # to the terminal and the log: the person running the session reads the notes as they come
@@ -3220,6 +3220,29 @@ REPLAY_ONLY_CAVEATS = {
         "by replay of the IOSv and Catalyst 8000V captures and, on a device"
     ],
 }
+
+
+# Where the repository says no run has been checked against a predicted note. The first published run
+# whose expect file holds NOTE lines makes the sentence in that file false, and the README's with it.
+NOTE_CAVEATS = {
+    **{
+        f"scripts/lab/expect-{name}.txt": ["This file has not run with its NOTE line"]
+        for name in ("ospf-deadtimer", "ibgp", "second-platform-cat8000v", "second-platform-iosv")
+    },
+    "scripts/lab/README.md": ["note prediction has not run in a lab"],
+}
+
+
+@pytest.mark.parametrize("name", sorted(NOTE_CAVEATS))
+def test_the_sweep_finds_each_caveat_the_first_run_with_a_predicted_note_makes_false(root, name):
+    """As for the status prediction below: each line that holds such a sentence must match the
+    pattern sweep.sh searches for, line by line. A rewrapped or reworded one fails here."""
+    pattern = re.compile("|".join(_sweep_phrases(root)), re.IGNORECASE)
+    lines = (root / name).read_text(encoding="utf-8").splitlines()
+    for caveat in NOTE_CAVEATS[name]:
+        holding = [line for line in lines if caveat in line]
+        assert holding, caveat
+        assert all(pattern.search(line) for line in holding), caveat
 
 
 @pytest.mark.parametrize("name", sorted(REPLAY_ONLY_CAVEATS))

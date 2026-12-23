@@ -20,11 +20,19 @@
 # check_findings.py, tests/test_lab_scripts.py reads it to pin the prediction on synthetic
 # snapshots, and tests/test_lab_evidence.py replays it on the 2026-12-19 and 2026-12-20 captures.
 #
+# The NOTE lines predict the report's "Not checked by this intent" notes, all of them, so any other
+# note is unexpected (check_findings.py lists the forms). They were added on 2026-12-22, after both
+# recorded runs. They rest on the 2026-12-20 run's own report.json, whose notes are those of
+# docs/artifacts/lab-2026-12-20-second-platform-cat8000v-post.json, and on a replay of the
+# 2026-12-19 captures with this intent: each holds these two notes and no other.
+# This file has not run with its NOTE lines.
+#
 # Ten findings, on the assumption that R3's interface stays up when R1 shuts its own end (CML
 # does not pass carrier across a link). If it goes down too, R3 also loses its connected
 # 10.1.3.0/24 and the run gives eleven: add
 #   V_ROUTE R3 routing.vrfs.default.routes.10.1.3.0/24
-# only after a capture shows it.
+# only after a capture shows it. R3's interface would then be a third note, because R3's rule for
+# it names counters only.
 
 # OSPF: R1 drops R3 at once with its interface; R3 drops R1 on its 4 s dead interval.
 V_ADJ R1 ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3
@@ -46,3 +54,8 @@ V_ROUTE R3 routing.vrfs.default.routes.10.10.10.0/24
 # R1's status rule: the change shuts Ethernet0/3, so it is no longer up. The 2026-12-20 run gave
 # this finding, up before and down after.
 V_OPER R1 interface.Ethernet0/3.oper_status
+
+# The notes. Every capture holds R2, and the intent lists R1 and R3 only. The `shutdown` on R1
+# Ethernet0/3 is the one config line that changes and that no rule names.
+NOTE R2 unlisted
+NOTE R1 config +1 -0

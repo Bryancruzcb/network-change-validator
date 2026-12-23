@@ -42,11 +42,11 @@
 # only. Each recorded run's intent and prediction stay beside its evidence as made.
 # scripts/lab/README.md explains them and lists the assumptions the attempts had to check, with
 # what 2026-11-21, 2026-12-19, and 2026-12-20 showed of each. The script exits 0 only when every
-# comparison exits as predicted and the change comparison finds exactly those findings, 3 when it
-# ran to the end but one did not, 1 when it stopped early, and 2 when it could not start. After
-# the change comparison's verdict, the log also shows its report's "Not checked by this intent"
-# notes, which are not part of the prediction. There is no packet capture: cml_capture.py captures
-# the R1-R2 link only.
+# comparison exits as predicted and the change comparison finds exactly those findings and the notes
+# the file predicts, 3 when it ran to the end but one did not, 1 when it stopped early, and 2 when it
+# could not start. After the change comparison's verdict, the log also shows its report's "Not
+# checked by this intent" notes, which the cat8000v and iosv files predict and the nxosv9000 file
+# does not. There is no packet capture: cml_capture.py captures the R1-R2 link only.
 #
 # Asks for the logins once, unless the NCV_* variables already hold them, so the passwords stay
 # in this terminal. Captures go to captures/second-platform-<stamp>/, reports and the log to

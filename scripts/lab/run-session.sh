@@ -122,7 +122,7 @@ meaning() {
     remove-r3:0) echo "R3 and its link are out of the lab, or were not there" ;;
     ssh-path:0) echo "both comparisons gave exit 0: the two paths gave the same data" ;;
     *:0) echo "every comparison gave the predicted exit and the change comparison gave exactly the predicted findings" ;;
-    *:3) echo "ran to the end, but a comparison or the findings differed from the prediction: read the report" ;;
+    *:3) echo "ran to the end, but a comparison, the findings, or the notes differed from the prediction: read the report" ;;
     *:1) echo "stopped early" ;;
     *:2) echo "could not start" ;;
     *:4) echo "the management addresses do not both accept TCP port 22 in this sandbox (a result)" ;;
