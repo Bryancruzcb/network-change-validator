@@ -1577,12 +1577,12 @@ def _without_the_lab(root, tmp_path, stand_ins, codes, **extra):
     return env
 
 
-def _live_session(root, tmp_path, codes=None, leak=False):
+def _live_session(root, tmp_path, codes=None, leak=False, names=LIVE_NAMES):
     """`bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3`, the 2026-12-19
-    session's command, from a copy of scripts/lab with the logins typed in. Every script is the
-    real one: run-session.sh, probe.sh, run-second-platform.sh, and _lib.sh with lab_init and
-    the exit trap it installs. Only the lab is a stand-in (LAB_PYTHON, and `ip`, `ping`,
-    `timeout`, and `sleep` on PATH), and the folder of Unicon's transcripts is an empty one.
+    session's command, or the `names` given, from a copy of scripts/lab with the logins typed in.
+    Every script is the real one: run-session.sh, probe.sh, run-second-platform.sh, and _lib.sh
+    with lab_init and the exit trap it installs. Only the lab is a stand-in (LAB_PYTHON, and `ip`,
+    `ping`, `timeout`, and `sleep` on PATH), and the folder of Unicon's transcripts is an empty one.
     Returns (process, calls, session log, the run's log)."""
     clone = tmp_path / "clone"
     shutil.copytree(root / "scripts" / "lab", clone / "scripts" / "lab")
@@ -1602,7 +1602,7 @@ def _live_session(root, tmp_path, codes=None, leak=False):
     folders = {"T_CAPTURES": str(captures), "NCV_TRANSCRIPTS": str(transcripts)}
     leaking = {"T_LEAK": "1"} if leak else {}
     env = _without_the_lab(root, tmp_path, stand_ins, codes, NCV_STAMP="t", **folders, **leaking)
-    command = ["bash", str(clone / "scripts" / "lab" / "run-session.sh"), *LIVE_NAMES]
+    command = ["bash", str(clone / "scripts" / "lab" / "run-session.sh"), *names]
     result = subprocess.run(command, input=TYPED, capture_output=True, text=True, env=env, timeout=120)
     calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
     logs = clone / "output" / "lab"
@@ -1636,6 +1636,22 @@ def test_the_whole_session_minus_the_lab_runs_the_next_cat8000v_run_as_predicted
     assert "a password value appears" not in everything
     for secret in SECRETS:
         assert secret not in everything
+
+
+def test_one_start_with_one_login_runs_the_probe_the_second_platform_and_enable_retry_last(root, tmp_path):
+    """The start the next session is to use: the 2026-12-19 command with `enable-retry` named
+    last. The input holds each login once, and a script that asked again would find it closed and
+    exit 2. Every call of the earlier names comes as before, and labctl.py enable-retry is the
+    last call, into the session log. The lab is a stand-in here, so this shows the scripts' order
+    and not what a router does."""
+    names = [*LIVE_NAMES, "enable-retry"]
+    result, calls, session_log, _ = _live_session(root, tmp_path, names=names)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == [*LIVE_CALLS, "labctl.py enable-retry"]
+    assert "session t: 4 of 4 named runs ran" in session_log
+    row = _row(session_log, "enable-retry", 0)
+    assert _after(session_log, row) == "log: output/lab/session-t.log"
+    assert session_log.splitlines()[-1] == "no console transcript of this session to keep"
 
 
 def test_the_whole_session_minus_the_lab_shows_where_a_run_stopped_and_warns_once(root, tmp_path):
