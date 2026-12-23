@@ -202,6 +202,7 @@ def _anchors(text):
     "name",
     [
         "README.md",
+        "docs/ALWAYS-ON.md",
         "docs/CHANGE-CHECK.md",
         "docs/EXPLAIN.md",
         "docs/LIVE.md",
@@ -405,8 +406,12 @@ COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 TIMES = {1: "once", 2: "twice", 3: "three times", 4: "four times", 5: "five times"}
 # The one run that took no restored capture: its script starts the link again and compares no more.
 NO_RESTORED = "fixtures/lab-2026-12-22/link-stop"
-# Captures that are no run: one router read over two paths, with no change between them.
-ACCESS_PATHS = {"fixtures/lab-2026-12-22/r3-ssh": {"console", "ssh"}}
+# Pairs of captures that are no run, because nobody here changed anything between the two: one router read
+# over two paths, and a shared Cisco switch read twice.
+PAIRS_WITH_NO_CHANGE = {
+    "fixtures/lab-2026-12-22/r3-ssh": {"console", "ssh"},
+    "fixtures/always-on-2026-12-23": {"first", "second"},
+}
 
 
 def test_the_lab_charts_three_written_sentences_match_the_fixtures_and_were_reread_for_every_run(root):
@@ -450,23 +455,25 @@ def test_the_lab_charts_three_written_sentences_match_the_fixtures_and_were_rere
 README_SENTENCES = (
     "Each run made one change. `ncv` found nothing before it and named the rules that failed after it."
     " All but one took one more capture after the change was undone, and `ncv` found nothing there.",
-    "The live evidence comes from two simulated labs and two vendors, Cisco and Nokia, not from real hardware"
-    " or a company's network. One of the labs is two containers on one PC.",
+    "The live evidence comes from two simulated labs, one virtual switch that Cisco shares with everyone, and"
+    " two vendors, Cisco and Nokia, not from real hardware or a company's network. One of the labs is two"
+    " containers on one PC.",
     ": every run in the Cisco sandbox, with its report.",
     "![Findings ncv wrote from the sanitized captures of every run in the Cisco sandbox]"
     "(docs/artifacts/lab-findings.svg)",
-    "Two simulated labs, a Cisco sandbox and two Nokia containers on one PC. Every capture in the sandbox but"
-    " one went through the CML console server. The one other read R3 over SSH. The Nokia routers were read"
-    " over HTTPS from the same PC.",
+    "Two simulated labs, a Cisco sandbox and two Nokia containers on one PC, and one shared Cisco switch."
+    " Every capture in the sandbox but one went through the CML console server. The one other read R3 over"
+    " SSH. The Nokia routers were read over HTTPS from the same PC, and the switch over SSH at its public"
+    " address.",
 )
 
 
 def test_what_the_readme_says_of_every_run_holds_for_every_capture_in_the_fixtures(root, tmp_path, capsys):
     """A capture is a directory under fixtures/ that holds a SOURCE.json, whatever its parent is
     called, so a run from another lab or with other steps counts here too. Every one belongs to a
-    LAB_RUNS case, all from the one DevNet lab, or to SRLINUX_RUN, or is one of ACCESS_PATHS, which are not
-    runs. Each run has a pre, a post, and, but for one, a restored capture. Compared with the run's pre
-    capture, only post gives findings. That each run made one change, and the two labs, are read by a
+    LAB_RUNS case, all from the one DevNet lab, or to SRLINUX_RUN, or is in PAIRS_WITH_NO_CHANGE, which
+    holds no run. Each run has a pre, a post, and, but for one, a restored capture. Compared with the run's
+    pre capture, only post gives findings. That each run made one change, and the two labs, are read by a
     person: see SENTENCES_WRITTEN_FOR."""
     readme = " ".join((root / "README.md").read_text(encoding="utf-8").split())
     assert [sentence for sentence in README_SENTENCES if sentence not in readme] == []
@@ -476,7 +483,7 @@ def test_what_the_readme_says_of_every_run_holds_for_every_capture_in_the_fixtur
     cases = _renderer(root).CASES[1:]
     runs = {case.pre.parent.relative_to(root).as_posix() for case in cases}
     stages = {run: {"pre", "post"} if run == NO_RESTORED else {"pre", "post", "restored"} for run in runs}
-    assert published == stages | ACCESS_PATHS, (
+    assert published == stages | PAIRS_WITH_NO_CHANGE, (
         "a published run has no case in the renderer or has other captures: reread README_SENTENCES"
     )
     for case in cases:

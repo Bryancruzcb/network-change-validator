@@ -1,0 +1,26 @@
+{
+  "XE": {
+    "vrfs": {
+      "Mgmt-vrf": {
+        "routes": {
+          "10.10.20.66/32": {
+            "protocol": "local"
+          },
+          "10.10.20.0/24": {
+            "protocol": "connected"
+          },
+          "0.0.0.0/0": {
+            "protocol": "static"
+          }
+        }
+      },
+      "default": {
+        "routes": {
+          "ff00::/8": {
+            "protocol": "local"
+          }
+        }
+      }
+    }
+  }
+}

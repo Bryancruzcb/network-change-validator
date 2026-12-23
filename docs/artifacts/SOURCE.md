@@ -170,4 +170,5 @@ captures taken on 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19,
 [fixtures/lab-2026-12-22/SOURCE.md](../../fixtures/lab-2026-12-22/SOURCE.md), and
 [fixtures/srlinux-2026-12-23/SOURCE.md](../../fixtures/srlinux-2026-12-23/SOURCE.md).
 Passwords, keys, and certificate bodies were stripped before publish. The collector's
-`raw/` directory is not in this repository.
+`raw/` directory is not in this repository. The two captures of a shared Cisco switch of 2026-12-23
+([SOURCE.md](../../fixtures/always-on-2026-12-23/SOURCE.md)) give no finding, so no report of them is here.

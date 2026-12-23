@@ -67,6 +67,7 @@ phrases=(
   'from one lab'
   'not known here'
   'one recorded run'
+  'prepared(,| and) not run'
 )
 
 pattern=

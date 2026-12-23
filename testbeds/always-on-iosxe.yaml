@@ -1,6 +1,6 @@
 # One IOS XE device of Cisco DevNet's always-on sandboxes, over SSH, for `run-always-on.sh iosxe`
 # (docs/ALWAYS-ON.md has the steps). Ready to use as it is, and committed: it names no address and no
-# login. This file has not run against a device, only against a made-up ssh.
+# login. On 2026-12-23 `ncv` read one through it, a Catalyst 9000v (fixtures/always-on-2026-12-23).
 #
 # An always-on sandbox is a shared lab: other people use the same device at the same time, and a change
 # to it changes it for all of them. So ncv only reads it, and nothing here or in the run configures it.
@@ -9,8 +9,8 @@
 # What always-on-nxos.yaml says of %ENV{}, of the host keys, and of a copy with other ssh options holds
 # here too. One thing is added. Unicon always sends `enable` on IOS XE, and the enable credential is what
 # it answers with when the device then asks for a password. It is the login's own password, because the
-# sandbox's page gives no other. Whether a sandbox's login lands in enable mode by itself is not known
-# here.
+# sandbox's page gives no other. On 2026-12-23 the login landed in enable mode by itself, and `enable`
+# asked for nothing. Another sandbox may ask.
 
 testbed:
   name: always-on-iosxe

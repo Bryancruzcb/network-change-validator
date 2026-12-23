@@ -28,8 +28,8 @@ is written at all.
 Exit 0 when at least one feature and the running config can be captured. Exit 1 when not, with the
 files still written; also when the device could not be reached or a login value was left, with
 nothing written. Exit 2 on bad usage or when <new dir> exists. It needs pyATS and Genie, and imports
-ncv. It has not run on a device: only on a fake one, and with Genie's own sample text behind a
-made-up ssh.
+ncv. On 2026-12-23 it read its first device, a shared Catalyst 9000v switch on IOS XE. It has not run
+on an NX-OS device: only on a fake one, and with Genie's own sample text behind a made-up ssh.
 """
 
 from __future__ import annotations

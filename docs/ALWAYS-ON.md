@@ -4,11 +4,13 @@ These are the steps for one run, written for a person who is not a network engin
 network device that Cisco keeps on for anyone to try, saves what it read twice, two minutes apart, and
 compares the two. It changes nothing on the device.
 
-The always-on run has not run. Its scripts were tried on made-up devices only, so expect the first try
-to find something. A run that stops early is a result too, and it keeps what is needed to see why.
+It ran once, on 2026-12-23, on the IOS XE sandbox **Catalyst 9000v Always On**, and went through to its
+end ([what was captured](../fixtures/always-on-2026-12-23/SOURCE.md)). "What the first run met", below, says
+what these steps had wrong. The always-on run has not run on NX-OS, so there expect the first try to find
+something. A run that stops early is a result too, and it keeps what is needed to see why.
 
-It is worth doing for two reasons. `ncv` has never read a device that runs NX-OS, the system of
-Cisco's data center switches. And every published capture of a Cisco device so far comes from one lab.
+NX-OS is what it is still worth doing for. It is the system of Cisco's data center switches, and `ncv` has
+never read a device that runs it.
 
 ## Before you start
 
@@ -37,14 +39,14 @@ What you may see, and what to do:
 | What you see | What to do |
 |---|---|
 | **NX-OS Always On**, and its card says neither **Under maintenance** nor **At capacity** | Go to step 2 |
-| **NX-OS Always On** that says **Under maintenance** | It cannot be started now, whatever buttons the card shows. It said so on 2026-12-23. Use an IOS XE sandbox, below, and look at this card again another day |
+| **NX-OS Always On** that says **Under maintenance** | It cannot be started now, whatever buttons the card shows. It said so on 2026-12-23. Look at this card again another day |
 | A card that says **At capacity** | All its places are taken. Try again later |
-| No card named **NX-OS Always On** | NX-OS has to wait. Write down the date. Then use an IOS XE sandbox, below |
+| No card named **NX-OS Always On** | NX-OS has to wait. Write down the date |
 | No cards at all, or a notice that the sandboxes are closed | Stop here, and write down what the notice says and its date |
 
-**With no NX-OS sandbox, use an IOS XE one.** Take the card named **Catalyst 9000v Always On** first: it
-is a switch, and `ncv` has read no Cisco switch. If it cannot be started, take **Catalyst 8000v Always
-On**. Neither was under maintenance on 2026-12-23. Two things do not help with NX-OS: the Modeling
+**An IOS XE sandbox works the same way.** The card named **Catalyst 9000v Always On** is the one that was
+read on 2026-12-23. The other is **Catalyst 8000v Always On**, a router. Neither was under maintenance that
+day. Neither says anything about NX-OS. Two more things do not help with NX-OS: the Modeling
 Labs sandbox, whose NX-OS device never started when it was tried on 2026-11-21, and a card that says
 **On demand**, which is another kind. Most of those need a VPN of their own, which these steps do not
 cover. If you see one for NX-OS, note its name and ask before you reserve it.
@@ -53,18 +55,21 @@ cover. If you see one for NX-OS, note its name and ask before you reserve it.
 
 1. Open the card's **Details** and read its **Instructions**: its rules, and whether it asks for a
    VPN. Cisco's pages say an always-on sandbox is reached without one. If this one asks for one all
-   the same, stop: these steps do not cover a VPN.
+   the same, stop: these steps do not cover a VPN. The card's own page also shows the device's address,
+   before anything is started. For the Catalyst 9000v it is under **Cat9000v Host**, on the line
+   **Public URL**. Write it down.
 2. Press **Launch**. On 2026-12-23 the two Catalyst pages said that this starts the sandbox now, for
-   six hours. The run needs about ten minutes. **Reserve**, beside it, is for choosing another time
-   and is not needed. If the page says you already have a reservation, end that one first (see "When
-   you are done"). One that failed counts too.
+   six hours. The run needs less than ten minutes, the questions included. **Reserve**, beside it, is for
+   choosing another time and is not needed. If the page says you already have a reservation, end that one
+   first (see "When you are done"). One that failed counts too.
 3. Open the **Reservations** page and wait until the **Open sandbox** button can be pressed. That takes
    a few minutes.
 4. Press **Open sandbox**. Leave that page open. Find on it:
    - under **Instructions**, the device's **address** and its **SSH port**. On the three cards named
      above, the address is the name on the line **Public URL**. It is a name such as
-     `sandbox.example.com`, with no `https://` in front. The port is on the line **ssh port**, and was
-     22 on all three. Do not take the port for NETCONF, RESTCONF, gNMI, or HTTPS;
+     `sandbox.example.com`, with no `https://` in front: the same name that the card's own page showed
+     in point 1. The port is on the line **ssh port**, and was 22 on all three. Do not take the port for
+     NETCONF, RESTCONF, gNMI, or HTTPS;
    - under **Access Details**, the **user name** and the **password**. They are made for this
      reservation and stop working when it ends. The mail with the subject "[Active] Access your sandbox
      now" holds the same.
@@ -95,12 +100,18 @@ It asks four questions. Copy each answer from the page:
 | `Sandbox user name` | the user name from **Access Details** |
 | `Sandbox password` | the password from **Access Details**. Nothing shows while you type or paste it. Press Enter after it |
 
-Then it works alone, for about eight minutes. That is an estimate. Lines that start with `==` say which
-of its seven steps it is at. To stop it, press Ctrl-C.
+Then it works alone. On 2026-12-23 that took three and a half minutes, two of them a wait. Lines that start
+with `==` say which of its seven steps it is at. To stop it, press Ctrl-C.
+
+A line `ncv cannot capture it` for some of the four features does not stop the run, which goes on without
+them. The line gives the reason: the device does not run that feature, or `ncv` could not read its answer.
+On 2026-12-23 those were OSPF and BGP, and the switch runs neither.
 
 ## Step 4. Read how it ended
 
-Right after it ends, type `echo $?`. The number says how it went:
+Right after it ends, type `echo $?`. The number says how it went. If you missed it, look in the
+log, which "When you are done" names: a line with `done: captures in` means 0, and a run that ended any
+other way has no such line.
 
 | Number | What it means | What to do |
 |---|---|---|
@@ -150,6 +161,7 @@ The files stay on this computer, in two folders git ignores. `<stamp>` is the da
 | `output/lab/always-on-<os>-<stamp>.log` | what the run printed |
 | `output/lab/always-on-<os>-<stamp>-raw/` | each command and the device's raw answer, masked |
 | `output/lab/always-on-<os>-<stamp>-unicon/` | what the device showed at each login, masked |
+| `output/lab/always-on-<os>-<stamp>-baseline/` | the report of first against itself |
 | `output/lab/always-on-<os>-<stamp>-repeat/` | the report of first against second |
 
 ## Before anything is published
@@ -162,11 +174,26 @@ stand. It cannot know a name when it sees one.
 1. Make the copy: `.venv/bin/python scripts/lab/sanitize_capture.py captures/always-on-<os>-<stamp> <new folder>`.
 2. Read every line of each `config.json` in it, and the other files too.
 3. If anyone is named, that capture's configuration is not published.
-4. Write down in the run's `SOURCE.md` what was removed, and that the sandbox was a shared one.
+4. The script keeps addresses. Take out by hand the ones that are inside somebody's own network and that
+   nothing needs. On 2026-12-23 those were the TACACS+ server's and the NTP server's.
+5. Write down in the run's `SOURCE.md` what was removed, by the script and by hand, and that the sandbox was a
+   shared one.
 
 "Publishing a run" in [scripts/lab](../scripts/lab/README.md) has the rest. It was written for the
 Modeling Labs runs, which have one change and a prediction. This run has neither: nobody here changed
 anything, and what differs between its captures is recorded and not judged.
+
+## What the first run met
+
+On 2026-12-23, from 10:26 to 10:30 PT, on **Catalyst 9000v Always On**:
+
+- The address was hard to find on the page. Step 2 now says where the card's own page has it.
+- The run was shorter than these steps said: three and a half minutes, not eight.
+- Two of the four features could not be captured, because the switch runs neither OSPF nor BGP. These steps
+  had not said that the run goes on without them.
+- Nobody wrote down the exit number. Step 4 now says how the log shows it.
+- The login could read the running configuration, and `ssh` needed no other option.
+- Two addresses of servers in Cisco's own network were in the configuration, and the sanitizer keeps addresses.
 
 ## What this rests on
 
@@ -182,9 +209,10 @@ anything, and what differs between its captures is recorded and not judged.
   8000v Always On**, whose page names IOS XE 17.12.02, were not under maintenance, and their pages
   showed free places. Each of the three pages gives a public host name and SSH port 22, and says that
   the login is made anew for each reservation, that the device is shared, and that each user has full
-  admin rights on it. Nothing was launched, and no device was contacted.
-- Whether such a login may read the device's configuration is not known here. Full admin rights make
-  it likely. Step 2 of the run says so when it may not.
+  admin rights on it. Nothing was launched in that reading. Read again at about 10:20 PT that day, before the
+  run, the NX-OS card still said **Under maintenance**.
+- One run, of the Catalyst 9000v. Its login could read the device's configuration. Whether the NX-OS one's may
+  is not known here. Full admin rights make it likely. Step 2 of the run says so when it may not.
 - Cisco's community forum refused to be read, so this is from search summaries of its posts: in 2026
   Cisco was moving the sandboxes to a new platform, and gave dates for it that changed. A notice on
   the catalog is more recent than anything written here.

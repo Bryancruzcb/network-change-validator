@@ -1654,13 +1654,19 @@ def test_each_r1_count_is_the_change_the_operator_made(root, lab, run):
     assert kinds["shutdown"] in (0, 1)
 
 
+def _ios_configs(root):
+    """Every published config.json of a Cisco device: the CML sandbox's and the shared switch's."""
+    places = ("lab-*/*/*/config.json", "always-on-*/*/config.json")
+    return sorted(path for place in places for path in (root / "fixtures").glob(place))
+
+
 def test_every_line_the_count_skips_in_a_published_config_is_one_of_the_three_kinds(root):
     """The README says which lines the count skips: blank lines, lines that start with `!`, and
-    the `Current configuration : <n> bytes` line. In all 69 published lab configs, every line that
-    starts with `!` is a bare `!` or a `! Last configuration change at` stamp. A failure names the
+    the `Current configuration : <n> bytes` line. In all 94 published configs of Cisco devices, every line
+    that starts with `!` is a bare `!` or a `! Last configuration change at` stamp. A failure names the
     file and line numbers only, never the line."""
     configs = 0
-    for path in sorted((root / "fixtures").glob("lab-*/*/*/config.json")):
+    for path in _ios_configs(root):
         for device, record in json.loads(path.read_text(encoding="utf-8")).items():
             configs += 1
             odd = [
@@ -1674,7 +1680,7 @@ def test_every_line_the_count_skips_in_a_published_config_is_one_of_the_three_ki
                 )
             ]
             assert odd == [], (path.relative_to(root).as_posix(), device)
-    assert configs == 92
+    assert configs == 94
 
 
 def test_a_second_copy_of_a_named_line_removed_gives_no_finding_and_is_counted(root):
@@ -2251,10 +2257,7 @@ def test_the_readme_and_explain_count_runs_configs_and_r3s_as_the_fixtures_hold_
         f"For the {word[len(predicted)]} runs from {predicted[0]} to {predicted[-1]}, the expected" in readme
     )
 
-    configs = sum(
-        len(json.loads(path.read_text(encoding="utf-8")))
-        for path in (root / "fixtures").glob("lab-*/*/*/config.json")
-    )
+    configs = sum(len(json.loads(path.read_text(encoding="utf-8"))) for path in _ios_configs(root))
     assert f"captures. In all {configs} of their configs, every line the count skips" in readme
 
     listing = sum(any(devices.values()) for devices in UNNAMED_STATUS_CHANGES.values())

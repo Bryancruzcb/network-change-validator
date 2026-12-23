@@ -1,7 +1,8 @@
 """Two captures of a Cisco DevNet always-on sandbox: run-always-on.sh and the two tools it adds.
 
-No sandbox was contacted for any of this, so these tests show what the scripts do and nothing about
-an NX-OS or IOS XE device. scripts/lab/raw_learn.py runs on a fake device (tests/conftest.py's lab, and
+No sandbox is contacted for any of this, so these tests show what the scripts do and nothing about
+an NX-OS or IOS XE device. The two captures the script made of one, on 2026-12-23, are replayed in
+tests/test_always_on_evidence.py. scripts/lab/raw_learn.py runs on a fake device (tests/conftest.py's lab, and
 no Genie), scripts/lab/intent_from_snapshot.py on every published pre capture, and the run script
 under bash with the tools that would reach a device replaced. Where the lab extra is installed, more
 tests put real Unicon and Genie behind a made-up `ssh` (tests/ssh_device.py) whose answers are the
@@ -645,6 +646,7 @@ def test_the_run_captures_twice_compares_and_exits_0(always_on):
     assert "captures/always-on-nxos-t/first and captures/always-on-nxos-t/second hold the same data" in text
     assert "same-data exit=0 (0: the same data; 1: the lines above differ)" in done.log
     assert "Not checked by this intent" in text
+    assert " done: captures in " in text  # by which docs/ALWAYS-ON.md tells an exit 0 from the log alone
     assert (done.clone / "captures" / "always-on-nxos-t" / "intent.yaml").is_file()
     assert _nothing_shown(done)
     # the exit trap: the masked extract of the connect, then the password scan, which finds nothing
@@ -851,6 +853,7 @@ def test_every_early_way_out_keeps_the_masked_connect_and_scans_the_log(
     steps = [line for line in done.log if line.startswith("== ")]
     leaked = leak and code != 4
     assert said in steps[-2 if leaked else -1]
+    assert not any("done: captures in" in line for line in done.log)
     assert sum(WARNING in line for line in done.log) == int(leaked)
     assert not leaked or WARNING in done.log[-1]
     assert done.log[-2 if leaked else -1].startswith("kept 1 masked console transcript in ")
@@ -1122,21 +1125,21 @@ def test_a_connect_ssh_gives_up_on_leaves_sshs_own_line_in_the_extract(root, tmp
 
 # The words of the docs.
 
-# Where the repository says that the always-on run has not run. Its first run makes each of these false.
+# Where the repository says that the always-on run has not run on NX-OS. It ran on 2026-12-23 on an IOS XE
+# sandbox. Its first run on an NX-OS one makes each of these false.
 CAVEATS = {
-    "scripts/lab/run-always-on.sh": ["The always-on run has not run"],
-    "scripts/lab/raw_learn.py": ["It has not run on a device: only on a fake one"],
-    "scripts/lab/README.md": ["The always-on run has not run"],
-    "docs/ALWAYS-ON.md": ["The always-on run has not run"],
-    "docs/LIVE.md": ["The always-on run has not run"],
-    "README.md": ["The always-on run has not run"],
+    "scripts/lab/run-always-on.sh": ["The always-on run has not run on NX-OS"],
+    "scripts/lab/raw_learn.py": ["It has not run"],
+    "scripts/lab/README.md": ["The always-on run has not run on NX-OS"],
+    "docs/ALWAYS-ON.md": ["The always-on run has not run on NX-OS"],
+    "docs/LIVE.md": ["The always-on run has not run on NX-OS"],
+    "README.md": ["The always-on run has not run on NX-OS"],
     "testbeds/always-on-nxos.yaml": ["This file has not run against a device, only against a made-up ssh."],
-    "testbeds/always-on-iosxe.yaml": ["This file has not run against a device, only against a made-up ssh."],
 }
 
 
 @pytest.mark.parametrize("name", sorted(CAVEATS))
-def test_the_sweep_finds_each_sentence_the_first_always_on_run_makes_false(root, name):
+def test_the_sweep_finds_each_sentence_the_first_always_on_run_on_nxos_makes_false(root, name):
     _assert_the_sweep_finds(root, name, CAVEATS[name])
 
 
@@ -1154,8 +1157,9 @@ def test_the_steps_for_the_owner_give_the_scripts_own_commands_and_exits(root):
         assert re.search(rf"^\| {code} \|", guide, re.M), code
     assert "one reservation at a time" in flat
     assert "every line" in flat and "other people" in flat
+    assert "a line with `done: captures in` means 0" in flat
     # what a person looks for in the catalog, in the catalog's own words of 2026-12-23
     for words in ("Access type", "NX-OS Always On", "Under maintenance", "Catalyst 9000v Always On"):
         assert f"**{words}**" in flat, words
-    assert "**Catalyst 8000v Always On**" in flat and "**Public URL**" in flat
+    assert "**Catalyst 8000v Always On**" in flat and "**Public URL**" in flat and "**Cat9000v Host**" in flat
     assert "Type `Nexus`" not in flat  # the NX-OS card does not hold that word

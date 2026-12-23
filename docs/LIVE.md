@@ -338,9 +338,16 @@ The first real run followed this runbook with a few differences worth knowing:
   - A short session at 23:49 ran `probe admin-state` again. "Collection behavior" below says why.
 - The scripts that drove the runs, and the sanitizer that prepared their evidence for
   publishing, are in [scripts/lab](../scripts/lab/README.md).
-- The always-on run has not run. It is prepared to capture one of Cisco's always-on DevNet sandboxes
-  twice over SSH, with NX-OS if there is one, and to configure nothing: such a sandbox is shared, and
-  is not a lab you own. [ALWAYS-ON.md](ALWAYS-ON.md) has the steps.
+- Two captures on 2026-12-23 came from another sandbox, Cisco's always-on Catalyst 9000v switch
+  ([what was captured](../fixtures/always-on-2026-12-23/SOURCE.md)). They are not a run. Such a sandbox is
+  shared and is not a lab you own, so `run-always-on.sh` configures nothing there. What they showed:
+  - The login landed at the enable prompt, `enable` asked for nothing, and the login could read the
+    running config.
+  - Genie returned nothing for OSPF and BGP, which the switch does not run. So the captures asked for
+    `interface` and `routing` only.
+  - Each capture took 13 seconds, and the two hold the same data.
+  - The always-on run has not run on NX-OS: that morning Cisco's catalog showed the NX-OS card under
+    maintenance. [ALWAYS-ON.md](ALWAYS-ON.md) has the steps for both.
 
 ### When CML says BOOTED
 
@@ -495,7 +502,8 @@ configuration prompt, so the refusals are still checked offline only. R3's conso
 configuration sets no enable secret; at the second and third connects the console was already
 at `R3#`. No first-boot dialog appeared. On 2026-12-22 the guard ran on 29 more connects to R1, R2,
 and a Catalyst 8000V R3, 23 in the session whose captures are published, one of those over SSH, and 6
-in a short one after it. It refused none, and again no router was at a prompt it refuses. The nine
+in a short one after it. It refused none, and again no router was at a prompt it refuses. On
+2026-12-23 it ran on three connects over SSH to a healthy Catalyst 9000v switch and refused none. The nine
 connects of 2026-12-20 are not counted here, since that session's transcripts are gone and nobody read
 them. `ncv` has not reached an NX-OS console; one ad-hoc read-only connection to the NX-OS R3's
 console got an empty buffer.
@@ -755,6 +763,10 @@ route to its destination. Both ends of the link that CML stopped read `up` and `
 captures of 2026-12-23 hold the field too, `null` included: see
 [What each field means](#what-each-field-means).
 
+The two captures of a shared Catalyst 9000v switch, also of 2026-12-23, hold `false` on exactly the nine
+interfaces whose running config holds `shutdown`. Its Vlan1 reads `down` and `true`: its running
+config does not shut it, and the captures do not say why it is down.
+
 `SOURCE.json` also says, under `captured`, when each device was read. The times here are made up:
 
 ```json
@@ -804,8 +816,9 @@ intent adjacency that names no `vrf` is checked in the default VRF, as routes ar
 snapshots it matches the address whatever VRF its record names. A real router image may require
 adapter adjustments backed by sanitized evidence and offline regression tests. Classic IOS 15.9 on
 IOSv needed none: Genie's output for it normalized into the same snapshot layout as IOS XE. Nor did
-IOS XE 17.15 on a Catalyst 8000V, read by the same `iosxe` plugin as R1 and R2. Live-capture tests
-use mocks; `tests/test_lab_evidence.py` replays sanitized captures from real CML sessions.
+IOS XE 17.15 on a Catalyst 8000V, read by the same `iosxe` plugin as R1 and R2, or on a Catalyst 9000v,
+for which Genie returned interfaces and routes only. Live-capture tests use mocks; `tests/test_lab_evidence.py` replays
+sanitized captures from real CML sessions, and `tests/test_always_on_evidence.py` the two of the switch.
 
 ## Nokia SR Linux
 

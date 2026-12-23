@@ -21,7 +21,10 @@ the `certificate ca 01` under `crypto pki certificate chain SLA-TrustPoint`.
 Every other form here was written from Cisco's IOS, IOS XE, and NX-OS command references and
 configuration guides (two from weaker sources: the key-wrap keys of a `radius server` block from
 one Cisco technote, and HSRP's text password without the word `text` from examples outside
-Cisco's pages) and has been tried on made-up lines only, since no capture has held one:
+Cisco's pages) and was tried on made-up lines only, since no capture had held one. Two have met
+a real line since, on the shared Catalyst 9000v captured on 2026-12-23: the `key` of a `tacacs
+server` block, and the user of the last configuration change. No capture has held any other
+of these:
 `enable` and `username` with `algorithm-type`, `view`, or another keyword before the secret;
 NX-OS's `username <name> password <type> <hash> role ...`; BGP `neighbor <address> password`;
 `key-string`, on its own line in a key chain and after `authentication md5` on an HSRP, VRRP,
@@ -83,7 +86,8 @@ passwords are four such forms. A public SSH key is no secret, but the comment at
 person and a PC (`user@host`), and on SR Linux it is kept: containerlab writes the SSH keys it finds
 in the home folder into that router's configuration. Nothing here takes out a name where Cisco's
 configuration has free text or a user: a user name itself, a description, a banner, `snmp-server
-location`, a host name. On a device other people use, those can be theirs. Read a copy before
+location`, a host name. On a device other people use, those can be theirs. An address stays too: two
+of the Catalyst 9000v's were taken out by hand, as its SOURCE.md says. Read a copy before
 publishing it, line by line for a platform no capture has come from yet or a device others share,
 and record what was removed in the run's SOURCE.md.
 tests/test_lab_scripts.py pins these rules and checks that the published fixtures are this

@@ -828,9 +828,19 @@ def test_the_ospf_evidence_published_after_the_interface_key_is_all_by_interface
             assert "interfaces" in node and "neighbors" not in node, (path, device)
 
 
-def test_every_published_snapshot_directory_is_classed_flat_or_by_interface(root):
-    """No folder of fixtures/, whatever lab it is from, can be left out of both lists above."""
-    classed = [*FLAT_OSPF_EVIDENCE, *BY_INTERFACE_OSPF_EVIDENCE]
+# The published evidence that holds no OSPF at all, because its one device runs none.
+NO_OSPF_EVIDENCE = ("fixtures/always-on-2026-12-23",)
+
+
+@pytest.mark.parametrize("place", NO_OSPF_EVIDENCE)
+def test_the_evidence_classed_as_holding_no_ospf_holds_none(root, place):
+    for path in _ospf_files(root, place):
+        assert json.loads(path.read_text(encoding="utf-8")) == {}, path
+
+
+def test_every_published_snapshot_directory_is_classed_by_its_ospf(root):
+    """No folder of fixtures/, whatever device it is from, can be left out of all three lists above."""
+    classed = [*FLAT_OSPF_EVIDENCE, *BY_INTERFACE_OSPF_EVIDENCE, *NO_OSPF_EVIDENCE]
     assert len(set(classed)) == len(classed)
     published = {f"fixtures/{path.name}" for path in (root / "fixtures").iterdir() if path.is_dir()}
     assert set(classed) == published

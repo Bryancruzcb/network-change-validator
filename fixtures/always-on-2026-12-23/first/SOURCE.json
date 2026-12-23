@@ -1,0 +1,18 @@
+{
+  "source": "live-pyats",
+  "testbed": "testbeds/always-on-iosxe.yaml",
+  "devices": [
+    "XE"
+  ],
+  "features": [
+    "interface",
+    "routing",
+    "config"
+  ],
+  "captured": {
+    "XE": {
+      "start": "2026-12-23T18:27:26+00:00",
+      "end": "2026-12-23T18:27:39+00:00"
+    }
+  }
+}

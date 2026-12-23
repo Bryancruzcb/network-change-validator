@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Two captures of one Cisco DevNet always-on sandbox over SSH, a little apart, in one command.
-# The always-on run has not run: its steps are checked with stand-ins, and no sandbox was contacted.
+# It ran once, on 2026-12-23, on Cisco's always-on Catalyst 9000v (fixtures/always-on-2026-12-23).
+# The always-on run has not run on NX-OS: there its steps are checked with stand-ins only.
 #
 # Usage: run-always-on.sh nxos|iosxe
 #

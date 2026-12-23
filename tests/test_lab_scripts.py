@@ -1,11 +1,13 @@
 """The lab-side scripts: the sanitizer that produced the published evidence, and the BGP run.
 
 scripts/lab/sanitize_capture.py is what removed the passwords and certificate bodies from
-the captures under fixtures/lab-* and fixtures/srlinux-* before they were committed. The first tests
-pin its rules on a synthetic config and check that every published config.json is its own fixed point, so the
-evidence in the repository is exactly what those rules leave behind. Then come the forms written
-from Cisco's command references (of which only `license udi` has met a capture, the Catalyst
-8000V R3 of 2026-12-19), each with made-up values and a harmless line beside it, a check that
+the captures under fixtures/lab-*, fixtures/srlinux-*, and fixtures/always-on-* before they were committed.
+The first tests pin its rules on a synthetic config and check that every published config.json is its own
+fixed point, so the evidence in the repository is exactly what those rules leave behind, but for two
+addresses taken out of the always-on captures by hand. Then come the forms written from Cisco's command
+references (of which three have met a capture: `license udi`, on the Catalyst 8000V R3 of 2026-12-19, and
+the key of a `tacacs server` block and the user of the last configuration change, on the shared Catalyst
+9000v of 2026-12-23), each with made-up values and a harmless line beside it, a check that
 every rule catches something no other rule does, which stage directories of a run it copies, and
 that it refuses a run, a certificate with no `quit` included, before creating anything.
 
@@ -110,12 +112,14 @@ def test_sanitizer_replaces_passwords_and_certificate_bodies_only(root):
 def test_published_lab_configs_are_the_sanitizers_fixed_point(root):
     sanitize = _load_script(root, "sanitize_capture.py").sanitize
     configs = sorted(
-        path for lab in ("lab-*", "srlinux-*") for path in (root / "fixtures").glob(f"{lab}/**/config.json")
+        path
+        for place in ("lab-*", "srlinux-*", "always-on-*")
+        for path in (root / "fixtures").glob(f"{place}/**/config.json")
     )
     # 3 stages of 12 runs (4 before 2026-11-21, 4 that day, 1 each on 2026-12-19 and 2026-12-20, 2 on
-    # 2026-12-22), then 2026-12-22's link-stop pre and post and r3-ssh console and ssh, and the 3 stages of
-    # the SR Linux run
-    assert len(configs) == 43
+    # 2026-12-22), then 2026-12-22's link-stop pre and post and r3-ssh console and ssh, the 3 stages of
+    # the SR Linux run, and the 2 captures of a shared switch
+    assert len(configs) == 45
     for path in configs:
         for device, record in json.loads(path.read_text(encoding="utf-8")).items():
             sanitized, secrets, _ = sanitize(record["running"])
@@ -147,7 +151,8 @@ def test_sanitizer_replaces_the_nxos_admin_hash_and_the_snmp_keys_derived_from_i
 
 # One case per form, written from Cisco's command references, with made-up values. Before
 # 2026-12-19 no capture had held any of them; the Catalyst 8000V R3 captured that day carried
-# `license udi`, and its case below still pins the rule on a made-up serial. A rule's value is
+# `license udi`, and its case below still pins the rule on a made-up serial. The shared Catalyst 9000v
+# captured on 2026-12-23 carried two more: `tacacs server key` and `last change by`. A rule's value is
 # plaintext, so that the hash and type 7 catch-all cannot stand in for a missing rule. Each config
 # is the secret line with the section line it needs, if any.
 SECRET_CASES = [

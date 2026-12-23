@@ -26,18 +26,21 @@ DevNet CML sandbox, a lab of simulated routers, and from one recorded run of two
 routers in containers on one PC. Each run made one change. `ncv` found nothing before it and named
 the rules that failed after it. All but one took one more capture after the change was undone, and
 `ncv` found nothing there. For the twelve runs from 2026-09-18 to 2026-12-23, the expected findings
-were merged here before the run, and each run gave exactly those.
+were merged here before the run, and each run gave exactly those. The tests also replay two captures
+of [a shared Cisco switch](#a-shared-switch), where nobody here changed anything.
 
 **What it is not.** It is not a production change tool or a home Wi-Fi tool, and it has no command
 that changes a device. The animation uses made-up snapshots. The live evidence comes from two
-simulated labs and two vendors, Cisco and Nokia, not from real hardware or a company's network. One
-of the labs is two containers on one PC. A finding does not prove that the change was the cause.
+simulated labs, one virtual switch that Cisco shares with everyone, and two vendors, Cisco and Nokia,
+not from real hardware or a company's network. One of the labs is two containers on one PC. A finding
+does not prove that the change was the cause.
 
 **Where to look next.**
 
 - [One lab run, predicted before it happened](docs/PREDICTED-RUN.md): one page, for any reader.
 - [Offline demo](#offline-demo-synthetic-fixtures): run it yourself, with no router.
 - [Live lab](#live-lab-cisco-devnet-cml): every run in the Cisco sandbox, with its report.
+- [A shared Cisco switch](#a-shared-switch): two captures with no change between them.
 - [Nokia SR Linux lab](#nokia-sr-linux-lab): the one recorded run on another vendor's routers.
 - [What the lab evidence covers, and what it does not](#optional-live-path-and-limitations).
 - [How the pieces fit](#how-the-pieces-fit): for a reader of the code.
@@ -258,7 +261,7 @@ line can hold a secret. The interface note gives interface names and status word
 The config count compares lines with their leading and trailing spaces trimmed, keeps duplicates,
 and ignores order. It skips three kinds of line: blank lines, lines that start with `!`, and
 the `Current configuration : <n> bytes` line. These come from the published IOS and IOS XE
-captures. In all 92 of their configs, every line the count skips is blank, a bare `!`, the
+captures. In all 94 of their configs, every line the count skips is blank, a bare `!`, the
 `! Last configuration change at` stamp, or the size line. A line a config rule names is left
 out when it appears or disappears, since that is what the rule checks. One copy more or fewer
 of a named line is counted, because the rule compares a set of lines and cannot see it.
@@ -296,8 +299,9 @@ What the interface note cannot see:
 
 - The note ran in the Cisco sandbox on 2026-12-20 and on 2026-12-22, and listed no interface on
   either day: a status rule named each interface whose status changed. In the SR Linux run of
-  2026-12-23 it listed one subinterface on each router, as predicted. The counters mark has been
-  seen only by replay on the published captures and on snapshots built in the tests. A count of
+  2026-12-23 it listed one subinterface on each router, as predicted. In the two captures of a shared
+  Cisco switch that day nothing differed, so it listed none. The counters mark has been seen only by
+  replay on the published captures and on snapshots built in the tests. A count of
   interfaces with no status above 0 and a "not compared" line have been seen only on snapshots built
   in the tests. The count of interfaces with no status is 0 on every published capture.
 - An interface with no status in either snapshot is not listed, also when it is in one
@@ -367,7 +371,8 @@ is in
 
 A run here is one planned change with a capture before it and one after it. The `r3-ssh` captures
 of 2026-12-22 are not counted: they read R3 twice, over the console and over SSH, and nothing was
-changed between the two.
+changed between the two. Nor are the two captures of [a shared Cisco switch](#a-shared-switch) of
+2026-12-23: nobody here changed anything on it, and nothing was predicted.
 
 ```mermaid
 flowchart LR
@@ -494,6 +499,26 @@ sandbox, so no NX-OS capture exists and ncv has still never talked to an NX-OS d
 That is evidence about IOS XE 17.15 on IOL and on Catalyst 8000V and classic IOS 15.9 on
 IOSv in that lab, not about routers in general.
 
+### A shared switch
+
+Two captures, about two minutes apart, on 2026-12-23, of a virtual Catalyst 9000v switch that runs
+IOS XE 17.15. Cisco keeps it on for anyone to try, as an always-on sandbox. It is not the CML sandbox
+above, which is what "the Cisco sandbox" means on this page. `ncv` read it over SSH at its public address
+and configured nothing. The intent was written from the first capture. What was captured, and what was
+removed from it, is in [fixtures/always-on-2026-12-23](fixtures/always-on-2026-12-23/SOURCE.md).
+
+This is not a run: nobody here changed anything, and nothing was predicted. `first` vs `first` and
+`first` vs `second` exited **0** with zero findings, and the two captures hold the same data. Others use
+the switch too and may change it at any time, so another day can show something else.
+
+It is the first Cisco switch `ncv` has read, the first device outside a lab this project set up or
+reserved for itself, the second SSH path a capture has gone over, and IOS XE on a third kind of image.
+It is no more than that: one virtual switch, on one morning, with its interfaces, its routes, and its
+running configuration. It runs neither OSPF nor BGP, so those two were left out.
+
+NX-OS still has no capture. That morning Cisco's catalog showed its always-on NX-OS sandbox under
+maintenance.
+
 ### Nokia SR Linux lab
 
 One recorded run, on 2026-12-23, of two Nokia SR Linux 26.7.2 routers in containers on one PC, with
@@ -531,7 +556,7 @@ flowchart TB
 
     subgraph offline["Default / CI — no SSH, no pyATS"]
         F[fixtures/pre and fixtures/post]
-        LabFix["fixtures/lab-2026-*<br/>fixtures/srlinux-2026-*"]
+        LabFix["fixtures/lab-2026-*<br/>fixtures/srlinux-2026-*<br/>fixtures/always-on-2026-*"]
     end
     F --> S
     LabFix --> S
@@ -567,7 +592,7 @@ Malformed data is an input error. New captures store BGP neighbors under
 the flat `neighbors` shape still load. For OSPF that is the demo fixtures and the lab captures
 before 2026-12-19 (the later ones store OSPF by interface); for BGP it is the demo fixtures and
 the 2026-09-18 and 2026-11-20 captures (the later ones store it by VRF). The 2026-09-12 captures
-hold no BGP, and the 2026-12-22 admin-state ones hold neither.
+hold no BGP. The 2026-12-22 admin-state ones and the ones of a shared switch of 2026-12-23 hold neither.
 
 An interface record holds `oper_status`, `enabled`, `in_errors`, and `crc`. `enabled` is the
 admin state: `true`, `false`, or `null`. It is what Genie reads from the device's status line, or
@@ -626,10 +651,10 @@ Policy details:
   one it leaves out against 0. A rule that names none of the three checks both counters
   against 0. A rule that names a limit and a status can give both `V_ERR` and `V_OPER`, at
   two paths.
-- The published captures hold only `up` and `down` (IOS XE 17.15 on IOL and Catalyst 8000V, IOS 15.9
-  on IOSv, and SR Linux 26.7.2). What other platforms report is not known here. Any other word is a
-  finding for either wanted state, which is checked on snapshots built in the tests, since no
-  capture holds one.
+- The published captures hold only `up` and `down` (IOS XE 17.15 on IOL, Catalyst 8000V, and Catalyst
+  9000v, IOS 15.9 on IOSv, and SR Linux 26.7.2). What other platforms report is not known here. Any other
+  word is a finding for either wanted state, which is checked on snapshots built in the tests, since
+  no capture holds one.
 - The status rule ran in the Cisco sandbox on 2026-12-20 and on 2026-12-22. On 2026-12-20 the second-platform
   run's intent named `oper_status: up` on R1 Ethernet0/3, the operator shut that interface, and the
   change comparison gave one `V_OPER`, `up` before and `down` after, as predicted. On 2026-12-22 the
@@ -637,7 +662,9 @@ Policy details:
   run gave none: CML had stopped the link, and both ends still read `up`, so only the adjacency and
   route rules caught it. On a Cisco router no capture holds a failed link yet. In the SR Linux run of
   2026-12-23 the rule gave two: srl1's port, which was disabled, and srl2's, which lost its link
-  because the far end was disabled. No other recorded run's intent named `oper_status`. Beyond that
+  because the far end was disabled. No other recorded run's intent named `oper_status`. The intent of
+  the two captures of a shared switch, which are no run, names it for all 11 interfaces, 10 of them
+  wanting `down`, and every rule passed. Beyond that
   the rule is checked by replaying the published Cisco captures, whose `oper_status` values were
   captured live. The replay puts a status-only rule on every interface of
   every device an intent lists, wanting the status its pre capture holds. Those rules give no
@@ -703,11 +730,12 @@ fails the same way, naming the mode, when the device was left in configuration m
 another mode that Unicon would leave by itself. A console that shows nothing still gets a bare
 return from Unicon, because a healthy router's console can need one to show its prompt. Those
 refusals are checked against Unicon's mock devices only. The guard ran on nine real connects to
-healthy routers on 2026-12-19 and on 29 on 2026-12-22, one of them over SSH, and refused none; see
-"Collection behavior" in [docs/LIVE.md](docs/LIVE.md).
+healthy routers on 2026-12-19, on 29 on 2026-12-22, one of them over SSH, and on three to a healthy
+switch on 2026-12-23, all over SSH. It refused none; see "Collection behavior" in [docs/LIVE.md](docs/LIVE.md).
 
 [docs/ALWAYS-ON.md](docs/ALWAYS-ON.md) has plain steps for two read-only captures, over SSH, of one of
-the sandboxes Cisco keeps on for anyone to try, an NX-OS one if there is one. The always-on run has not run.
+the sandboxes Cisco keeps on for anyone to try, an NX-OS one if it can be started. On 2026-12-23 they
+were followed with [an IOS XE one](#a-shared-switch). The always-on run has not run on NX-OS.
 
 Tests use synthetic data and mocked connections. They verify the lab flag,
 initialization safeguards, normalization, cleanup, and failure reporting **without
@@ -716,16 +744,18 @@ against Unicon's own mock devices; it needs the `lab` extra and is skipped witho
 The tests of the SR Linux collector replay answers that two SR Linux containers gave in
 development, and send its requests to a server they start on the same machine. Those answers
 are development data, not lab evidence. `tests/test_srlinux_evidence.py` replays the captures of the
-recorded run.
+recorded run, and `tests/test_always_on_evidence.py` the two of a shared switch.
 
 What the lab evidence covers, and what it does not:
 
-- Four images of three operating systems have been captured. Three are Cisco's: IOS XE 17.15 on IOL
-  (R1 and R2, in every run in the sandbox) and on a Catalyst 8000V (R3, in four runs), and classic
+- Five images of three operating systems have been captured. Three are in the CML sandbox: IOS XE 17.15
+  on IOL (R1 and R2, in every run in the sandbox) and on a Catalyst 8000V (R3, in four runs), and classic
   IOS 15.9 on IOSv (R3, in one run). The Catalyst 8000V was read by the same Unicon and Genie
   `iosxe` plugin as R1 and R2. Genie's output for both R3 platforms normalized into the same
   snapshot layout as R1's, with no adapter change. The fourth is Nokia SR Linux 26.7.2, in two
-  containers (srl1 and srl2, in one run), which `ncv` reads without Genie.
+  containers (srl1 and srl2, in one run), which `ncv` reads without Genie. The fifth is IOS XE 17.15 on
+  a Catalyst 9000v, one shared switch, in two captures that are no run. The same `iosxe` plugin read it,
+  with no adapter change. Genie returned its interfaces and routes, and nothing for OSPF and BGP.
 - OSPF, eBGP, iBGP between loopbacks, and BGP in one non-default VRF beside the default one,
   all IPv4 unicast.
 - The captures before 2026-12-19 store OSPF neighbors in the flat shape. The later ones are in the
@@ -733,23 +763,27 @@ What the lab evidence covers, and what it does not:
   hold any (the admin-state run captured none). In every later one each neighbor sits on exactly one
   link, all in area 0. One router id on two links, virtual and sham links, and IOS 15.9 or NX-OS in
   that shape are still test data only, prepared from Genie 26.8's Ops model and test data.
-- Two simulated labs, a Cisco sandbox and two Nokia containers on one PC. Every capture in the
-  sandbox but one went through the CML console server. The one other read R3 over SSH. The Nokia
-  routers were read over HTTPS from the same PC.
+- Two simulated labs, a Cisco sandbox and two Nokia containers on one PC, and one shared Cisco switch.
+  Every capture in the sandbox but one went through the CML console server. The one other read R3 over
+  SSH. The Nokia routers were read over HTTPS from the same PC, and the switch over SSH at its public
+  address.
 - Nokia SR Linux has one recorded run: one version, one change, and a prediction that was not blind.
   The collector was written from the answers of the same image, and the whole script was rehearsed
   four times the day before. Nothing here is about SR Linux on hardware.
 - NX-OS has no capture. Catalyst 8000V has four runs, on 2026-12-19, 2026-12-20, and 2026-12-22, and
   one pair of captures over two paths. All are of one image in one topology, with two changes: a
   `shutdown` at R1's end of the link, and a stopped link. The one NX-OS node tried, on 2026-11-21,
-  never loaded its system in this sandbox, so ncv has still never talked to NX-OS.
-- One router has been read over SSH, once. On 2026-12-22 `ncv` captured R3, a Catalyst 8000V, over
-  the console and then over SSH, and the two hold the same data, the running config included. That
-  is one image at one address, reached from one collector, on a router the lab scripts configured
-  for it. The SSH path run, which would read R1 and R2 that way, has not run. On 2026-11-21 their
-  management addresses gave no answer on ports 22 and 23 over the VPN. On 2026-12-19, in a new
-  reservation, they answered ping and port 23 and refused port 22, and the probes of 2026-12-20 and
-  2026-12-22 read the same. Each time the routers reported SSH disabled with no host keys.
+  never loaded its system in this sandbox. On 2026-12-23 Cisco's always-on NX-OS sandbox was under
+  maintenance and could not be started. So ncv has still never talked to NX-OS.
+- Two devices have been read over SSH. On 2026-12-22 `ncv` captured R3, a Catalyst 8000V, over the
+  console and then over SSH, and the two hold the same data, the running config included. That is one
+  image at one address, reached from one collector, on a router the lab scripts configured for it. On
+  2026-12-23 it captured a shared Catalyst 9000v switch twice over SSH, at the public address Cisco
+  gives, and never over a console. The SSH path run, which would read R1 and R2 that way, has not run.
+  On 2026-11-21 their management addresses gave no answer on ports 22 and 23 over the VPN. On
+  2026-12-19, in a new reservation, they answered ping and port 23 and refused port 22, and the probes
+  of 2026-12-20 and 2026-12-22 read the same. Each time the routers reported SSH disabled with no host
+  keys.
 
 ## Development
 
