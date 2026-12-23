@@ -7,9 +7,14 @@ cannot start in this sandbox. The second-platform run has three forms. IOSv is r
 runs with published snapshots. NX-OS was tried once and stopped before any capture, because R3's virtual machine
 never loaded NX-OS.
 
-## Start here (2026-12-20)
+## Start here (2026-12-22)
 
 Read this section first. The rest of the file is the full record.
+
+**The task now.** On 2026-12-22 Bryan asked for everything that is left to be built: "I want all
+of this done. Every single one done." That is step 14 under "Next steps", with its four lists.
+Start there. Before any build, tell him what he has to set up (see "Left for Bryan"), then
+start the parts that need nothing from him.
 
 **Goal.** Close the items under "Open". The work that needed no lab and the one lab session are
 done and published, and so are the script fixes that session asked for. Bryan then chose two
@@ -28,7 +33,7 @@ the enable password in three starts, the first refusal `enable-check` has met on
 routers (PR #39). The ideas that were left are triaged at the end of "Open". What is left is under
 "Open", and most of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #39 (2026-12-19 to 2026-12-21): OSPF neighbors
+**Where things stand.** `main` holds PRs #25 to #40 (2026-12-19 to 2026-12-22): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
 intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding,
@@ -100,6 +105,36 @@ records it.
     #38.
 13. *The wrong-password lab check.* Bryan ran it on 2026-12-21, before the reservation ended.
     Recorded in PR #39. See "PR #39, a refused enable password on real routers".
+14. *Build everything left* (asked on 2026-12-22). Four lists, all approved by Bryan. The ten
+    ideas under "Looked at and left" stay out.
+    - *List 1, what helps a reader of the project most.*
+      (a) A two-minute demo at the top of the README: a silent animation of the offline demo
+      running, made from the tool's real output.
+      (b) A short plain summary above the long README, for a reader with one minute.
+      (c) A second router brand. The default is Nokia SR Linux in containerlab on this PC, which
+      needs no account. Arista cEOS is the other choice, if Bryan makes a free account and
+      downloads the image. ncv's collector reads devices through Genie, which knows Cisco
+      platforms, so a second brand needs a collector of its own that writes the same snapshot
+      files.
+      (d) A finding that tells an interface an operator shut from a link that failed: Genie's
+      `enabled` stored beside `oper_status`. It is the second item under "Waits for a lab".
+      (e) An automatic check: a workflow that runs ncv when a change is proposed, and passes or
+      fails it.
+      (f) Evidence on NX-OS and over SSH. Try Cisco's always-on DevNet sandboxes first, which
+      need no reservation, as a capture-only source. It is the first item under "Waits for a
+      lab", and it would close "NX-OS evidence needs another lab" under "Open".
+      (g) A short write-up of the run whose ten predicted findings all matched.
+    - *List 2*: the six items under "Bryan's call" at the end of "Open". He has decided: build
+      all six.
+    - *List 3*: the items under "Waits for a lab". Build the code first and merge it. Only then
+      ask him to reserve the sandbox.
+    - *List 4*: the eighteen items under "Small and still open".
+
+    Done when each item is merged, or recorded with the reason it turned out wrong, as PR #38
+    did for the row for exit 127. Order: lists 2 and 4 and items (a), (b), (e), and (g) need
+    nothing from Bryan, so they go first, in parallel worktrees. Item (c) needs Docker linked
+    to WSL. List 3 and items (d) and (f) need lab sessions: prepare, merge, then give Bryan
+    the exact commands and wait while he runs them.
 
 **Decisions already made.** Do not reopen these:
 
@@ -109,7 +144,14 @@ records it.
 - A run's intent and `expect-<run>.txt` are written and merged before it runs. A run that misses
   its prediction is still published, with what happened, and its expect file stays as made.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #34 went in this way, so their hashes match on `main`.
+  fast-forward `main` to it. PRs #13 to #40 went in this way, so their hashes match on `main`.
+- On 2026-12-22 Bryan approved every item in step 14. That settles the six "Bryan's call"
+  items: build them. It includes publishing the 2026-12-19 console extracts, changing three
+  stale comment lines in recorded files, and adding `why_parts` to `report.json` (a key is
+  added, so the report format stays 1). Read every line of an extract before it is published,
+  and stop and ask him if anything in it looks sensitive.
+- The second brand is Nokia SR Linux unless he says Arista. The demo is a silent animation
+  unless he says he will record his own.
 
 **Gotchas.**
 
@@ -146,6 +188,27 @@ records it.
   change fails them until the doc or artifact follows. On Windows check `docs/artifacts` with
   `git diff`, not `git status` (CRLF), and restore the checkout with
   `git checkout -- docs/artifacts` afterwards.
+- Docker Desktop is installed on Windows, but on 2026-12-22 `docker` did not answer inside WSL
+  and containerlab was not installed. Bryan was asked to turn on Docker Desktop's WSL
+  integration for Ubuntu. Check with `wsl -e docker ps` before planning the second brand. WSL
+  had about 7 GB of memory, so keep a local router lab to two or three small nodes.
+- Bryan does not know the routers' enable password by heart, and on 2026-12-21 three starts
+  were refused. Never print it, put it in a chat, or copy it into this repo. Tell him where
+  to read it on his own screen. He has that from the session that wrote this step.
+- Testing a branch in WSL without touching the lab clone: keep a second clone, `~/ncv-verify`,
+  made with `git clone ~/network-change-validator ~/ncv-verify` and
+  `ln -s ~/network-change-validator/.venv ~/ncv-verify/.venv`. For each check, in that clone:
+  `git fetch /mnt/c/Users/<user>/git/network-change-validator <branch>`,
+  `git checkout --detach FETCH_HEAD`, then
+  `PYTHONPATH=$PWD/src .venv/bin/python -m pytest -o addopts="" -q`. Two builders at once need
+  two such clones. The script that did this lived in a session's scratch folder and may be
+  gone.
+- When a session's own folder is not this repo, the first Bash call that commits or pushes
+  here is refused once with "Repeat the identical Bash call once now". Send the same call
+  again.
+- Parallel builders work in git worktrees outside the repo, and run the tests with the main
+  clone's Python and `PYTHONPATH=src`. Merge one branch at a time: rebase the next one onto the
+  new `main`, run the tests again, then push. PRs #37 and #38 went in this way.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
 `.venv/bin/python -m pytest` runs all 2964. The `dev` extra now holds `markdown-it-py`. In an
@@ -153,13 +216,19 @@ environment made before PR #34, run `pip install -e ".[dev]"` again, or the test
 `report.md` skip (`tests/test_report_render.py` and `tests/test_code_spans.py`). In CI they fail in place of skipping. Lab runs: "Running a session" in
 `scripts/lab/README.md`.
 
-**Left for Bryan.** Whether to find another lab for NX-OS and the SSH path. The decision in step
-7 is made. Any further lab session needs him to reserve the sandbox, connect its VPN, and type the
-logins.
+**Left for Bryan.** For step 14: turn on Docker Desktop's WSL integration for Ubuntu (asked on
+2026-12-22). Have the routers' enable password ready to type. And only when the lab code is
+merged and he is told "lab ready": reserve the DevNet CML sandbox for the longest time
+offered, connect its VPN, and run the sessions, three or four of about 15 minutes each.
+Optional: a free Arista account and the cEOS image, if he wants Arista as the second brand.
+Any lab session needs him to type the logins.
 
-**Model plan.** Opus at high effort builds. Fable reviews each change before it merges, at most
-two Fable calls per run. Sonnet at low effort does sweeps and runs commands. No Haiku. Report the
-model mix after each run.
+**Model plan.** For step 14 Bryan asked for a swarm: builders on Opus at extra-high effort
+(`model: 'opus'`, `effort: 'xhigh'`; he named Opus 5.6, and `opus` picks the newest Opus the
+app offers), and Fable 5.2 to review and fix. One plan review and one code review for each
+PR, both on Fable at high effort, so two Fable calls for each PR. Run 3 to 6 agents at a time
+and never more than 15. Sonnet at low effort does sweeps and runs commands. No Haiku. Report
+the model mix after each run. Until PR #39, Opus built at high effort.
 
 **Skills to load.** `loop-engineering` for the build and review loop, `merge-it` for each PR, and
 `unslop` for every note. Read the paradigm rulebooks before any code.
@@ -323,6 +392,8 @@ model mix after each run.
   prompt. No start that day
   had its password accepted. It went in as a fast-forward. See "PR #39, a refused enable
   password on real routers".
+- PR #40 changes this file only. It writes down what Bryan asked for on 2026-12-22, step 14
+  of "Start here": every idea that was left, in four lists.
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -3317,7 +3388,10 @@ his calls, code spans, and PR #35 built it. On 2026-12-21 he said "yes" to the s
 and PR #37 built the four for the pcap decoder and PR #38 eleven more. What remains, by what
 it waits for.
 
-Bryan's call:
+On 2026-12-22 Bryan asked for all of it to be built, except the list headed "Looked at and
+left": see step 14 of "Start here", which adds seven larger items of its own.
+
+Bryan's call, decided on 2026-12-22 (build all six):
 
 - The policy id as a code span too, so the file reads `V_ADJ` where it now reads `V\_ADJ`,
   and the README's demo block could be the report byte for byte. It changes the look of one
