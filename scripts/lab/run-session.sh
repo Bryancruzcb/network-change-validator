@@ -26,8 +26,9 @@
 # refusal on real routers on 2026-12-21, when the routers refused the enable password in three
 # starts: each time it printed the refusal line for R1 and R2, and nothing ran. About 46 to 48 s
 # after a refusal each console was back at its plain user prompt, not at a password prompt.
-# Nothing is known of a sooner retry; the name enable-retry, below, is the step that will tell
-# (scripts/lab/README.md has the details).
+# A start sooner than that may find the prompt still open. On 2026-12-22 R2's was, 0 and 20 s after
+# a refusal: that connect failed, the next one was accepted, and a line of its own says to start
+# again (scripts/lab/README.md has the details).
 #
 # Every name is checked before any prompt. For second-platform:<platform> that is the platform,
 # the testbed file it needs (R3's os included), and the platform's intent and expect file in
@@ -56,8 +57,8 @@
 #                               second-platform runs, since add-r3 refuses an R3 of another platform
 #   enable-retry                labctl.py enable-retry: gives R2 made-up enable passwords on purpose,
 #                               three times, and times when the right one is taken again. About 2
-#                               minutes. No default and no run calls it; name it last. It has run
-#                               only on a stand-in console, not on a router
+#                               minutes. No default and no run calls it; name it last. It ran on
+#                               R2 on 2026-12-22
 # With no names it runs `probe ospf-deadtimer ibgp bgp-vrf reset`: the runs that need nothing
 # beyond the three logins the earlier runs used. ssh-path and second-platform are named on
 # purpose, because each needs something the probe has to confirm first.

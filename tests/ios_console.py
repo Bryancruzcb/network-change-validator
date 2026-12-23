@@ -5,8 +5,13 @@ usage: ios_console.py STATE NAME ENABLE_PASSWORD HOLD_SECONDS
 It is made up from what IOS documents and is not a capture, so it shows what labctl.py does on
 such a console, not what a router does. It prints the CML console server's banner first. A
 command is echoed and an answer at a password prompt is not. `enable` asks for the password; a
-third wrong answer, an empty one included, prints `% Bad secrets` and gives the user prompt back.
+third wrong answer, an empty one included, prints `% Bad passwords` and gives the user prompt back.
 A password prompt left alone for HOLD_SECONDS does so too, after `% Password:  timeout expired!`.
+
+On 2026-12-22 the router R2, left at its third prompt and then connected to, gave what this console
+gives there: `% Bad passwords` and its user prompt (fixtures/lab-2026-12-22/console-extracts). Its
+prompt was still open after 20 s and gone after 40 s. No capture shows the `timeout expired!` line or
+how long a router's prompt lasts, so those two are still made up.
 
 STATE is a JSON file that holds, between connections, `mode` (user, enable, or password), `tries`
 (the wrong answers so far), and `since` (when the prompt was printed). Without it the console
@@ -53,7 +58,7 @@ def main(state_path: str, name: str, enable_password: str, hold: float) -> None:
             if text == enable_password:
                 change("enable")
             elif state["tries"] == 2:
-                say("% Bad secrets\n\n")
+                say("% Bad passwords\n\n")
                 change("user")
             else:
                 change("password", state["tries"] + 1)

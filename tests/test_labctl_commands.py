@@ -1078,22 +1078,24 @@ def test_the_transcript_is_the_devices_logfile_or_empty_and_reading_it_never_rai
     assert labctl._added(_BrokenLogfile(), (str(path), 4)) == ""
 
 
-# A console still at a password prompt from an earlier refusal. No real router has shown one: on
-# 2026-12-21 R1 and R2 were each back at their user prompt when the next start reached them, 46 to
-# 48 s later. The two shapes are the ones a stand-in console gave (tests/ios_console.py, made up
-# from what IOS documents) when a connect opened it at its third password prompt.
+# A console still at a password prompt from an earlier refusal. The first is what R2 gave on 2026-12-22,
+# twice, to a connect at once and one 20 s after a refusal
+# (fixtures/lab-2026-12-22/console-extracts). The other two are made up: a prompt shown again before the
+# refusal, and the words of a router that holds an `enable secret`.
 class UniconAuthenticationError(Exception):
-    """Named like the exception Unicon raises when a console prints `% Bad secrets`."""
+    """Named like the exception Unicon raises when a console prints `% Bad passwords`."""
 
 
 AT_A_PASSWORD_PROMPT = {
+    "as-r2-gave-it": _transcript("R2", _CONNECTED, "% Bad passwords\nR2>\n"),
     "prompt-shown-again": _transcript("R2", _CONNECTED, "Password: \n% Bad secrets\nR2>\n"),
     "nothing-shown-first": _transcript("R2", _CONNECTED, "% Bad secrets\nR2>\n"),
 }
 ASKING_LINE = (
     "{name}: its console was already at a password prompt when it was opened, most likely left there by "
     "an enable password refused a moment ago. This connect never asked for the enable password, so it "
-    "does not say whether NCV_LAB_PASS is right. Wait a minute, then start again."
+    "does not say whether NCV_LAB_PASS is right. Start again: on the one router where this was seen, the "
+    "next connect was accepted. If this line comes back, wait a minute first."
 )
 
 
@@ -1112,7 +1114,7 @@ def test_console_was_asking_reads_a_console_opened_at_a_password_prompt(labctl, 
         _transcript("R1", _CONNECTED, _LEARNED.splitlines(True)[0], SYSLOG, "Password: \n"),
         *(
             _transcript("R1", _CONNECTED, f"% {words}\n")
-            for words in ("Bad passwords", "Access denied", "Authentication failed", "Login invalid")
+            for words in ("Access denied", "Authentication failed", "Login invalid")
         ),
         # an earlier connect's lines, then one that opened at a prompt
         _transcript("R1", _CONNECTED, "R1>\n", _CONNECTED, "Password: \n"),
@@ -1385,7 +1387,7 @@ class RetryDevice(FakeDevice):
 
 
 WORKS = (_transcript("R2", _CONNECTED, "R2>\n", _MARKER, "enable\nPassword: \nR2#\n"), None)
-WAITING = (AT_A_PASSWORD_PROMPT["nothing-shown-first"], UniconAuthenticationError(f"after {TYPED[1]}"))
+WAITING = (AT_A_PASSWORD_PROMPT["as-r2-gave-it"], UniconAuthenticationError(f"after {TYPED[1]}"))
 REFUSED = (refused_transcript("R2"), CredentialsExhaustedError(EXHAUSTED))
 NO_CONSOLE = ("ssh: connect to host 192.0.2.1 port 22: Connection refused\n", ConnectionError(TYPED[0]))
 REFUSAL = [
@@ -1421,25 +1423,30 @@ def _retry(labctl, monkeypatch, capsys, tmp_path, meets, **device):
     return code, out.splitlines(), r2
 
 
+_NOT_ACCEPTED = "not accepted: its console was still at a password prompt (UniconAuthenticationError)"
+# What the command printed for the router R2 on 2026-12-22. The stand-in console had taken this course
+# before it.
+R2_GAVE = [
+    STARTS,
+    _refusal_line(1, 0),
+    f"R2: 0 s after the refusal: {_NOT_ACCEPTED}",
+    "R2: 3 s after the refusal: accepted",
+    _refusal_line(2, 20),
+    f"R2: 20 s after the refusal: {_NOT_ACCEPTED}",
+    "R2: 23 s after the refusal: accepted",
+    _refusal_line(3, 40),
+    "R2: 40 s after the refusal: accepted",
+    "R2: done; its console is at its enable prompt",
+]
+
+
 def test_enable_retry_times_the_right_password_after_each_refusal(labctl, monkeypatch, capsys, tmp_path):
-    """The course it took on the stand-in console, with a connect of 3 s: at 0 and 20 s the first
-    try meets the open prompt and the next one works, and at 40 s the prompt has timed out."""
+    """The course R2 took on 2026-12-22, line for line, with a connect of 3 s: at 0 and 20 s the first
+    try meets the open prompt and the next one works, and at 40 s the console is free."""
     meets = [WORKS, WAITING, WORKS, WAITING, WORKS, WORKS]
     code, lines, r2 = _retry(labctl, monkeypatch, capsys, tmp_path, meets)
-    not_accepted = "not accepted: its console was still at a password prompt (UniconAuthenticationError)"
     assert code == 0
-    assert lines == [
-        STARTS,
-        _refusal_line(1, 0),
-        f"R2: 0 s after the refusal: {not_accepted}",
-        "R2: 3 s after the refusal: accepted",
-        _refusal_line(2, 20),
-        f"R2: 20 s after the refusal: {not_accepted}",
-        "R2: 23 s after the refusal: accepted",
-        _refusal_line(3, 40),
-        "R2: 40 s after the refusal: accepted",
-        "R2: done; its console is at its enable prompt",
-    ]
+    assert lines == R2_GAVE
     assert r2.log == [
         (0, "connect", "works"),
         (3, "disable", None),
@@ -1454,6 +1461,14 @@ def test_enable_retry_times_the_right_password_after_each_refusal(labctl, monkey
         (75, "connect", "works"),
         (78, "disconnect", None),
     ]
+
+
+def test_the_readme_quotes_the_password_prompt_line_and_what_r2_gave(labctl, root):
+    """scripts/lab/README.md gives the line for a console found at a password prompt as labctl.py prints
+    it, wrapped, and the ten lines of enable-retry as one block."""
+    readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
+    assert f"``{labctl.CONSOLE_ASKING.format(name='R1')}``" in " ".join(readme.split())
+    assert "\n" + "".join(f"    {line}\n" for line in R2_GAVE) + "\n" in readme
 
 
 def test_enable_retry_tells_a_refusal_and_a_console_it_never_reached_apart(

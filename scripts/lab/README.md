@@ -1564,31 +1564,33 @@ fails, the session prints `the enable check failed (see the lines above); nothin
 against the lab on 2026-12-20, where it printed `R1: the enable password was accepted` and the
 same line for R2. It first met a refusal there on 2026-12-21, in the check described below.
 
-When a router refuses the enable password, every `labctl.py` command prints one line in place
-of Unicon's error, for example ``R1: the router refused the enable password (NCV_LAB_PASS). Its
-console answered and asked for it after `enable`, so the CML login worked.`` Unicon reports a
-refusal as `CredentialsExhaustedError ... ['default']`, the error a wrong CML login also gives,
-so the line is chosen from the console transcript Unicon keeps: after the last `enable` Unicon
-sent, the console showed password prompts and nothing else, the shape of the five refused
-connects of 2026-12-19 (`fixtures/lab-2026-12-19/console-extracts`). The transcript itself is
-never printed, since a device that echoes what is typed would put the password in it. One other failed connect has a line of its own, a console
-that was still at a password prompt when it was opened: ``R1: its console was already at a
-password prompt when it was opened, most likely left there by an enable password refused a moment
-ago. This connect never asked for the enable password, so it does not say whether NCV_LAB_PASS is
-right. Wait a minute, then start again.`` It is chosen from the text this connect added to the
-transcript, since Unicon writes every connect of one device into one file: after the console
-server's `Escape character is` line, a `Password:` prompt or a refusal such as `% Bad secrets`
-came before any device prompt. No router has shown that shape yet. It is what a stand-in console
-gave, made up from what IOS documents (`tests/ios_console.py`). Any other failed connect prints
-the error as before, `R1: could not connect: <type>: <message>`, and `reset`, the setups, and the
-waits now end with that line and exit 1 instead of a traceback. The message is Unicon's own text,
-and the transcript rule does not cover it: on a mock it ran to a second line that quoted the
-output of a connect-time command. The password scan is what watches it. Every script that sources
-`_lib.sh` and calls `lab_init`, the probe included, scans its log once on its way out, through
-its exit trap, whatever its exit: a run that stops early scans its log too. `run-session.sh` has
-an exit trap of its own that scans the session log, after a refused CML login, a failed enable
-check, and Ctrl-C too. Each warns when a password value is in the log, without printing it. No
-transcript of a refused CML login exists, so that case keeps the generic line.
+When a router refuses the enable password, every `labctl.py` command prints one line in place of
+Unicon's error, for example ``R1: the router refused the enable password (NCV_LAB_PASS). Its console
+answered and asked for it after `enable`, so the CML login worked.`` Unicon reports a refusal as
+`CredentialsExhaustedError ... ['default']`, the error a wrong CML login also gives, so the line is
+chosen from the console transcript Unicon keeps: after the last `enable` Unicon sent, the console
+showed password prompts and nothing else, the shape of the five refused connects of 2026-12-19
+(`fixtures/lab-2026-12-19/console-extracts`). The transcript itself is never printed, since a device
+that echoes what is typed would put the password in it. One other failed connect has a line of its
+own, a console that was still at a password prompt when it was opened: ``R1: its console was already
+at a password prompt when it was opened, most likely left there by an enable password refused a
+moment ago. This connect never asked for the enable password, so it does not say whether
+NCV_LAB_PASS is right. Start again: on the one router where this was seen, the next connect was
+accepted. If this line comes back, wait a minute first.`` It is chosen from the text this connect
+added to the transcript, since Unicon writes every connect of one device into one file: after the
+console server's `Escape character is` line, a `Password:` prompt or a refusal such as `% Bad
+passwords` came before any device prompt. R2 gave that shape twice on 2026-12-22 ("What a retry soon
+after a refusal meets", below), and before that a stand-in console did, made up from what IOS
+documents (`tests/ios_console.py`). Any other failed connect prints the error as before, `R1: could
+not connect: <type>: <message>`, and `reset`, the setups, and the waits now end with that line and
+exit 1 instead of a traceback. The message is Unicon's own text, and the transcript rule does not
+cover it: on a mock it ran to a second line that quoted the output of a connect-time command. The
+password scan is what watches it. Every script that sources `_lib.sh` and calls `lab_init`, the
+probe included, scans its log once on its way out, through its exit trap, whatever its exit: a run
+that stops early scans its log too. `run-session.sh` has an exit trap of its own that scans the
+session log, after a refused CML login, a failed enable check, and Ctrl-C too. Each warns when a
+password value is in the log, without printing it. No transcript of a refused CML login exists, so
+that case keeps the generic line.
 
 The scan looks for the exact value anywhere in the log, so a short or common password also
 matches ordinary text, and the warning says so. With the password "wrong", the session's own
@@ -1637,26 +1639,26 @@ Unicon's own banner lines, and showed every other line as its length. No passwor
 - In every transcript the lines the device printed end with CR LF, and Unicon's own lines end
   with LF.
 
-What was seen after a refusal is not the same on the mocks and on these routers. On the mocks it
-was seen at a connect right after the refusal, and on the routers about 46 to 48 s after it. On
-Unicon's mock devices a device that refuses is left in user mode at its password prompt, where a
-connect that passed leaves it in enable mode. Against an IOS-like mock, a connect right after a
-refusal met that prompt and failed with the generic line, whatever password it was given. When
-the prompt was the third one and showed only after a key was pressed, the error was
-`UniconAuthenticationError: Bad Password sent to device`. In the three other cases tried, it was
-`CredentialsExhaustedError ... ['default']` again. R1's start 1 transcript was last written at
-12:29:26 and its next connect opened at 12:30:14, about 48 s later. R2's was last written at
-12:29:42 and its next connect opened at 12:30:28, about 46 s later. Each console was then back
-at its plain user prompt, and that start, with a password the routers also refused, was refused
-at the connect with the same line. Start 3 came about 20 minutes after start 2 and went the same
-way. So on R1 and R2 no connect met a console left at its password prompt, and neither error was
-seen. That does not disprove what the mocks showed. Both start 1 transcripts end at the third
-`Password:`, and what the routers printed after it is not known. So how long a real console
-stays at that prompt is not known: the next thing seen is the plain user prompt, about 46 to
-48 s later. On 2026-12-19 the first retry came 14 minutes later and found `R1>` and `R2>`. The
-second came 18 minutes after that and found `R2>`, with R1 already in enable mode at `R1#`.
-The check left both consoles in user mode, where the earlier sessions had left them in enable
-mode. No run depends on the mode, since every connect sends `enable`.
+What was seen after a refusal is not the same on the mocks and on these routers. On the mocks it was
+seen at a connect right after the refusal, and on the routers about 46 to 48 s after it. On Unicon's
+mock devices a device that refuses is left in user mode at its password prompt, where a connect that
+passed leaves it in enable mode. Against an IOS-like mock, a connect right after a refusal met that
+prompt and failed with the generic line, whatever password it was given. When the prompt was the
+third one and showed only after a key was pressed, the error was `UniconAuthenticationError: Bad
+Password sent to device`. In the three other cases tried, it was `CredentialsExhaustedError ...
+['default']` again. R1's start 1 transcript was last written at 12:29:26 and its next connect opened
+at 12:30:14, about 48 s later. R2's was last written at 12:29:42 and its next connect opened at
+12:30:28, about 46 s later. Each console was then back at its plain user prompt, and that start,
+with a password the routers also refused, was refused at the connect with the same line. Start 3
+came about 20 minutes after start 2 and went the same way. So that day no connect met a console left
+at its password prompt, and neither error was seen. That does not disprove what the mocks showed,
+and R2 did show it on 2026-12-22, below. Both start 1 transcripts end at the third `Password:`, and
+what the routers printed after it is not known. So how long a real console stays at that prompt is
+not known from that day: the next thing seen is the plain user prompt, about 46 to 48 s later. On
+2026-12-19 the first retry came 14 minutes later and found `R1>` and `R2>`. The second came 18
+minutes after that and found `R2>`, with R1 already in enable mode at `R1#`. The check left both
+consoles in user mode, where the earlier sessions had left them in enable mode. No run depends on
+the mode, since every connect sends `enable`.
 
 What the 2026-12-21 check does not show: a start right after a refusal whose password is
 accepted, since all three starts were refused; a retry sooner than about 46 s after a refusal;
@@ -1664,22 +1666,21 @@ what the routers printed after the third `Password:`; the password warning, sinc
 one and the made-up password matched no log text; anything on R3, on IOSv, or on NX-OS, since
 only R1 and R2 were in the lab; and why the second and third starts were refused.
 
-So after a refusal, wait a minute and start again. The reason to wait rests on the mocks: there
-a connect right after a refusal met the password prompt and failed, whatever password it was
-given. The length of the wait rests on R1 and R2: about 46 to 48 s after a refusal each console
-was back at its plain user prompt, and no shorter wait was tried that day. Neither rests on a
-start that worked. No start on 2026-12-21 had its enable password accepted, so the check does
-not show that a start after a refusal works, a minute later or sooner. On 2026-12-22, in a new
-reservation, one did: R1 and R2 refused the enable password in the start of 19:37:55 and accepted
-it in the start of 19:40:04, about two minutes after R1's refusal. If a start soon after a refusal
-finds a console still at a password prompt, as the mocks did, it prints the line above that says
-so: wait and start again.
+On 2026-12-22, in a new reservation, a start after a refusal worked: R1 and R2 refused the enable
+password in the start of 19:37:55 and accepted it in the start of 19:40:04, about two minutes after
+R1's refusal.
+
+So after a refusal, check the password and start again. There is no need to wait first. If the line
+about a password prompt comes, that connect found the prompt of the refusal before it, and most
+likely ended it, so start once more. If the line comes back, wait a minute: about 46 to 48 s after a
+refusal both consoles were free on 2026-12-21, and 40 s after one R2's was on 2026-12-22. This rests
+on R2 on one evening, and on R1 for the last wait only.
 
 ### What a retry soon after a refusal meets
 
-Two things are still not known: whether a right enable password is accepted right after a refused
-one, and what a start sooner than 46 s after a refusal meets. `enable-retry` is there to settle
-both. It has run only on the stand-in console, so nothing here says what a router does.
+`enable-retry` is there to say whether a right enable password is accepted right after a refused
+one, and what a start sooner than 46 s after a refusal meets. It ran on R2 on 2026-12-22, at the end
+of that day's session, and answered both for that router on that evening.
 
     bash scripts/lab/run-session.sh probe enable-retry
 
@@ -1689,12 +1690,34 @@ Then, three times, it sends `disable`, `enable`, and two made-up answers, leaves
 `Password:` prompt open as Unicon does when it has no more passwords, and closes the connection.
 It then connects with the right password. The first try comes 0, 20, and 40 s after a refusal, a
 different wait each time. When that try fails it tries again at once, and for the last time 60 s
-after the refusal. It prints one line for each try. On the stand-in console the first round read:
+after the refusal. It prints one line for each try. On 2026-12-22 it printed:
 
     R2: the enable password was accepted; now made-up ones are sent on purpose, 3 times
     R2: refusal 1 of 3: two made-up passwords refused; the right one is tried 0 s later
     R2: 0 s after the refusal: not accepted: its console was still at a password prompt (UniconAuthenticationError)
     R2: 3 s after the refusal: accepted
+    R2: refusal 2 of 3: two made-up passwords refused; the right one is tried 20 s later
+    R2: 20 s after the refusal: not accepted: its console was still at a password prompt (UniconAuthenticationError)
+    R2: 23 s after the refusal: accepted
+    R2: refusal 3 of 3: two made-up passwords refused; the right one is tried 40 s later
+    R2: 40 s after the refusal: accepted
+    R2: done; its console is at its enable prompt
+
+Those are the lines the stand-in console had given. The transcript of these six connects is
+published (`fixtures/lab-2026-12-22/console-extracts/R2-cli-20261222T233229373.txt`), and it shows
+more than the lines do:
+
+- The two tries that were not accepted met `% Bad passwords` and then `R2>`. `labctl.py` had sent
+  nothing since the connection opened. Most likely the Return Unicon sends to a silent console was
+  the third wrong answer, and it ended the prompt. The extract does not show the Return itself. The
+  stand-in had printed `% Bad secrets`. R2's configuration holds an `enable password` line and no
+  `enable secret`, so the stand-in prints R2's words now.
+- The next connect opened about 3 s after those and found `R2>`. `enable` then asked for the password once
+  and took it.
+- 40 s after the third refusal the console was at `R2>` already.
+
+What is not known: when an open prompt ends by itself, since R2's was there after 20 s and gone after 40;
+what R2 prints then; and what R1, R3, or any other image does.
 
 The seconds are when the try began; the connect itself takes a few more. A try that is not
 accepted ends in one of three ways: `not accepted`, when the console was still at a password
@@ -1705,15 +1728,14 @@ the result, so read them. When R2 does not take the right password again, or the
 do not go as expected, it says so, stops, and exits 1. It sends no configuration, prints no
 password, and leaves R2 at its enable prompt when it exits 0.
 
-It takes about 2 minutes on top of the session's login checks: 80 to 90 s on the stand-in, and
-each connect to a router takes a few seconds more. It can take about 4 when every round needs its
-last try. A session that names it alone adds about half a minute for the enable check. It gives R2
-wrong answers: six made-up ones, and one more in each round whose first try finds the prompt still
-open, because Unicon's Return on opening is an empty answer there. That made eight on the
-stand-in. When the console shows `Password:` again on opening, Unicon types the CML password there
-too. Three rounds were chosen to keep that number small. Ctrl-C closes the connection and does not
-wait, so the console may be left at the open prompt; R1 and R2 were free again 46 to 48 s after a
-refusal on 2026-12-21.
+It takes about 2 minutes on top of the session's login checks: 90 s on R2, and 80 to 90 s on the
+stand-in. It can take about 4 when every round needs its last try. A session that names it alone
+adds about half a minute for the enable check. It gives R2 wrong answers: six made-up ones, and one
+more in each round whose first try finds the prompt still open, because Unicon's Return on opening
+is an empty answer there. That made eight on the stand-in, and most likely on R2. When the console
+shows `Password:` again on opening, Unicon types the CML password there too. Three rounds were
+chosen to keep that number small. Ctrl-C closes the connection and does not wait, so the console may
+be left at the open prompt; the next connect most likely ends it.
 
 The order a first session should use:
 

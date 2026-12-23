@@ -50,8 +50,8 @@ exec command more than a connect sends, and no configuration; it first ran again
 2026-12-20, where R1 and R2 accepted the password. It first met a refusal on real routers on
 2026-12-21, when the routers refused the enable password in three starts. `enable-retry` is the
 one command that gives a router a wrong password on purpose: `disable`, `enable`, and two made-up
-answers, three times on R2, each followed by the right one. It sends no configuration and has run
-only on made-up consoles so far.
+answers, three times on R2, each followed by the right one. It sends no configuration. It has run on
+a router once, on 2026-12-22, with the result under enable_retry below.
 When a router refuses the enable password, every command prints one line that says so instead of
 Unicon's CredentialsExhaustedError, which a wrong CML login also gives, and exits 1 with no
 traceback. A console that was still at a password prompt from an earlier refusal gets a line of
@@ -617,7 +617,8 @@ DEVICE_PROMPT = re.compile(r"[\w.()/:-]+[>#]")
 CONSOLE_ASKING = (
     "{name}: its console was already at a password prompt when it was opened, most likely left there by "
     "an enable password refused a moment ago. This connect never asked for the enable password, so it "
-    "does not say whether NCV_LAB_PASS is right. Wait a minute, then start again."
+    "does not say whether NCV_LAB_PASS is right. Start again: on the one router where this was seen, the "
+    "next connect was accepted. If this line comes back, wait a minute first."
 )
 
 
@@ -645,13 +646,13 @@ def enable_refused(transcript: str) -> bool:
 def console_was_asking(added: str) -> bool:
     """Whether the console was already at a password prompt when this connect opened it: in
     `added`, the text the connect added to the transcript, a `Password:` prompt or a refusal
-    such as `% Bad secrets` follows the console server's banner, before any device prompt and
-    before Unicon's own `enable`. Unicon presses Return on opening, and on a stand-in console
-    left at its third prompt that empty answer was the third wrong one. Without the banner it is
-    False: only the CML console path has a console an earlier start can leave behind, and an SSH
-    login prompt can read `Password:` too. No real router has shown this shape yet;
-    tests/ios_console.py, made up from what IOS documents, did. Only a bool comes back, as from
-    enable_refused."""
+    such as `% Bad passwords` follows the console server's banner, before any device prompt and
+    before Unicon's own `enable`. On 2026-12-22 the router R2, left at its third prompt, gave
+    `% Bad passwords` and `R2>` there, twice (fixtures/lab-2026-12-22/console-extracts). Most likely
+    the Return Unicon presses on opening was the third wrong answer, as it is on the stand-in console
+    of tests/ios_console.py. Without the banner it is False: only the CML console path has a console
+    an earlier start can leave behind, and an SSH login prompt can read `Password:` too. Only a bool
+    comes back, as from enable_refused."""
     lines = _console_lines(added)
     opened = [i for i, line in enumerate(lines) if line.startswith(_CONSOLE_OPEN)]
     if not opened:
@@ -936,9 +937,9 @@ def enable_check(tb) -> int:
     no connection to close. A router that passes is left in enable mode, as after any connect.
     One that refuses is left in user mode. On a mock device the console stayed at its password
     prompt. On R1 and R2 on 2026-12-21 each console was back at its plain user prompt about 46
-    to 48 s after a refusal; nothing is known of a sooner retry, which is what enable-retry is
-    for. The next connect sends `enable` itself, so no run depends on the mode, but see the README
-    for a retry that meets a password prompt."""
+    to 48 s after a refusal. What a sooner connect met on R2 on 2026-12-22 is under enable_retry. The
+    next connect sends `enable` itself, so no run depends on the mode, but see the README for a retry
+    that meets a password prompt."""
     failed = []
     for name in ROUTER_IDS:
         try:
@@ -962,7 +963,7 @@ def enable_check(tb) -> int:
 # enable-retry. R2, because the runs change it least. The two answers are wrong on purpose and
 # guard nothing, so they are no secret. Each of RETRY_WAITS is how long after its refusal the
 # right password is first tried, in seconds; RETRY_LAST is when it is tried for the last time. On
-# 2026-12-21 both routers' consoles were free 46 to 48 s after a refusal.
+# 2026-12-21 both routers' consoles were free 46 to 48 s after a refusal, the soonest anyone had looked.
 RETRY_ROUTER = "R2"
 MADE_UP = ("ncv-made-up-1", "ncv-made-up-2")
 RETRY_WAITS = (0, 20, 40)
@@ -1022,11 +1023,16 @@ def enable_retry(tb) -> int:
     is asked for first, so a later try that is not accepted never means it was typed wrong. Then,
     for each of RETRY_WAITS, the router is refused on purpose, the connection closed, and the
     right password tried that many seconds later, at once again if that fails, and last at
-    RETRY_LAST seconds. Each wait gets its own refusal, because a try changes the console: on a
-    stand-in console, Unicon's Return on opening is what ended the prompt. Exit 0 when every round
-    ended with the right password accepted, whatever its first try met: the lines are the result.
-    It sends no configuration and leaves the console at its enable prompt. Anything unexpected
-    ends it after one more try, so that the console is not left at a password prompt."""
+    RETRY_LAST seconds. Each wait gets its own refusal, because a try changes the console: a connect to
+    an open prompt ends it. Exit 0 when every round ended with the right password accepted, whatever
+    its first try met: the lines are the result. It sends no configuration and leaves the console at
+    its enable prompt. Anything unexpected ends it after one more try, so that the console is not left
+    at a password prompt.
+
+    What one router did, R2 on 2026-12-22, in three rounds: the first tries 0 and 20 s after a refusal
+    met the open prompt, and the next one, about 3 s later, was accepted. The first try 40 s after a
+    refusal was accepted. When the prompt ended by itself in between is not known, and no other router
+    has been tried."""
     name, rounds = RETRY_ROUTER, len(RETRY_WAITS)
     dev = connect(tb, name)
     try:

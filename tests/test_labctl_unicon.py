@@ -7,9 +7,9 @@ The mock echoes what is typed at its password prompt, so its transcript holds th
 passwords; the check's output must not. A mock device starts afresh on every connection, so the
 tests of a console that an earlier refusal left at a password prompt use tests/ios_console.py
 instead, a stand-in made up from what IOS documents: they show what the commands do on such a
-console, not what a router does. One test gives keep_transcripts.py a transcript Unicon wrote
-behind a made-up ssh. Skipped where the lab extra is not installed, as
-tests/test_live_unicon.py is.
+console. R2 did the same on 2026-12-22, in the one session that tried it on a router. One test gives
+keep_transcripts.py a transcript Unicon wrote behind a made-up ssh. Skipped where the lab extra is
+not installed, as tests/test_live_unicon.py is.
 """
 
 from __future__ import annotations
@@ -194,7 +194,8 @@ def test_keep_transcripts_takes_and_masks_what_unicon_wrote_behind_ssh(root, mon
 
 def test_enable_retry_refuses_a_console_on_purpose_and_gets_back_in(root, monkeypatch, capsys, tmp_path):
     """One round, with no wait: the first try finds the third prompt open and its Return ends it,
-    so the next one is accepted. That is the stand-in's rule; a router may do otherwise."""
+    so the next one is accepted. That is the stand-in's rule. On 2026-12-22 the router R2 gave these
+    lines too (fixtures/lab-2026-12-22/console-extracts)."""
     testbed, passwords, states = _ios_lab(tmp_path, "R2")
     labctl = _load_script(root, "labctl.py")
     monkeypatch.setattr(labctl, "RETRY_WAITS", (0,))
