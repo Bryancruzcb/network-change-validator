@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="838" height="561" viewBox="0 0 838 561" role="img" aria-label="Animated demo of ncv on made-up snapshots. Comparing the snapshots from before and after a change gives 9 findings and exit code 1. The report names each rule that failed, the router, and the reason. Comparing the snapshot from before the change with itself gives 0 findings and exit code 0.">
+  <rect width="838" height="561" fill="#0f172a"/>
+  <style>[class]{animation:40s step-end infinite}@keyframes a0{0%{opacity:0}2.50%{opacity:1}}.a0{animation-name:a0}@keyframes a2{0%{opacity:1}2.50%{opacity:1;transform:none;animation-timing-function:steps(94)}9.84%,to{opacity:1;transform:scaleX(0)}}.a2{animation-name:a2;transform-origin:779.2px 0}@keyframes a4{0%{opacity:0}12.84%{opacity:1}}.a4{animation-name:a4}@keyframes a6{0%{opacity:0}18.59%{opacity:1}}.a6{animation-name:a6}@keyframes a8{0%{opacity:0}20.59%{opacity:1}}.a8{animation-name:a8}@keyframes a10{0%{opacity:0}22.59%{opacity:1}}.a10{animation-name:a10}@keyframes a12{0%{opacity:0}24.59%{opacity:1}}.a12{animation-name:a12}@keyframes a14{0%{opacity:0}26.59%{opacity:1}}.a14{animation-name:a14}@keyframes a16{0%{opacity:0}28.59%{opacity:1}}.a16{animation-name:a16}@keyframes a18{0%{opacity:0}30.59%{opacity:1}}.a18{animation-name:a18}@keyframes a20{0%{opacity:0}32.59%{opacity:1}}.a20{animation-name:a20}@keyframes a22{0%{opacity:0}34.59%{opacity:1}}.a22{animation-name:a22}@keyframes a24{0%{opacity:0}39.59%{opacity:1}}.a24{animation-name:a24}@keyframes a26{0%{opacity:1}39.59%{opacity:1;transform:none;animation-timing-function:steps(94)}46.94%,to{opacity:1;transform:scaleX(0)}}.a26{animation-name:a26;transform-origin:779.2px 0}@keyframes a28{0%{opacity:0}49.94%{opacity:1}}.a28{animation-name:a28}@media (prefers-reduced-motion:reduce){[class]{animation:none}}</style>
+  <text x="16" y="26" font-size="14" font-family="ui-sans-serif, system-ui, sans-serif" fill="#f8fafc" font-weight="700">1. Compare snapshots from before and after a change with a written checklist.</text>
+  <rect x="16" y="37" width="806" height="104" rx="6" fill="#020617" stroke="#334155"/>
+  <text x="28" y="57" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#94a3b8" textLength="7.8" xml:space="preserve">$</text>
+  <text x="46" y="57" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#f8fafc" textLength="733.2" xml:space="preserve" class="a0">python3 -m ncv diff fixtures/pre fixtures/post --intent intents/demo.yaml --report output/demo</text>
+  <rect x="46" y="44" width="733.2" height="18" fill="#020617" opacity="0" class="a2"/>
+  <text x="46" y="75" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#cbd5e1" textLength="7.8" xml:space="preserve" class="a4">{</text>
+  <text x="46" y="93" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#cbd5e1" textLength="296.4" xml:space="preserve" class="a4">  &quot;report&quot;: &quot;output/demo/report.json&quot;,</text>
+  <text x="46" y="111" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#cbd5e1" textLength="156.0" xml:space="preserve" class="a4">  &quot;finding_count&quot;: 9</text>
+  <text x="46" y="129" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#cbd5e1" textLength="7.8" xml:space="preserve" class="a4">}</text>
+  <text x="810" y="129" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fca5a5" text-anchor="end" font-weight="700" class="a4">exit code 1: at least one rule failed</text>
+  <text x="16" y="165" font-size="14" font-family="ui-sans-serif, system-ui, sans-serif" fill="#f8fafc" font-weight="700">2. The report names each rule that failed, the router, and the reason.</text>
+  <rect x="16" y="176" width="806" height="22" rx="5" fill="#f8fafc" class="a6"/>
+  <rect x="18" y="178" width="70" height="18" rx="4" fill="#b45309" class="a6"/>
+  <text x="53" y="191" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#ffffff" text-anchor="middle" font-weight="700" class="a6">V_ADJ</text>
+  <text x="100" y="192" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" font-weight="700" class="a6">r1</text>
+  <text x="126" y="192" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" class="a6">required OSPF neighbor 10.0.12.2 must be FULL on GigabitEthernet0/1</text>
+  <rect x="16" y="200" width="806" height="22" rx="5" fill="#f8fafc" class="a8"/>
+  <rect x="18" y="202" width="70" height="18" rx="4" fill="#b45309" class="a8"/>
+  <text x="53" y="215" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#ffffff" text-anchor="middle" font-weight="700" class="a8">V_ADJ</text>
+  <text x="100" y="216" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" font-weight="700" class="a8">r2</text>
+  <text x="126" y="216" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" class="a8">required OSPF neighbor 10.0.12.1 must be FULL on GigabitEthernet0/1</text>
+  <rect x="16" y="224" width="806" height="22" rx="5" fill="#f8fafc" class="a10"/>
+  <rect x="18" y="226" width="70" height="18" rx="4" fill="#b45309" class="a10"/>
+  <text x="53" y="239" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#ffffff" text-anchor="middle" font-weight="700" class="a10">V_ADJ</text>
+  <text x="100" y="240" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" font-weight="700" class="a10">r1</text>
+  <text x="126" y="240" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" class="a10">required BGP neighbor 203.0.113.1 must be Established in vrf default with remote AS 65100</text>
+  <rect x="16" y="248" width="806" height="22" rx="5" fill="#f8fafc" class="a12"/>
+  <rect x="18" y="250" width="70" height="18" rx="4" fill="#1d4ed8" class="a12"/>
+  <text x="53" y="263" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#ffffff" text-anchor="middle" font-weight="700" class="a12">V_ROUTE</text>
+  <text x="100" y="264" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" font-weight="700" class="a12">r1</text>
+  <text x="126" y="264" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" class="a12">required prefix 10.20.0.0/24 missing from r1 vrf default</text>
+  <rect x="16" y="272" width="806" height="22" rx="5" fill="#f8fafc" class="a14"/>
+  <rect x="18" y="274" width="70" height="18" rx="4" fill="#1d4ed8" class="a14"/>
+  <text x="53" y="287" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#ffffff" text-anchor="middle" font-weight="700" class="a14">V_ROUTE</text>
+  <text x="100" y="288" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" font-weight="700" class="a14">r2</text>
+  <text x="126" y="288" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" class="a14">required prefix 10.10.0.0/24 missing from r2 vrf default</text>
+  <rect x="16" y="296" width="806" height="22" rx="5" fill="#f8fafc" class="a16"/>
+  <rect x="18" y="298" width="70" height="18" rx="4" fill="#b91c1c" class="a16"/>
+  <text x="53" y="311" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#ffffff" text-anchor="middle" font-weight="700" class="a16">V_ERR</text>
+  <text x="100" y="312" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" font-weight="700" class="a16">r1</text>
+  <text x="126" y="312" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" class="a16">GigabitEthernet0/1 errors in_errors=42 (max 10), crc=9 (max 5)</text>
+  <rect x="16" y="320" width="806" height="22" rx="5" fill="#f8fafc" class="a18"/>
+  <rect x="18" y="322" width="70" height="18" rx="4" fill="#0f766e" class="a18"/>
+  <text x="53" y="335" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#ffffff" text-anchor="middle" font-weight="700" class="a18">V_OPER</text>
+  <text x="100" y="336" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" font-weight="700" class="a18">r2</text>
+  <text x="126" y="336" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" class="a18">GigabitEthernet0/1 must be up, is down</text>
+  <rect x="16" y="344" width="806" height="22" rx="5" fill="#f8fafc" class="a20"/>
+  <rect x="18" y="346" width="70" height="18" rx="4" fill="#6d28d9" class="a20"/>
+  <text x="53" y="359" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#ffffff" text-anchor="middle" font-weight="700" class="a20">V_DRIFT</text>
+  <text x="100" y="360" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" font-weight="700" class="a20">r1</text>
+  <text x="126" y="360" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" class="a20">required line missing: ntp server 192.0.2.1</text>
+  <rect x="16" y="368" width="806" height="22" rx="5" fill="#f8fafc" class="a22"/>
+  <rect x="18" y="370" width="70" height="18" rx="4" fill="#6d28d9" class="a22"/>
+  <text x="53" y="383" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#ffffff" text-anchor="middle" font-weight="700" class="a22">V_DRIFT</text>
+  <text x="100" y="384" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" font-weight="700" class="a22">r1</text>
+  <text x="126" y="384" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a" class="a22">forbidden line present: username leftover privilege 15</text>
+  <text x="16" y="414" font-size="14" font-family="ui-sans-serif, system-ui, sans-serif" fill="#f8fafc" font-weight="700">3. Compare the snapshot from before the change with itself. No rule fails.</text>
+  <rect x="16" y="425" width="806" height="104" rx="6" fill="#020617" stroke="#334155"/>
+  <text x="28" y="445" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#94a3b8" textLength="7.8" xml:space="preserve">$</text>
+  <text x="46" y="445" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#f8fafc" textLength="733.2" xml:space="preserve" class="a24">python3 -m ncv diff fixtures/pre fixtures/pre --intent intents/demo.yaml --report output/clean</text>
+  <rect x="46" y="432" width="733.2" height="18" fill="#020617" opacity="0" class="a26"/>
+  <text x="46" y="463" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#cbd5e1" textLength="7.8" xml:space="preserve" class="a28">{</text>
+  <text x="46" y="481" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#cbd5e1" textLength="304.2" xml:space="preserve" class="a28">  &quot;report&quot;: &quot;output/clean/report.json&quot;,</text>
+  <text x="46" y="499" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#cbd5e1" textLength="156.0" xml:space="preserve" class="a28">  &quot;finding_count&quot;: 0</text>
+  <text x="46" y="517" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#cbd5e1" textLength="7.8" xml:space="preserve" class="a28">}</text>
+  <text x="810" y="517" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#86efac" text-anchor="end" font-weight="700" class="a28">exit code 0: no rule failed</text>
+  <text x="16" y="549" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#94a3b8">The commands, output, exit codes, and findings are real. The snapshots are made up. The typing and the pauses are staged.</text>
+</svg>

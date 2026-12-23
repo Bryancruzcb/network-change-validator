@@ -1,5 +1,5 @@
-"""docs/artifacts: the reports ncv writes for the committed fixtures, and the SVG summaries
-drawn from them.
+"""docs/artifacts: the reports ncv writes for the committed fixtures, and the SVG summaries and
+the animation drawn from them.
 
 The README shows these files, so they must stay what the current code produces. The test
 rebuilds them with scripts/render_artifacts.py and compares every file, which fails when a
@@ -13,8 +13,14 @@ import html
 import importlib.util
 import json
 import re
+import shutil
 import sys
+from xml.etree import ElementTree
 
+import pytest
+from conftest import ROOT
+
+from ncv.cli import main
 from ncv.intent import load_intent
 from ncv.policy import POLICY_IDS
 from ncv.report import report_texts
@@ -37,8 +43,13 @@ def _renderer(root):
     return module
 
 
-def test_checked_in_artifacts_are_what_the_code_produces(root, tmp_path):
-    built = _renderer(root).build_artifacts(tmp_path)
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """Every file the renderer makes, built once for this module."""
+    return _renderer(ROOT).build_artifacts(tmp_path_factory.mktemp("artifacts"))
+
+
+def test_checked_in_artifacts_are_what_the_code_produces(root, built):
     art = root / "docs" / "artifacts"
     assert sorted([*built, "SOURCE.md"]) == sorted(path.name for path in art.iterdir())
     for name, content in built.items():
@@ -57,12 +68,14 @@ def test_checked_in_artifacts_are_what_the_code_produces(root, tmp_path):
 REGULAR_WIDTH, BOLD_WIDTH = 0.54, 0.63
 
 
-def test_no_line_of_the_lab_svg_runs_past_its_right_edge(root, tmp_path):
+@pytest.mark.parametrize("name", ["lab-findings.svg", "demo-animation.svg"])
+def test_no_line_of_a_picture_runs_past_its_right_edge(built, name):
     """An estimate taken from DejaVu Sans: start x + characters x font size x 0.54 (0.63 for
     bold) stays within the SVG's width. Only start-anchored lines are checked; a line with a
-    `text-anchor` is placed by its middle or end, which this estimate does not model."""
-    renderer = _renderer(root)
-    svg = renderer.build_artifacts(tmp_path)["lab-findings.svg"]
+    `text-anchor` is placed by its middle or end, which this estimate does not model. A line with a
+    `textLength` is drawn at that length in any font, so its end needs no estimate."""
+    svg = built[name]
+    width = int(re.search(r'viewBox="0 0 (\d+) ', svg).group(1))
     lines = re.findall(r"<text ([^>]*)>(.*?)</text>", svg)
     assert lines
     for attributes, text in lines:
@@ -71,8 +84,129 @@ def test_no_line_of_the_lab_svg_runs_past_its_right_edge(root, tmp_path):
         x = float(re.search(r'\bx="([\d.]+)"', attributes).group(1))
         size = float(re.search(r'font-size="([\d.]+)"', attributes).group(1))
         share = BOLD_WIDTH if 'font-weight="700"' in attributes else REGULAR_WIDTH
-        end = x + len(html.unescape(text)) * size * share
-        assert end <= renderer.WIDTH, (round(end), text)
+        fixed = re.search(r'textLength="([\d.]+)"', attributes)
+        end = x + (float(fixed.group(1)) if fixed else len(html.unescape(text)) * size * share)
+        assert end <= width, (round(end), text)
+
+
+def _shown(svg):
+    """The animation's texts in the order they are drawn: (whether it is monospace, the text)."""
+    texts = ElementTree.fromstring(svg.encode()).iter("{http://www.w3.org/2000/svg}text")
+    return [("monospace" in text.get("font-family"), text.text) for text in texts]
+
+
+def test_the_animation_shows_what_the_two_demo_commands_print_and_write(
+    root, built, tmp_path, monkeypatch, capsys
+):
+    """Both commands are lines of the README and of docs/artifacts/SOURCE.md. They run here through
+    main(), in a folder of their own. What the animation shows in a terminal's font is each command
+    and every line it printed, in order, and nothing else. Its other words hold each exit code, and
+    between the two commands each finding of the first one's report, in the report's order."""
+    readme = (root / "README.md").read_text(encoding="utf-8").splitlines()
+    notes = (root / "docs" / "artifacts" / "SOURCE.md").read_text(encoding="utf-8")
+    shutil.copytree(root / "fixtures" / "pre", tmp_path / "fixtures" / "pre")
+    shutil.copytree(root / "fixtures" / "post", tmp_path / "fixtures" / "post")
+    shutil.copytree(root / "intents", tmp_path / "intents")
+    monkeypatch.chdir(tmp_path)
+    renderer = _renderer(root)
+    terminal, codes = [], []
+    for command, _ in renderer.DEMO_COMMANDS:
+        assert command in readme and f"\n{command}\n" in notes
+        python, dash_m, ncv, *arguments = command.split()
+        assert [python, dash_m, ncv] == ["python3", "-m", "ncv"]
+        codes.append(main(arguments))
+        terminal += ["$", command, *capsys.readouterr().out.replace("\\\\", "/").splitlines()]
+    assert codes == [1, 0]
+    shown = _shown(built["demo-animation.svg"])
+    assert [text for monospace, text in shown if monospace] == terminal
+    words = [text for monospace, text in shown if not monospace]
+    ends = [next(i for i, text in enumerate(words) if text.startswith(f"exit code {c}: ")) for c in codes]
+    report = json.loads((tmp_path / "output" / "demo" / "report.json").read_text(encoding="utf-8"))
+    rows = [text for f in report["findings"] for text in (f["policy_id"], f["device"], f["why"])]
+    # between the two exit codes: the second heading, the findings, and the third heading
+    assert words[ends[0] + 2 : ends[1] - 1] == rows
+    # the picture's last line says what in it is real and what is staged, and so do the notes
+    assert all(part in words[-1] for part in ("are real", "made up", "staged"))
+    assert "What is staged: the typing, the pauses" in " ".join(notes.split())
+
+
+def test_the_animation_fills_up_and_then_rests_on_a_frame_that_holds_all_of_it(root, built):
+    """Read from the file's own CSS. What appears stays: no element is hidden again before the loop
+    starts over. Things appear in the order they are drawn. The full picture then stands for at least
+    a third of the loop, and the loop is under a minute. Without its animations, as for a reader who
+    asks for reduced motion, the file shows everything: only the two covers that the typing takes
+    away are transparent then."""
+    renderer = _renderer(root)
+    svg = built["demo-animation.svg"]
+    style = re.search(r"<style>(.*)</style>", svg).group(1)
+    assert style.startswith(f"[class]{{animation:{renderer.LOOP}s step-end infinite}}")
+    assert style.endswith("@media (prefers-reduced-motion:reduce){[class]{animation:none}}")
+    keyframes = dict(re.findall(r"@keyframes (\w+)\{(.*?\})\}", style))
+    drawn = re.findall(r'<(\w+) ([^>]*)class="(\w+)"', svg)
+    assert {name for _, _, name in drawn} == set(keyframes)
+    covers = [name for _, attributes, name in drawn if 'opacity="0"' in attributes]
+    assert len(covers) == len(renderer.DEMO_COMMANDS) and svg.count("opacity=") == len(covers)
+    starts = []
+    for _, _, name in drawn:
+        if name in covers:
+            assert "scaleX(0)" in keyframes[name]
+        else:
+            only = re.fullmatch(r"0%\{opacity:0\}([\d.]+)%\{opacity:1\}", keyframes[name])
+            starts.append(float(only.group(1)) / 100 * renderer.LOOP)
+    assert starts == sorted(starts)
+    assert starts[-1] <= renderer.LOOP * 2 / 3 and renderer.LOOP < 60
+    notes = (root / "docs" / "artifacts" / "SOURCE.md").read_text(encoding="utf-8")
+    assert f"One loop lasts {renderer.LOOP} seconds." in " ".join(notes.split())
+
+
+def test_the_animation_needs_nothing_but_itself(built):
+    """GitHub serves a repository's SVG with `default-src 'none'; style-src 'unsafe-inline'`, and an
+    image in a page runs no script and fetches nothing. So the file holds its own style and no more."""
+    svg = built["demo-animation.svg"].replace('xmlns="http://www.w3.org/2000/svg"', "", 1)
+    assert not re.search(r"<script|href|url\(|@import|@font-face|https?:|\son\w+=", svg)
+
+
+def test_the_readme_opens_with_the_animation_and_its_text_alternative(root, built):
+    """The image's alternative text is the label inside the file, which the renderer writes from the
+    two runs. So the counts and exit codes a screen reader gives cannot fall behind."""
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    label = html.unescape(re.search(r'aria-label="([^"]+)"', built["demo-animation.svg"]).group(1))
+    first = re.search(r"!\[([^\]]*)\]\(([^)]+)\)", readme)
+    assert first.groups() == (label, "docs/artifacts/demo-animation.svg")
+    assert first.start() < readme.index("\n## ")
+
+
+def _anchors(text):
+    """The anchor GitHub gives each heading: lower case, spaces as hyphens, other marks dropped."""
+    text = re.sub(r"```.*?```", "", text, flags=re.S)
+    return {
+        re.sub(r"[^\w\- ]", "", heading.lower()).strip().replace(" ", "-")
+        for heading in re.findall(r"^#+ (.+)$", text, re.M)
+    }
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "README.md",
+        "docs/CHANGE-CHECK.md",
+        "docs/EXPLAIN.md",
+        "docs/LIVE.md",
+        "docs/PREDICTED-RUN.md",
+        "docs/artifacts/SOURCE.md",
+    ],
+)
+def test_every_link_to_a_file_or_a_heading_of_this_repository_leads_somewhere(root, name):
+    page = root / name
+    links = re.findall(r"\]\(([^)\s]+)\)", page.read_text(encoding="utf-8"))
+    local = [link for link in links if not re.match(r"[a-z]+:", link)]
+    assert local
+    for link in local:
+        path, _, anchor = link.partition("#")
+        target = (page.parent / path).resolve() if path else page
+        assert target.exists(), link
+        if anchor:
+            assert anchor in _anchors(target.read_text(encoding="utf-8")), link
 
 
 def test_every_lab_run_in_the_fixtures_is_rendered_and_has_a_readme_row(root):
@@ -206,8 +340,9 @@ def test_every_policy_id_in_a_checked_in_report_or_an_expect_file_is_one_of_the_
     assert all(seen.values())
 
 
-# The runs the chart's two hand-written sentences were last reread for. When a run is added,
-# reread R3_SENTENCE and IMAGES_SENTENCE in scripts/render_artifacts.py, then add it here.
+# The runs the hand-written sentences about every run were last reread for. When a run is added,
+# reread R3_SENTENCE and IMAGES_SENTENCE in scripts/render_artifacts.py and README_SENTENCES
+# below, then add it here.
 SENTENCES_WRITTEN_FOR = [
     "lab-2026-09-12-routes-post",
     "lab-2026-09-12-ospf-post",
@@ -229,7 +364,7 @@ def test_the_lab_charts_two_written_sentences_match_the_fixtures_and_were_reread
     the version lines of every published pre capture must give the footer's version numbers."""
     renderer = _renderer(root)
     assert [case.name for case, _, _ in renderer.LAB_RUNS] == SENTENCES_WRITTEN_FOR, (
-        "reread R3_SENTENCE and IMAGES_SENTENCE, then update this list"
+        "reread R3_SENTENCE, IMAGES_SENTENCE, and README_SENTENCES, then update this list"
     )
     with_r3 = ["R3" in load_intent(case.intent).devices for case, _, _ in renderer.LAB_RUNS]
     count = sum(with_r3)
@@ -244,6 +379,44 @@ def test_the_lab_charts_two_written_sentences_match_the_fixtures_and_were_reread
     assert set(re.findall(r"\d+\.\d+", renderer.IMAGES_SENTENCE)) == versions
     svg = (root / "docs" / "artifacts" / "lab-findings.svg").read_text(encoding="utf-8")
     assert html.escape(renderer.R3_SENTENCE) in svg and html.escape(renderer.IMAGES_SENTENCE) in svg
+
+
+# What the README says of every published run at once: "What is proven" and "What it is not" in its
+# summary, and one line under "What the lab evidence covers, and what it does not".
+README_SENTENCES = (
+    "Each run made one change. `ncv` found nothing before it, named the rules that failed after it, and"
+    " found nothing after it was undone.",
+    "The live evidence comes from one simulated lab, not from real hardware or a company's network.",
+    "Still one simulated lab, reached only through the CML console server.",
+)
+
+
+def test_what_the_readme_says_of_every_run_holds_for_every_capture_in_the_fixtures(root, tmp_path, capsys):
+    """A capture is a directory under fixtures/ that holds a SOURCE.json, whatever its parent is
+    called, so a run from another lab or with other steps counts here too. Every one belongs to a
+    LAB_RUNS case, all from the one DevNet lab, and each run has a pre, a post, and a restored
+    capture. Compared with the run's pre capture, only post gives findings. That each run made one
+    change, and the one lab, are read by a person: see SENTENCES_WRITTEN_FOR."""
+    readme = " ".join((root / "README.md").read_text(encoding="utf-8").split())
+    assert [sentence for sentence in README_SENTENCES if sentence not in readme] == []
+    published = {}
+    for path in (root / "fixtures").rglob("SOURCE.json"):
+        published.setdefault(path.parents[1].relative_to(root).as_posix(), set()).add(path.parent.name)
+    cases = [case for case, _, _ in _renderer(root).LAB_RUNS]
+    runs = {case.pre.parent.relative_to(root).as_posix() for case in cases}
+    assert published == dict.fromkeys(runs, {"pre", "post", "restored"}), (
+        "a published run is not in LAB_RUNS or has other captures: reread README_SENTENCES, all in README.md"
+    )
+    for case in cases:
+        codes = {}
+        for capture in ("pre", "post", "restored"):
+            after = str(case.pre.parent / capture)
+            report = str(tmp_path / case.name / capture)
+            codes[capture] = main(
+                ["diff", str(case.pre), after, "--intent", str(case.intent), "--report", report]
+            )
+        assert codes == {"pre": 0, "post": 1, "restored": 0}, case.name
+    capsys.readouterr()
 
 
 def _quoted(text):

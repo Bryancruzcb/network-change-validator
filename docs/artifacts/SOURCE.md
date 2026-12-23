@@ -1,7 +1,7 @@
 # Artifact provenance
 
 These files are the reports `ncv` wrote from the committed fixtures, plus SVG
-summaries built from those same JSON reports. They are not hand-typed findings
+summaries and one animation built from what `ncv` wrote. They are not hand-typed findings
 and not a live capture taken while writing the README.
 
 ## Commands
@@ -79,9 +79,9 @@ python3 -m ncv diff fixtures/lab-2026-12-20/second-platform-cat8000v/pre \
 ```
 
 `python3 scripts/render_artifacts.py` runs those diffs with this checkout's `ncv`,
-draws the two SVGs from the reports, and overwrites this directory with the same bytes
-on every platform. `tests/test_artifacts.py` rebuilds all of it and fails when a file
-here falls behind the code.
+draws the two SVG summaries from the reports, runs the two demo commands for the animation,
+and overwrites this directory with the same bytes on every platform. `tests/test_artifacts.py`
+rebuilds all of it and fails when a file here falls behind the code.
 
 ## What each file is
 
@@ -99,6 +99,36 @@ here falls behind the code.
 | `lab-2026-12-19-second-platform-cat8000v-post.*` | sanitized CML capture, second-platform run with R3 on Catalyst 8000V |
 | `lab-2026-12-20-second-platform-cat8000v-post.*` | sanitized CML capture, second-platform run with R3 on Catalyst 8000V and a status rule on R1 Ethernet0/3 |
 | `demo-findings.svg`, `lab-findings.svg` | rendered from the JSON files above |
+| `demo-animation.svg` | the two demo commands, run by the script; see below |
+
+## The animation
+
+`demo-animation.svg` is the picture at the top of the README. It is not a recording of a screen.
+`scripts/render_artifacts.py` copies `fixtures/pre`, `fixtures/post`, and `intents/demo.yaml` into
+an empty folder, runs these two commands there, each as a process of its own, and draws what came
+back. Only `python3` is replaced, by the Python that runs the script:
+
+```bash
+python3 -m ncv diff fixtures/pre fixtures/post --intent intents/demo.yaml --report output/demo
+python3 -m ncv diff fixtures/pre fixtures/pre --intent intents/demo.yaml --report output/clean
+```
+
+What is real: the text of each command, every line it printed, its exit code, and the rule, router,
+and reason of each finding, in order, from the `report.json` the first command wrote. On Windows
+`ncv` prints the report's path with backslashes, and the script turns them into `/`, so the file is
+the same on every platform.
+
+What is staged: the typing, the pauses, the headings, and the words beside each exit code. One loop
+lasts 40 seconds. The tool is faster than the picture: the first command took about 0.2 seconds in
+Linux on 2026-12-22. The findings come in one by one so that a reader can follow, while
+`report.json` holds them all at once. The picture leaves out each finding's path, which
+`demo-report.md` has.
+
+Nothing leaves the picture once it is there, so its last frame holds all of it. A reader whose
+system asks for reduced motion gets that frame with no motion. This was checked in Chromium on
+2026-12-22, and not in Firefox or Safari.
+
+## Where the snapshots come from
 
 The demo snapshots are hand-authored. The lab snapshots are sanitized copies of
 captures taken on 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19, and

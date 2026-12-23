@@ -1618,8 +1618,11 @@ first published with its intent copied, as step 4 says.
    `fixtures/lab-<date>/<run>/pre` has no `LAB_RUNS` case. Two sentences of the chart are
    written by hand, as `R3_SENTENCE` (which runs add R3) and `IMAGES_SENTENCE` (which images the
    runs used). `tests/test_artifacts.py` checks them against the fixtures, and fails while a run
-   in `LAB_RUNS` is missing from its list of the runs they were written for. Reread both
-   sentences, then add the run to that list.
+   in `LAB_RUNS` is missing from its list of the runs they were written for. The root README also
+   says things of every run at once, that each made one change and that all come from one
+   simulated lab: `README_SENTENCES` in that test file. Reread all of them, then add the run to
+   that list. A run published without a `LAB_RUNS` case, from another lab for example, fails the
+   test of `README_SENTENCES`.
 7. Add replay tests to `tests/test_lab_evidence.py`: the change comparison gives exactly the
    expect file's findings, and its notes when it has `NOTE` lines, the no-change and restored
    comparisons give no finding, and each
@@ -1630,14 +1633,15 @@ first published with its intent copied, as step 4 says.
    the time each device was read from `captured` in each stage's `SOURCE.json` (UTC, by the
    collector's clock). The time of the change is in the run's log, by the same clock in local
    time.
-9. Update the places that count or list the runs: the root README's live-lab count and table
-   (`tests/test_lab_evidence.py` counts the rows, and `tests/test_artifacts.py` holds them and
-   their report links to `LAB_RUNS`), the config counts in `tests/test_lab_scripts.py`, the OSPF
-   shape lists in `tests/test_policy.py` (a new `fixtures/lab-<date>` must be named in one of
-   them), `docs/artifacts/SOURCE.md`'s commands and file table, `docs/LIVE.md`, and `HANDOFF.md`.
-   `tests/test_artifacts.py` also fails until a new day is in each list of the days (the root
-   README's evidence links, `docs/EXPLAIN.md`, `docs/LIVE.md`, `docs/artifacts/SOURCE.md`, and
-   the first paragraph of this file) and each run has its command, finding count, and file row in
+9. Update the places that count or list the runs: the count in the root README's summary, its
+   live-lab count and table (`tests/test_lab_evidence.py` holds both counts, and
+   `tests/test_artifacts.py` holds the rows and their report links to `LAB_RUNS`), the config
+   counts in `tests/test_lab_scripts.py`, the OSPF shape lists in `tests/test_policy.py` (a new
+   `fixtures/lab-<date>` must be named in one of them), `docs/artifacts/SOURCE.md`'s commands and
+   file table, `docs/LIVE.md`, and `HANDOFF.md`. `tests/test_artifacts.py` also fails until a new
+   day is in each list of the days (the links in the root README's live-lab section,
+   `docs/EXPLAIN.md`, `docs/LIVE.md`, `docs/artifacts/SOURCE.md`, and the first paragraph of this
+   file) and each run has its command, finding count, and file row in
    `docs/artifacts/SOURCE.md`. No test reads the sentences around those lists. The 2026-12-20
    run also had to find these by hand: the two tables of what each report's notes count and the
    counts of runs, intents, expect files, and configs in `tests/test_lab_evidence.py`, the list

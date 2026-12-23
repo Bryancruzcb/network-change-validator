@@ -2,8 +2,10 @@
 
 One sentence: I built a Python checker that compares network state before and after a change against a written checklist, and reports which rule broke.
 
-The README opens with the flow, the five policies, and the reports `ncv` actually wrote.
-Point at those pictures rather than narrating them.
+The README opens with an animation of the offline demo and a one-minute summary. The flow, the
+five policies, and the reports `ncv` actually wrote come after them. Point at those pictures
+rather than narrating them. [PREDICTED-RUN.md](PREDICTED-RUN.md) tells one lab run from its
+prediction to its result.
 
 ## What to explain
 
@@ -19,6 +21,8 @@ Point at those pictures rather than narrating them.
 - That it ran on a company production network.
 - That it is Cisco pyATS itself. It uses the same idea; the live path calls Genie if you install pyATS.
 - That the demo fixtures came off a router. They did not.
+- That the animation at the top of the README is a recording of a screen. A script runs the two commands and draws what they printed and wrote. The typing and the pauses are staged.
+- That the ten findings of the 2026-12-20 run were a blind prediction. Nine had come back from the same change the evening before, and a replay had shown the tenth. The match is on the findings only.
 - That it was tested on NX-OS or over SSH. It was not: the one NX-OS node tried never loaded its system in the sandbox, so there is no capture and ncv has never talked to an NX-OS device, which leaves ncv on NX-OS unknown either way; and the sandbox's routers report SSH disabled, and their management addresses gave no answer on port 22 on 2026-11-21 and refused it on 2026-12-19 and 2026-12-20.
 - That the interface status rule detects failed links, or that it was tried widely in a lab. It gave one finding in one live run, on 2026-12-20, for an interface an operator shut. Beyond that it is checked by replaying published captures, whose `oper_status` values were captured live. Each interface that went down in them was one an operator shut, never a failed link. Only the 2026-12-20 run's intent named `oper_status`.
 - That the report's note on interfaces whose status changed has listed an interface in a lab session, or that it says why an interface went down. In the one session that ran with it, on 2026-12-20, it listed none, because a status rule named the interface that changed. A listed interface has been seen only by replay on the published captures and on snapshots built in the tests, and a shut interface and a failed link both read `down`. Its count of interfaces that report no status is 0 on every published capture, so a count above 0 has been seen only in the tests.

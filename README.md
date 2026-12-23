@@ -4,22 +4,43 @@
 compares saved before/after snapshots to that checklist and names every rule that
 failed.
 
-- **Fixtures (default and CI):** synthetic, hand-authored snapshots. No SSH or pyATS.
-- **Lab evidence:** sanitized captures from ten live runs against a Cisco DevNet
-  CML sandbox, replayed by the tests. See
-  [fixtures/lab-2026-09-12](fixtures/lab-2026-09-12/SOURCE.md),
-  [fixtures/lab-2026-09-18](fixtures/lab-2026-09-18/SOURCE.md),
-  [fixtures/lab-2026-11-20](fixtures/lab-2026-11-20/SOURCE.md),
-  [fixtures/lab-2026-11-21](fixtures/lab-2026-11-21/SOURCE.md),
-  [fixtures/lab-2026-12-19](fixtures/lab-2026-12-19/SOURCE.md), and
-  [fixtures/lab-2026-12-20](fixtures/lab-2026-12-20/SOURCE.md).
-- **Live (optional):** collect from a lab you own using pyATS/Genie, or from a Nokia SR Linux
-  lab over its JSON-RPC interface. Requires `--i-am-in-a-lab` on every capture.
+![Animated demo of ncv on made-up snapshots. Comparing the snapshots from before and after a change gives 9 findings and exit code 1. The report names each rule that failed, the router, and the reason. Comparing the snapshot from before the change with itself gives 0 findings and exit code 0.](docs/artifacts/demo-animation.svg)
 
-This is not a home Wi-Fi tool or a production change tool. It has no configuration
-push or fault-application command. The demo fixtures are synthetic
-([provenance](fixtures/SOURCE.md)); the lab evidence comes from one simulated lab.
-Neither demonstrates a production deployment.
+The same run as text is under [Offline demo](#offline-demo-synthetic-fixtures). A script draws the
+animation from what the tool prints and writes ([how](docs/artifacts/SOURCE.md#the-animation)).
+
+## In one minute
+
+**What it is.** `ncv` is a small Python command-line tool. The checklist says what must be true
+after a network change: which routers stay connected, which routes and configuration lines are
+there, which interfaces are up. `ncv` checks a snapshot saved after the change against it and
+names each rule that failed.
+
+**Why it is useful.** Comparing two snapshots line by line shows everything that moved, and a
+person has to spot what matters. Here that is written down before the change. A broken rule gives
+exit code 1, so a script or a [pull request check](#check-a-change-in-a-pull-request) can stop
+on it.
+
+**What is proven.** The tests replay sanitized captures from ten live runs against a Cisco DevNet
+CML sandbox, a lab of simulated routers. Each run made one change. `ncv` found nothing before it,
+named the rules that failed after it, and found nothing after it was undone. For the eight runs
+from 2026-09-18 to 2026-12-20, the expected findings were merged here before the run, and each run
+gave exactly those.
+
+**What it is not.** It is not a production change tool or a home Wi-Fi tool, and it has no command
+that changes a device. The animation uses made-up snapshots. The live evidence comes from one
+simulated lab, not from real hardware or a company's network. A finding does not prove that the
+change was the cause.
+
+**Where to look next.**
+
+- [One lab run, predicted before it happened](docs/PREDICTED-RUN.md): one page, for any reader.
+- [Offline demo](#offline-demo-synthetic-fixtures): run it yourself, with no router.
+- [Live lab](#live-lab-cisco-devnet-cml): every lab run, with its report.
+- [What the lab evidence covers, and what it does not](#optional-live-path-and-limitations).
+- [How the pieces fit](#how-the-pieces-fit): for a reader of the code.
+
+## What it checks
 
 ```mermaid
 flowchart LR
@@ -30,8 +51,6 @@ flowchart LR
     E --> F["exit 0  clean"]
     E --> G["exit 1  findings"]
 ```
-
-## What it checks
 
 | Policy | Question it answers |
 |---|---|
@@ -46,12 +65,15 @@ not proof that the change *caused* the break.
 
 ## Results you can replay
 
-The pictures and tables below are the reports `ncv` 0.1.0 wrote from the committed
-fixtures. They are checked in under [docs/artifacts](docs/artifacts/SOURCE.md).
+The animation at the top and the pictures and tables below come from what `ncv` 0.1.0 wrote for
+the committed fixtures. They are checked in under [docs/artifacts](docs/artifacts/SOURCE.md).
 Rebuild them with `python3 scripts/render_artifacts.py`; `tests/test_artifacts.py`
 fails when a checked-in copy falls behind the code.
 
 ### Offline demo (synthetic fixtures)
+
+The two snapshots are synthetic, written by hand ([provenance](fixtures/SOURCE.md)), so this needs
+no router, no SSH, and no pyATS.
 
 ```bash
 python3 -m pip install -e ".[dev]"
@@ -327,7 +349,14 @@ Ten runs, all in the CML 2.7.2 `default-lab` and reached through the console ser
 Every run captured the lab's two IOS XE 17.15 IOL routers, R1 and R2. The last three runs also
 captured R3, added to the lab for each run and linked to R1: first an IOSv node running
 classic IOS 15.9, then, twice, a Catalyst 8000V running IOS XE 17.15. Each run is sanitized in-repo
-and replayed by `tests/test_lab_evidence.py`.
+and replayed by `tests/test_lab_evidence.py`. What each day's runs did, and what was removed from
+their captures, is in
+[fixtures/lab-2026-09-12](fixtures/lab-2026-09-12/SOURCE.md),
+[fixtures/lab-2026-09-18](fixtures/lab-2026-09-18/SOURCE.md),
+[fixtures/lab-2026-11-20](fixtures/lab-2026-11-20/SOURCE.md),
+[fixtures/lab-2026-11-21](fixtures/lab-2026-11-21/SOURCE.md),
+[fixtures/lab-2026-12-19](fixtures/lab-2026-12-19/SOURCE.md), and
+[fixtures/lab-2026-12-20](fixtures/lab-2026-12-20/SOURCE.md).
 
 ```mermaid
 flowchart LR
@@ -349,7 +378,7 @@ sequenceDiagram
     Note over NCV: pre vs restored → exit 0
 ```
 
-![Findings ncv wrote from the ten sanitized CML captures](docs/artifacts/lab-findings.svg)
+![Findings ncv wrote from the sanitized captures of every lab run](docs/artifacts/lab-findings.svg)
 
 | Date | Change | `ncv diff` pre vs post | Report |
 |---|---|---|---|
@@ -424,7 +453,8 @@ this intent", because the status rule names the one that changed, and the run's 
 that section, the first lab session to do so. Its captures hold the same data as the 2026-12-19
 ones: the OSPF, BGP, routing, and interface files are equal, and the nine configs differ only in
 their `Last configuration change` line
-([what was captured](fixtures/lab-2026-12-20/SOURCE.md)).
+([what was captured](fixtures/lab-2026-12-20/SOURCE.md)). [docs/PREDICTED-RUN.md](docs/PREDICTED-RUN.md)
+tells this run for a reader who is not a network engineer.
 
 An NX-OS 9000v node took R3's place on 2026-11-21, but it never loaded its system in this
 sandbox, so no NX-OS capture exists and ncv has still never talked to an NX-OS device
@@ -585,6 +615,7 @@ passes. How to use it from another repository, its limits, and what has been tri
 See [docs/LIVE.md](docs/LIVE.md). Live collection uses a deliberately small Genie
 adapter for OSPF, BGP, routing, and interface state plus `show running-config`.
 Pass `--features` to narrow that set to what a given lab actually runs.
+Every live capture requires `--i-am-in-a-lab`, and is for a lab you own or are authorized to use.
 Unsupported shapes are rejected, as is the same neighbor seen twice under one key: an OSPF
 router id twice on one link name (in two VRFs, instances, or areas), or a BGP peer address
 twice in one VRF (two instances).
@@ -614,9 +645,6 @@ against Unicon's own mock devices; it needs the `lab` extra and is skipped witho
 The tests of the SR Linux collector replay answers that two SR Linux containers gave in
 development, and send its requests to a server they start on the same machine. Those answers
 are development data, not lab evidence.
-Ten live runs with published snapshots have happened in a Cisco DevNet CML sandbox: two on
-2026-09-12, one on 2026-09-18, one on 2026-11-20, four on 2026-11-21, one on 2026-12-19, and one
-on 2026-12-20.
 
 What the lab evidence covers, and what it does not:
 

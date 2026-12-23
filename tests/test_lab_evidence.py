@@ -17,6 +17,7 @@ import itertools
 import json
 import re
 import shutil
+import subprocess
 import sys
 from collections import Counter
 from copy import deepcopy
@@ -1861,9 +1862,9 @@ def _one_line(path):
 
 def test_the_readme_and_explain_count_runs_configs_and_r3s_as_the_fixtures_hold_them(root):
     """The README and docs/EXPLAIN.md give counts that a new run changes and that no other test
-    reads from them: the live runs and how many ran on each day, the published configs the config
-    count was checked on, the post and restored comparisons that list no interface, the times an
-    operator shut an interface, and the runs that captured each kind of R3. Each sentence is built
+    reads from them: the live runs, those whose findings were predicted, the published configs the
+    config count was checked on, the post and restored comparisons that list no interface, the times
+    an operator shut an interface, and the runs that captured each kind of R3. Each sentence is built
     here from the fixtures and the tables above, so a published run cannot leave one behind. On
     2026-12-20 every one of them had to be found by hand."""
     word = COUNT_WORDS
@@ -1876,13 +1877,21 @@ def test_the_readme_and_explain_count_runs_configs_and_r3s_as_the_fixtures_hold_
     readme, explain = _one_line(root / "README.md"), _one_line(root / "docs" / "EXPLAIN.md")
     assert f"sanitized captures from {total} live runs against a Cisco DevNet" in readme
     assert f"are sanitized captures from {total} DevNet CML runs, all in one" in explain
-    on_each_day = [
-        f"{word[count]} on {day}" for day, count in sorted(Counter(day for day, _ in runs).items())
-    ]
+    # A closed range of days, so a later run leaves it true. The two runs of 2026-09-12 had no
+    # prediction; each later day's SOURCE.md says its prediction was merged before the run.
+    predicted = [day for day, _ in runs if "2026-09-18" <= day <= "2026-12-20"]
+    merged_before = {
+        day
+        for day, _ in runs
+        if re.search(
+            r"merged (the day )?before (the run|it ran)",
+            _one_line(root / "fixtures" / f"lab-{day}" / "SOURCE.md"),
+        )
+    }
+    assert set(predicted) <= merged_before and "2026-09-12" not in merged_before
     assert (
-        f"{total.capitalize()} live runs with published snapshots have happened in a Cisco DevNet CML"
-        f" sandbox: {', '.join(on_each_day[:-1])}, and {on_each_day[-1]}."
-    ) in readme
+        f"For the {word[len(predicted)]} runs from {predicted[0]} to {predicted[-1]}, the expected" in readme
+    )
 
     configs = sum(
         len(json.loads(path.read_text(encoding="utf-8")))
@@ -1924,3 +1933,96 @@ def test_the_readme_and_explain_count_runs_configs_and_r3s_as_the_fixtures_hold_
         f"{word[len(with_r3)].capitalize()} also captured a third router: {word[on_iosv]} running classic IOS"
         f" 15.9 on IOSv, and {word[on_cat8000v]} running IOS XE 17.15 on a Catalyst 8000V."
     ) in explain
+
+
+def test_the_predicted_run_page_gives_the_counts_and_times_of_the_record(root):
+    """docs/PREDICTED-RUN.md tells the 2026-12-20 run to a reader who is not a network engineer. Its
+    table's counts add up to the prediction, policy by policy. Its count of checklist entries, and of
+    those that held, come from the intent. Each clock time of the run, and the commit the run used,
+    is in the run's SOURCE.md, and so is the minute the session started. The dates of the commits are
+    git's: see the test below this one."""
+    lab = root / "fixtures" / "lab-2026-12-20"
+    page = (root / "docs" / "PREDICTED-RUN.md").read_text(encoding="utf-8")
+    one_line = " ".join(page.split())
+    predicted = Counter(
+        line.split()[0]
+        for line in (lab / "expect-second-platform-cat8000v.txt").read_text(encoding="utf-8").splitlines()
+        if line.startswith("V_")
+    )
+    table = Counter()
+    for policy, count in re.findall(r"^\| .+ \| `(V_[A-Z]+)` \| (\d+) \|$", page, re.M):
+        table[policy] += int(count)
+    assert table == predicted and sum(predicted.values()) == 10
+    intent = load_intent(lab / "intent-second-platform-cat8000v.yaml")
+    lines = sum(len(rule.lines) for rule in (*intent.must_include, *intent.must_absent))
+    parts = (len(intent.adjacencies), len(intent.routes), len(intent.interfaces), lines)
+    word = COUNT_WORDS
+    assert f"had {sum(parts)} entries for R1 and R3: {word[parts[0]]} neighbors" in one_line
+    assert f"{word[parts[1]]} routes that must exist, {word[parts[2]]} interfaces" in one_line
+    assert f"and {word[parts[3]]} configuration lines" in one_line
+    assert f"The other {word[sum(parts) - 10]} entries of the checklist held" in one_line
+    source = (lab / "SOURCE.md").read_text(encoding="utf-8")
+    times = re.findall(r"\b\d\d:\d\d:\d\d\b", page)
+    assert len(times) == 5 and [time for time in times if time not in source] == []
+    assert "The lab session started at 19:57 on 2026-12-20" in one_line and "19:57:15 to" in source
+    assert "`8827097`" in page and "`ed2f49f`" in page and "8827097" in source and "ed2f49f" in source
+
+
+def test_the_predicted_run_page_dates_each_commit_as_git_does(root):
+    """The page's table gives each commit of the prediction the date `git log` prints for it, in
+    the commit's own time zone, and says the run's commit already held all three. It also says that
+    the last one's prediction and the copy beside the evidence hold the same findings. Git is asked
+    here, so this runs only where the clone holds those commits. A shallow clone, as CI's is, and a
+    copy without its history skip it."""
+
+    def git(*words):
+        return subprocess.run(["git", "-C", str(root), *words], capture_output=True, text=True)
+
+    page = (root / "docs" / "PREDICTED-RUN.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| (\d{4}-\d\d-\d\d \d\d:\d\d) \| \[`([0-9a-f]{7})`\]", page, re.M)
+    commits = [commit for _, commit in rows]
+    assert commits == ["300f486", "7d5ba5a", "ed2f49f"]
+    used = re.search(r"at commit\s+\[`([0-9a-f]{7})`\]", page).group(1)
+    if shutil.which("git") is None or any(
+        git("cat-file", "-e", f"{commit}^{{commit}}").returncode for commit in [used, *commits]
+    ):
+        pytest.skip("this clone does not hold the commits the page names")
+    for date, commit in rows:
+        dated = git("log", "-1", "--format=%ad", "--date=format:%Y-%m-%d %H:%M", commit).stdout.strip()
+        assert dated == date, commit
+        assert git("merge-base", "--is-ancestor", commit, used).returncode == 0, commit
+
+    def findings(text):
+        return [line for line in text.splitlines() if line.startswith("V_")]
+
+    name = "expect-second-platform-cat8000v.txt"
+    committed = findings(git("show", f"{commits[-1]}:scripts/lab/{name}").stdout)
+    copy = findings((root / "fixtures" / "lab-2026-12-20" / name).read_text(encoding="utf-8"))
+    assert committed == copy and len(copy) == 10
+    assert "holds the same ten lines under a comment reworded after the run" in " ".join(page.split())
+
+
+def test_the_commands_of_the_predicted_run_page_do_what_the_page_says(root, tmp_path, capsys):
+    """The page's "Check it yourself" block. Its second command is run here through main() and
+    exits 1 with ten findings. Its third is run through check_findings.py's main(), on the report
+    the second one wrote and the prediction the page names, and exits 0. The first asks git for
+    the prediction at a commit, which a shallow clone cannot answer, so only its words are read.
+    Paths are taken from the repository's root, and the report goes to a folder of the test's own."""
+    page = (root / "docs" / "PREDICTED-RUN.md").read_text(encoding="utf-8")
+    block = re.search(r"```bash\n(.*?)```", page, re.S).group(1).replace("\\\n", " ")
+    show, diff, check = [line.split() for line in block.splitlines() if line.strip()]
+    assert show == ["git", "show", "ed2f49f:scripts/lab/expect-second-platform-cat8000v.txt"]
+    assert diff[:4] == ["python3", "-m", "ncv", "diff"] and diff[-2] == "--report"
+    assert check[:2] == ["python3", "scripts/lab/check_findings.py"]
+    assert check[2] == f"{diff[-1]}/report.json"
+
+    def here(word):
+        return str(root / word) if (root / word).exists() else word
+
+    assert main([*(here(word) for word in diff[3:-1]), str(tmp_path / "report")]) == 1
+    assert json.loads(capsys.readouterr().out)["finding_count"] == 10
+    checker = _load_script(root, "check_findings.py")
+    assert checker.main([check[1], str(tmp_path / "report" / "report.json"), here(check[3])]) == 0
+    assert "10 findings, as " in capsys.readouterr().out
+    one_line = " ".join(page.split())
+    assert "The second exits 1 with ten findings. The third compares the two and exits 0." in one_line

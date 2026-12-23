@@ -5,8 +5,10 @@
 
 Runs `ncv diff` from this checkout's src/ on the demo pair and on every recorded lab run (see LAB_RUNS),
 copies each report into docs/artifacts, and draws the two SVG summaries from those
-reports. The files come out byte for byte the same on every platform, and
-tests/test_artifacts.py fails when a checked-in file falls behind what this builds.
+reports. It also runs the demo's two commands as a reader would, and draws the animation at
+the top of the README from what they print and from the report they write. The files come out
+byte for byte the same on every platform, and tests/test_artifacts.py fails when a checked-in
+file falls behind what this builds.
 """
 
 from __future__ import annotations
@@ -14,6 +16,10 @@ from __future__ import annotations
 import html
 import io
 import json
+import os
+import shlex
+import shutil
+import subprocess
 import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -109,6 +115,17 @@ LAB_RUNS = (
 )
 CASES = (DEMO, *(case for case, _, _ in LAB_RUNS))
 
+# The two commands of the demo animation, as the README gives them, and each one's finding count.
+# The animation shows these words, and run_demo runs these words.
+DEMO_COMMANDS = (
+    ("python3 -m ncv diff fixtures/pre fixtures/post --intent intents/demo.yaml --report output/demo", 9),
+    ("python3 -m ncv diff fixtures/pre fixtures/pre --intent intents/demo.yaml --report output/clean", 0),
+)
+# How long one loop of the animation lasts, in seconds, and the size of its card.
+LOOP = 40
+CARD_WIDTH = 838  # the README's column on a GitHub repository page, in a window 1280 px wide or more
+CHAR = 7.8  # the width given to each monospace character, whatever font a reader has
+
 # Two sentences of the lab chart that state facts about the runs: which runs add R3, and which
 # images the runs used. They are written by hand. tests/test_artifacts.py checks them against the
 # fixtures, and fails when a run joins LAB_RUNS until both have been reread.
@@ -170,12 +187,12 @@ def summarize_state(val: object) -> str:
     return str(val)
 
 
-def _svg(height: int, label: str, fill: str, body: list[str]) -> str:
+def _svg(height: int, label: str, fill: str, body: list[str], width: int = WIDTH) -> str:
     head = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height}"'
-        f' viewBox="0 0 {WIDTH} {height}" role="img" aria-label="{esc(label)}">',
-        f'  <rect width="{WIDTH}" height="{height}" fill="{fill}"/>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"'
+        f' viewBox="0 0 {width} {height}" role="img" aria-label="{esc(label)}">',
+        f'  <rect width="{width}" height="{height}" fill="{fill}"/>',
     ]
     return "\n".join([*head, *body, "</svg>"]) + "\n"
 
@@ -273,6 +290,151 @@ def lab_svg(runs: list[tuple[str, str, dict[str, Any]]]) -> str:
     return _svg(height, "Lab evidence findings", "#f8fafc", body)
 
 
+@dataclass(frozen=True)
+class DemoRun:
+    """One demo command as it ran: its words, the lines it printed, its exit code, and its report."""
+
+    command: str
+    printed: tuple[str, ...]
+    code: int
+    report: dict[str, Any]
+
+
+def run_demo(folder: Path) -> list[DemoRun]:
+    """Run each demo command in a folder that holds copies of the demo's files, as a reader would."""
+    for name in ("pre", "post"):
+        shutil.copytree(FIXTURES / name, folder / "fixtures" / name)
+    (folder / "intents").mkdir()
+    shutil.copy(DEMO.intent, folder / "intents")
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    runs = []
+    for command, findings in DEMO_COMMANDS:
+        words = [sys.executable, *shlex.split(command)[1:]]
+        done = subprocess.run(words, cwd=folder, env=env, capture_output=True, encoding="utf-8")
+        # On Windows the printed report path has backslashes, which JSON doubles.
+        printed = done.stdout.replace("\\\\", "/")
+        if done.returncode != (1 if findings else 0):
+            raise RuntimeError(f"{command}: got exit {done.returncode} {done.stderr.strip()}")
+        report = json.loads((folder / json.loads(printed)["report"]).read_text(encoding="utf-8"))
+        if report["finding_count"] != findings:
+            raise RuntimeError(f"{command}: expected {findings} findings, got {report['finding_count']}")
+        runs.append(DemoRun(command, tuple(printed.splitlines()), done.returncode, report))
+    return runs
+
+
+def demo_animation(change: DemoRun, clean: DemoRun) -> str:
+    """The README's opening picture: both demo commands typed and answered, and the findings of the
+    first one's report between them, in a loop. Nothing leaves the picture once it is there, so its
+    last frame holds all of it. That frame is also what the file says without its animations: every
+    element shows by default, and the animations only hide it until its time. A reader who asks for
+    reduced motion gets that frame, and so does a viewer that does not run CSS."""
+    rules: list[str] = []
+    body: list[str] = []
+    dark, light, dim = "#020617", "#f8fafc", "#94a3b8"
+
+    def appears(at: float) -> str:
+        """The class of what is hidden until `at` seconds into the loop."""
+        name = f"a{len(rules)}"
+        rules.append(f"@keyframes {name}{{0%{{opacity:0}}{at / LOOP:.2%}{{opacity:1}}}}")
+        rules.append(f".{name}{{animation-name:{name}}}")
+        return f' class="{name}"'
+
+    def typed(start: float, end: float, chars: int, right: float) -> str:
+        """The class of a cover that gives way to the right, one character at a time."""
+        name = f"a{len(rules)}"
+        rules.append(
+            f"@keyframes {name}{{0%{{opacity:1}}"
+            f"{start / LOOP:.2%}{{opacity:1;transform:none;animation-timing-function:steps({chars})}}"
+            f"{end / LOOP:.2%},to{{opacity:1;transform:scaleX(0)}}}}"
+        )
+        rules.append(f".{name}{{animation-name:{name};transform-origin:{right:.1f}px 0}}")
+        return f' class="{name}"'
+
+    def text(x: float, y: int, words: str, fill: str, size: int = 13, more: str = "") -> None:
+        body.append(
+            f'  <text x="{x}" y="{y}" font-size="{size}" font-family="{SANS}" fill="{fill}"{more}>'
+            f"{esc(words)}</text>"
+        )
+
+    def mono(y: int, line: str, fill: str, more: str = "", x: int = 46) -> None:
+        body.append(
+            f'  <text x="{x}" y="{y}" font-size="13" font-family="{MONO}" fill="{fill}"'
+            f' textLength="{len(line) * CHAR:.1f}" xml:space="preserve"{more}>{esc(line)}</text>'
+        )
+
+    def terminal(top: int, run: DemoRun, start: float) -> tuple[int, float]:
+        """Draw one command from `start` on. Returns the box's bottom, and when its answer came."""
+        height = 18 * (1 + len(run.printed)) + 14
+        width = len(run.command) * CHAR
+        body.append(
+            f'  <rect x="16" y="{top}" width="{CARD_WIDTH - 32}" height="{height}" rx="6" fill="{dark}"'
+            ' stroke="#334155"/>'
+        )
+        y = top + 20
+        done = start + len(run.command) / 32
+        mono(y, "$", dim, x=28)
+        mono(y, run.command, light, appears(start))
+        body.append(
+            f'  <rect x="46" y="{y - 13}" width="{width:.1f}" height="18" fill="{dark}" opacity="0"'
+            f"{typed(start, done, len(run.command), 46 + width)}/>"
+        )
+        answered = done + 1.2
+        shown = appears(answered)
+        for line in run.printed:
+            y += 18
+            mono(y, line, "#cbd5e1", shown)
+        failed = run.code != 0
+        text(
+            CARD_WIDTH - 28,
+            y,
+            f"exit code {run.code}: {'at least one rule failed' if failed else 'no rule failed'}",
+            "#fca5a5" if failed else "#86efac",
+            more=f' text-anchor="end" font-weight="700"{shown}',
+        )
+        return top + height, answered
+
+    def caption(y: int, words: str) -> None:
+        text(16, y, words, light, 14, ' font-weight="700"')
+
+    caption(26, "1. Compare snapshots from before and after a change with a written checklist.")
+    bottom, when = terminal(37, change, 1.0)
+    caption(bottom + 24, "2. The report names each rule that failed, the router, and the reason.")
+    y = bottom + 35
+    when += 1.5
+    for finding in change.report["findings"]:
+        when += 0.8
+        row = appears(when)
+        color = PALETTE[finding["policy_id"]]
+        body.append(
+            f'  <rect x="16" y="{y}" width="{CARD_WIDTH - 32}" height="22" rx="5" fill="{light}"{row}/>'
+        )
+        body.append(f'  <rect x="18" y="{y + 2}" width="70" height="18" rx="4" fill="{color}"{row}/>')
+        chip = f' text-anchor="middle" font-weight="700"{row}'
+        text(53, y + 15, finding["policy_id"], "#ffffff", 11, chip)
+        text(100, y + 16, finding["device"], "#0f172a", more=f' font-weight="700"{row}')
+        text(126, y + 16, finding["why"], "#0f172a", more=row)
+        y += 24
+    bottom = y - 2
+    caption(bottom + 24, "3. Compare the snapshot from before the change with itself. No rule fails.")
+    bottom, _ = terminal(bottom + 35, clean, when + 2.0)
+    note = (
+        "The commands, output, exit codes, and findings are real. The snapshots are made up. The typing and"
+        " the pauses are staged."
+    )
+    text(16, bottom + 20, note, dim, 12)
+    label = (
+        "Animated demo of ncv on made-up snapshots. Comparing the snapshots from before and after a change"
+        f" gives {change.report['finding_count']} findings and exit code {change.code}. The report names each"
+        " rule that failed, the router, and the reason. Comparing the snapshot from before the change with"
+        f" itself gives {clean.report['finding_count']} findings and exit code {clean.code}."
+    )
+    style = (
+        f"  <style>[class]{{animation:{LOOP}s step-end infinite}}{''.join(rules)}"
+        "@media (prefers-reduced-motion:reduce){[class]{animation:none}}</style>"
+    )
+    return _svg(bottom + 32, label, "#0f172a", [style, *body], CARD_WIDTH)
+
+
 def build_artifacts(workdir: Path) -> dict[str, str]:
     """Run every case under workdir and return each docs/artifacts file name with its content."""
     files: dict[str, str] = {}
@@ -291,6 +453,7 @@ def build_artifacts(workdir: Path) -> dict[str, str]:
     files["lab-findings.svg"] = lab_svg(
         [(title, change, reports[case.name]) for case, title, change in LAB_RUNS]
     )
+    files["demo-animation.svg"] = demo_animation(*run_demo(workdir / "demo-animation"))
     return files
 
 
