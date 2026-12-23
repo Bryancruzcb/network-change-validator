@@ -3322,6 +3322,25 @@ def test_each_readme_prediction_table_names_the_findings_in_its_expect_file(root
         assert COUNT_WORDS.get(count.group(1)) == len(expected), count.group(1)
 
 
+def test_the_next_sessions_table_lists_its_command_in_order_and_adds_up(root):
+    """tests/test_lab_lib.py runs the command itself with the lab replaced."""
+    readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
+    section = readme[readme.index("## The next session") :]
+    section = section[: section.index("\n## ", 1)]
+    commands = [line.split()[2:] for line in section.splitlines() if line.startswith("    bash ")]
+    whole, shorter = commands
+    rows = [line.strip("| ").split(" | ") for line in section.splitlines() if line.startswith("| ")][1:]
+    minutes = {row[0].strip("`"): float(re.match(r"[\d.]+", row[1]).group()) for row in rows}
+    checks, *names = minutes
+    assert checks == "the login and enable checks" and names == whole
+    link_stop = minutes["link-stop"]
+    assert f"About {sum(minutes.values()):.0f} minutes when everything goes as predicted" in section
+    assert shorter == [name for name in whole if name != "link-stop"]
+    assert f"That is about {sum(minutes.values()) - link_stop:.0f} minutes:" in section
+    for name in whole:
+        assert name.split(":")[0] in {known.split(":")[0] for known in _session_map(root)}
+
+
 def test_the_readmes_link_stop_table_is_the_expect_file(root):
     readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
     section = readme[readme.index("## The link-stop run") :]
@@ -3714,7 +3733,7 @@ LINK_STOP_CAVEATS = {
     "scripts/lab/expect-link-stop.txt": ["This prediction has not run in a lab, and no script here has"],
     "scripts/lab/run-session.sh": ["remove-r3. Optional. It has not run in a lab"],
     "scripts/lab/cml_lab.py": ["UNVERIFIED on a real CML: the stop"],
-    "scripts/lab/README.md": ["The link-stop run has not run"],
+    "scripts/lab/README.md": ["The link-stop run has not run", "This is one start with one login. It has"],
     "docs/LIVE.md": ["The link-stop run has not run"],
 }
 

@@ -8,7 +8,8 @@ to use, and they are deliberately outside `ncv`: `ncv` never pushes configuratio
 scripts do. They set each run up, make the one planned change the captures are meant to catch, and
 `labctl.py reset` removes what they added. One more thing changes the lab itself rather than a
 router's configuration: `cml_lab.py add-r3` adds a third router and its link to `default-lab` for
-the second-platform run, and `cml_lab.py remove-r3` takes them out again.
+the second-platform run, and `cml_lab.py remove-r3` takes them out again. The link-stop run also
+stops that link for a few minutes.
 
 [srlinux/](srlinux/README.md) is a lab of its own: two Nokia SR Linux routers in containers on one
 PC, with no sandbox and no VPN. It has its own run script, intent, and prediction, and
@@ -1727,7 +1728,8 @@ stand-in run scripts, and it drove the three sessions of 2026-11-21 and the sess
 and 2026-12-20. Two tests there also run `probe second-platform:cat8000v remove-r3` with the real
 `probe.sh` and `run-second-platform.sh` and only the lab replaced: the tools that reach it log
 their calls, and `ncv snapshot` copies the 2026-12-19 capture. That is a rehearsal of the scripts,
-not a lab run. Other tests there run the whole of `run-bgp-holdtimer.sh` the same way, on the
+not a lab run. The next session's whole command is rehearsed there the same way ("The next session",
+below). Other tests there run the whole of `run-bgp-holdtimer.sh` the same way, on the
 2026-11-20 captures.
 
 ### The console transcripts a session keeps
@@ -1780,6 +1782,69 @@ and the trap kept three extracts: the enable check's R1 and R2, and the one tran
 answer: `enable-retry` printed `R2: sending the made-up passwords did not go as expected
 (SubCommandFailure); stopping, with one more connect in 60 s`, got back in, and the session exited
 3. That is a rehearsal of the scripts, not a lab run.
+
+## The next session (planned for 2026-12-23)
+
+The reservation ends on 2026-12-24 at 19:11 PT. This is one start with one login. It has not run in a
+lab. `tests/test_lab_lib.py` runs the whole command with only the lab replaced: every script is the real
+one, the tools that would reach the lab write down their calls, and the captures are published ones, with
+made-up parts for the three runs that have none.
+
+The command, from `~/network-change-validator` in a real WSL terminal, with the sandbox VPN up:
+
+    bash scripts/lab/run-session.sh probe admin-state second-platform:cat8000v r3-ssh link-stop remove-r3 reset enable-retry
+
+| Step | Minutes | May be left out | What it settles |
+|---|---|---|---|
+| the login and enable checks | 0.6 | no | the two passwords, before anything runs |
+| `probe` | 0.8 | no | whether R1 Ethernet0/3 is free, and the images |
+| `admin-state` | 6 (estimate) | no | the two endings of a `V_OPER` reason, and a tunnel in a capture |
+| `second-platform:cat8000v` | 11.5, and up to 1 more for the packet line | no | the `NOTE` lines, `enabled` from two platforms, the capture times, and `add-r3`'s packet line |
+| `r3-ssh` | 1.5 (estimate) | no, but it may end within seconds | whether R3 takes the SSH key line, and whether SSH gives the same data |
+| `link-stop` | 6 (estimate) | yes, first | what a stopped CML link looks like on R1 and on R3 |
+| `remove-r3` | 0.1 | no | the lab without R3 |
+| `reset` | 0.6 | no | R1 and R2 as they ship |
+| `enable-retry` | 2 (estimate), at most 4 | no | a right password soon after a refusal |
+
+About 29 minutes when everything goes as predicted. Plan 40: a wait that never comes true runs to its
+limit. The minutes without a mark are from the logs of 2026-12-20 and 2026-12-22. The estimates add up
+the same kinds of steps out of those logs, and `enable-retry`'s comes from the stand-in console.
+
+When time is short, leave `link-stop` out. That is about 23 minutes:
+
+    bash scripts/lab/run-session.sh probe admin-state second-platform:cat8000v r3-ssh remove-r3 reset enable-retry
+
+Shorter still, `bash scripts/lab/run-session.sh probe admin-state enable-retry` needs no R3 and takes
+about 10 minutes. `admin-state` ends with its own reset. With time to spare, `ospf-deadtimer` (7 minutes)
+can go between `remove-r3` and `reset`, for its first capture with OSPF by interface and its `NOTE` line.
+
+Why this order. `probe` first, since it stops the session when nothing could work. `admin-state` next: it
+is the most wanted and needs no R3. `r3-ssh` and `link-stop` need the R3 and the sessions that
+`second-platform:cat8000v` leaves, and `link-stop` comes second because it disturbs them. `reset` after
+`remove-r3`, so both leave the lab as it shipped. `enable-retry` last, because it can leave R2's console at
+a password prompt.
+
+A run that fails does not stop the ones after it. When R3 never comes up, `r3-ssh` and `link-stop` say so
+and end early, and the last three names still run. Only a failed probe and a run that exits 2 stop the
+session, and `link-stop`'s testbed and files are checked before the first prompt so that it cannot do that
+halfway. If the session is cut short, use the command it prints. To clean up alone:
+`bash scripts/lab/run-session.sh remove-r3 reset enable-retry`, about 4 minutes with its checks.
+
+Before it: pull `main` in the lab clone. It needs `testbeds/lab.yaml` and a `testbeds/lab-r3.yaml` whose
+R3 is `os: iosxe`, and the session checks the second before it asks for anything. Have the CML password and
+the routers' enable password ready to type. There is no third password: R3's SSH login uses the enable
+password.
+
+After it, read these first, under `output/lab/`:
+
+- `session-<stamp>.log`: the table at its end, then the lines of `enable-retry`, which are its result;
+- `admin-state-<stamp>-2.log`: `2 reasons, word for word as predicted`, or the `WHY` lines that differ;
+- `second-platform-<stamp>-3.log`: the line on R3's management address, the packet line, and the verdict
+  with its notes;
+- `r3-ssh-<stamp>-4.log`: the port check, then `same-data exit=0`;
+- `link-stop-<stamp>-5.log`: the verdict. With exit 3, `expect-link-stop.txt` says which outcome it was.
+
+Then publish what ran ("Publishing a run", below).
 
 ## Publishing a run
 

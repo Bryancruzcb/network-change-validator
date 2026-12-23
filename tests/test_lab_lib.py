@@ -11,12 +11,14 @@ scripts are stand-ins that log how they were called and exit as a test tells the
 interpreter stand-in for labctl.py and cml_lab.py (only `platform-os` reaches the real
 cml_lab.py, which reads its platform table without a login or a call, and check_inputs.py runs
 for real on the copy's intent and expect files). The probe runs from a
-copy with the same interpreter stand-in, and sweep.sh in a new repository of its own. Two tests
-run a whole session, `run-session.sh probe second-platform:cat8000v remove-r3`, with every
-script the real one and only the lab replaced: the tools that reach it log their calls, and
-`ncv snapshot` copies a published capture. The same stand-ins run the whole of
-run-bgp-holdtimer.sh, which does not source _lib.sh. The module is skipped on Windows, which has no
-dependable bash on PATH; the Ubuntu CI jobs run it.
+copy with the same interpreter stand-in, and sweep.sh in a new repository of its own. Other tests
+run a whole session, `run-session.sh probe second-platform:cat8000v remove-r3` or the command the
+README gives for the next one, with every script the real one and only the lab replaced: the tools
+that reach it log their calls, and `ncv snapshot` copies a published capture, or one built from it by
+tests/built_captures.py for a run that has not happened. The same stand-ins run run-admin-state.sh,
+run-r3-ssh.sh, and run-link-stop.sh alone, and the whole of run-bgp-holdtimer.sh, which does not
+source _lib.sh. The module is skipped on Windows, which has no dependable bash on PATH; the Ubuntu
+CI jobs run it.
 """
 
 from __future__ import annotations
@@ -1712,15 +1714,16 @@ def _live_run(root, tmp_path, run, captures, codes=None, stand_ins=None, **extra
     return result, (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines(), log
 
 
-def _live_session(root, tmp_path, codes=None, leak=False, names=LIVE_NAMES):
+def _live_session(root, tmp_path, codes=None, leak=False, names=LIVE_NAMES, captures=None, stand_ins=None):
     """`bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3`, the 2026-12-19
     session's command, or the `names` given, from a copy of scripts/lab with the logins typed in.
     Every script is the real one: run-session.sh, probe.sh, run-second-platform.sh, and _lib.sh
     with lab_init and the exit trap it installs. Only the lab is a stand-in (LAB_PYTHON, and `ip`,
-    `ping`, `timeout`, and `sleep` on PATH), and the folder of Unicon's transcripts is an empty one.
-    Returns (process, calls, session log, the run's log)."""
-    clone, stand_ins = _clone(root, tmp_path), LIVE_STAND_INS
-    captures = root / "fixtures" / "lab-2026-12-19" / "second-platform-cat8000v"
+    `ping`, `timeout`, and `sleep` on PATH, or `stand_ins`), and the folder of Unicon's transcripts is
+    an empty one. The snapshots are the 2026-12-19 run's, or `captures`. Returns (process, calls,
+    session log, the second-platform run's log)."""
+    clone, stand_ins = _clone(root, tmp_path), {**LIVE_STAND_INS, **(stand_ins or {})}
+    captures = captures or root / "fixtures" / "lab-2026-12-19" / "second-platform-cat8000v"
     transcripts = tmp_path / "transcripts"
     transcripts.mkdir()
     folders = {"T_CAPTURES": str(captures), "NCV_TRANSCRIPTS": str(transcripts)}
@@ -1731,7 +1734,8 @@ def _live_session(root, tmp_path, codes=None, leak=False, names=LIVE_NAMES):
     calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
     logs = clone / "output" / "lab"
     session_log = (logs / "session-t.log").read_text(encoding="utf-8")
-    return result, calls, session_log, (logs / "second-platform-t-2.log").read_text(encoding="utf-8")
+    run_log = logs / f"second-platform-t-{names.index('second-platform:cat8000v') + 1}.log"
+    return result, calls, session_log, run_log.read_text(encoding="utf-8")
 
 
 def test_the_whole_session_minus_the_lab_runs_the_next_cat8000v_run_as_predicted(root, tmp_path):
@@ -2074,6 +2078,117 @@ def test_the_link_stop_run_itself_refuses_them_too_before_any_login(
     assert result.returncode == 2
     assert said in result.stderr and "no answer for" not in result.stderr
     assert not (clone / "output").exists()
+
+
+# The next session's own command, read from the README, so that what is rehearsed here is what a
+# person will copy. Only the lab is replaced: the captures are published ones, three of the runs' with
+# made-up parts (tests/built_captures.py), and nothing is reached over SSH.
+def _planned(root, first):
+    """The names after `run-session.sh` in the block of "The next session" that starts with `first`."""
+    readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
+    section = readme[readme.index("\n## The next session") :]
+    section = section[: section.index("\n## ", 1)]
+    blocks = section[section.index(first) :]
+    command = next(line for line in blocks.splitlines() if line.startswith("    bash scripts/lab/"))
+    return command.removeprefix("    bash scripts/lab/run-session.sh ").split()
+
+
+def _in_session(calls, number):
+    """A run's calls, with its captures under the stamp its place in a session gives it."""
+    return [call.replace("-t/", f"-t-{number}/") for call in calls]
+
+
+def _next_session(root, tmp_path, names, codes=None):
+    built = tmp_path / "built"
+    admin_state(root, built / "admin-state")
+    r3_ssh(root, built / "r3-ssh")
+    link_stop(root, built / "link-stop")
+    recorded = root / "fixtures" / "lab-2026-12-20" / "second-platform-cat8000v"
+    shutil.copytree(recorded, built / "second-platform")
+    # every port test but the one of R3's management address goes unanswered
+    answer = '#!/bin/sh\ncase "$*" in *10.10.20.190/22*) exit 0 ;; esac\nexit 124\n'
+    return _live_session(root, tmp_path, codes, names=names, captures=built, stand_ins={"timeout": answer})
+
+
+PROBE_CALLS = LIVE_CALLS[:2] + ["cml_lab.py inspect output/lab/probe-t-1-cml", "labctl.py probe"]
+SECOND_PLATFORM_CALLS = [call.replace("-t-2/", "-t/") for call in LIVE_CALLS[4:-1]]
+LAST_CALLS = ["cml_lab.py remove-r3", "labctl.py reset", "labctl.py enable-retry"]
+
+
+def test_the_next_sessions_whole_command_minus_the_lab_runs_every_name_as_predicted(root, tmp_path):
+    """One start, each login typed once, eight names, every call in order, each prediction held, and
+    exit 0. A script that asked for a login again would find the input closed and exit 2, which would
+    stop the session. This shows that the scripts fit together, not what a router or CML does."""
+    names = _planned(root, "The command")
+    assert names == [
+        "probe",
+        "admin-state",
+        "second-platform:cat8000v",
+        "r3-ssh",
+        "link-stop",
+        "remove-r3",
+        "reset",
+        "enable-retry",
+    ]
+    result, calls, session_log, run_log = _next_session(root, tmp_path, names)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == [
+        *PROBE_CALLS,
+        *_in_session(ADMIN_STATE_CALLS, 2),
+        *_in_session(SECOND_PLATFORM_CALLS, 3),
+        *_in_session(R3_SSH_CALLS, 4),
+        *_in_session(LINK_STOP_CALLS, 5),
+        *LAST_CALLS,
+    ]
+    assert "session t: 8 of 8 named runs ran" in session_log
+    for name in names:
+        assert _row(session_log, name, 0), name
+    assert "where it stopped" not in session_log
+    logs = {
+        name: (tmp_path / "clone" / "output" / "lab" / f"{name}-t-{number}.log").read_text(encoding="utf-8")
+        for name, number in (("admin-state", 2), ("r3-ssh", 4), ("link-stop", 5))
+    }
+    assert _in_order(logs["admin-state"].splitlines(), ADMIN_STATE_VERDICT)
+    assert f"10 findings and 2 notes, as {NEXT_CAT8000V_EXPECT} predicts" in run_log
+    assert "hold the same data" in logs["r3-ssh"]
+    assert "8 findings and 1 note, as scripts/lab/expect-link-stop.txt predicts" in logs["link-stop"]
+    everything = "\n".join([result.stdout, result.stderr, session_log, run_log, *logs.values()])
+    for secret in SECRETS:
+        assert secret not in everything
+
+
+def test_the_shorter_session_is_the_whole_one_without_link_stop(root, tmp_path):
+    whole = _planned(root, "The command")
+    shorter = _planned(root, "When time is short")
+    assert shorter == [name for name in whole if name != "link-stop"]
+    result, calls, session_log, _ = _next_session(root, tmp_path, shorter)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not [call for call in calls if call.endswith(("stop-r3-link", "start-r3-link"))]
+    assert calls[-3:] == LAST_CALLS
+    assert "session t: 7 of 7 named runs ran" in session_log
+
+
+def test_a_next_session_whose_r3_never_comes_up_still_cleans_up_and_times_the_retry(root, tmp_path):
+    """add-r3 stops, so r3-ssh finds no management link and link-stop no neighbor. Both say so and end
+    with exit 1, not 2, which would have cost the three names after them."""
+    names = _planned(root, "The command")
+    codes = {"add-r3": 1, "r3-management": 1, "wait-r3-up": 1}
+    result, calls, session_log, _ = _next_session(root, tmp_path, names, codes)
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert calls == [
+        *PROBE_CALLS,
+        *_in_session(ADMIN_STATE_CALLS, 2),
+        "labctl.py reset",
+        "cml_lab.py add-r3 cat8000v",
+        "cml_lab.py r3-management",
+        "labctl.py wait-r3-up 60",
+        *LAST_CALLS,
+    ]
+    assert "session t: 8 of 8 named runs ran" in session_log
+    for name in ("second-platform:cat8000v", "r3-ssh", "link-stop"):
+        assert _row(session_log, name, 1).endswith("stopped early"), name
+    for name in ("admin-state", "remove-r3", "reset", "enable-retry"):
+        assert _row(session_log, name, 0), name
 
 
 # Every call run-bgp-holdtimer.sh makes to the lab, in order.
