@@ -517,6 +517,28 @@ Policy details:
 - Only explicitly implemented policy fields are inspected; unrelated timers and
   octet counters do not affect results.
 
+## Check a change in a pull request
+
+A team can keep each planned change in a folder of its own:
+
+```text
+changes/<name>/
+  intent.yaml   the rules for this change
+  pre/          the snapshot taken before it
+  post/         the snapshot taken after it
+```
+
+The [change-check workflow](.github/workflows/change-check.yml) runs on every pull request. It
+finds the change folders the pull request adds or edits, runs `ncv diff` on each, and writes each
+report to the run's summary. It passes when no folder has a finding. It fails when a rule is broken
+or when a folder cannot be read, and names the folder and which of the two it was. When the pull
+request touches no change folder, it passes and says it had nothing to check.
+
+It checks saved snapshots only. It does not connect to a network, take a snapshot, or change a
+device. [changes/example-synthetic](changes/example-synthetic/SOURCE.md) is a made-up example that
+passes. How to use it from another repository, its limits, and what has been tried are in
+[docs/CHANGE-CHECK.md](docs/CHANGE-CHECK.md).
+
 ## Optional live path and limitations
 
 See [docs/LIVE.md](docs/LIVE.md). Live collection uses a deliberately small Genie
@@ -596,6 +618,6 @@ absent so the offline path is what gets exercised. The fixture diff fails when a
 finding's device, path, or why differs from the checked-in
 [demo report](docs/artifacts/demo-report.json). Each job publishes the report from its
 own fixture gate to the run summary: the findings table and the note on what the intent did
-not check.
+not check. The change-check workflow is separate: it checks change folders, not ncv.
 
 For an interview walkthrough, see [docs/EXPLAIN.md](docs/EXPLAIN.md).

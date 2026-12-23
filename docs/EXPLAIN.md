@@ -11,6 +11,7 @@ Point at those pictures rather than narrating them.
 2. Five rules: adjacency up (OSPF neighbor FULL on its intended interface, BGP peer Established in its VRF), route present, error counters under a limit, an interface up or down when the rule names `oper_status`, config lines present or absent.
 3. CI runs on saved fixtures so it does not need a live router.
 4. Live capture is optional, requires `--testbed`, `--output`, and `--i-am-in-a-lab`, and is never aimed at production. Automated tests for that path use mocks. The demo snapshots in `fixtures/pre` and `fixtures/post` are synthetic. The snapshots under `fixtures/lab-2026-09-12`, `fixtures/lab-2026-09-18`, `fixtures/lab-2026-11-20`, `fixtures/lab-2026-11-21`, `fixtures/lab-2026-12-19`, and `fixtures/lab-2026-12-20` are sanitized captures from ten DevNet CML runs, all in one simulated lab and reached through its console server. Every run captured two IOS XE 17.15 routers on IOL. Three also captured a third router: one running classic IOS 15.9 on IOSv, and two running IOS XE 17.15 on a Catalyst 8000V. Each change comparison in the four 2026-11-21 runs, the 2026-12-19 run, and the 2026-12-20 run gave exactly the findings predicted and merged before the run.
+5. A pull request can carry a change folder: the checklist and the two snapshots. A workflow runs `ncv diff` on it and passes or fails the pull request. It reads saved files only.
 
 ## What not to say
 
@@ -22,6 +23,7 @@ Point at those pictures rather than narrating them.
 - That the interface status rule detects failed links, or that it was tried widely in a lab. It gave one finding in one live run, on 2026-12-20, for an interface an operator shut. Beyond that it is checked by replaying published captures, whose `oper_status` values were captured live. Each interface that went down in them was one an operator shut, never a failed link. Only the 2026-12-20 run's intent named `oper_status`.
 - That the report's note on interfaces whose status changed has listed an interface in a lab session, or that it says why an interface went down. In the one session that ran with it, on 2026-12-20, it listed none, because a status rule named the interface that changed. A listed interface has been seen only by replay on the published captures and on snapshots built in the tests, and a shut interface and a failed link both read `down`. Its count of interfaces that report no status is 0 on every published capture, so a count above 0 has been seen only in the tests.
 - That it was tested widely on Catalyst 8000V. It has two runs of one topology and one change: one image, one simulated lab, reached through the console server.
+- That the pull request check looks at a network, or proves a snapshot is real. It compares the files in the pull request.
 
 ## Demo commands
 

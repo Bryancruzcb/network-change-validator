@@ -1,0 +1,43 @@
+# Checks a proposed network change: runs `ncv diff` on each change folder a pull request adds or
+# edits. It reads the saved snapshots in the folder and contacts no device. ci.yml is the workflow
+# that tests ncv itself. How to use it, also from another repository: docs/CHANGE-CHECK.md.
+#
+# It has no `paths:` filter on purpose. A required check that a filter skipped would wait forever,
+# so it runs on every pull request, and passes when there is nothing to check.
+#
+# A stranger can open the pull request. So: the plain `pull_request` event, a token that can only
+# read, no secrets, and no value from the pull request inside a `run:` line.
+name: change-check
+on:
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  change-check:
+    name: change-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # GitHub's merge commit for the pull request, with its two parents. It gets a folder of its
+      # own, so no file in it sits where Python looks for modules.
+      - uses: actions/checkout@v7
+        with:
+          path: proposed
+          fetch-depth: 2
+          persist-credentials: false
+      # ncv and the script, from the commit this workflow file came from. When another repository
+      # calls this file, that is this repository and not the caller's.
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: install
+        run: python -m pip install ./tool
+      - name: check the change folders
+        run: python tool/scripts/check_changes.py proposed "$GITHUB_STEP_SUMMARY" "$GITHUB_EVENT_NAME"
