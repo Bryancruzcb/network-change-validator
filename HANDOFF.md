@@ -20,7 +20,7 @@ a recorded reason. The published evidence is thirteen runs in a Cisco DevNet CML
 there read over the console and over SSH, one run of two Nokia SR Linux routers in containers on one
 PC, and two captures of a virtual switch that Cisco shares with everyone, which are no run. The twelve
 runs from 2026-09-18 on had their findings predicted and merged first, and each gave exactly those.
-There are 4362 tests.
+There are 4363 tests.
 
 **What is left.** Nothing is owed. An NX-OS capture is possible later. `ncv` has never talked to an
 NX-OS device: on 2026-12-23 Cisco's catalog showed its always-on NX-OS sandbox under maintenance, with
@@ -134,7 +134,7 @@ The rest of this section is for whoever does the work.
   that are not on `main`; the notes of PRs #41 to #55 still do in places.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 4362. The `dev` extra now holds `markdown-it-py`. In an
+`.venv/bin/python -m pytest` runs all 4363. The `dev` extra now holds `markdown-it-py`. In an
 environment made before PR #34, run `pip install -e ".[dev]"` again, or the tests that parse
 `report.md` skip (`tests/test_report_render.py` and `tests/test_code_spans.py`). In CI they fail in
 place of skipping. Lab runs: "Running a session" in `scripts/lab/README.md`, and
@@ -3478,7 +3478,8 @@ Two of its rules met their first real line: the key of a `tacacs server` block, 
 last configuration change. Two addresses inside Cisco's own network, the TACACS+ server's and the
 NTP server's, were taken out by hand with one `sed` command, which `SOURCE.md` gives. No rule was
 added for it: which addresses may stay depends on the device, and the CML captures need theirs.
-`tests/test_always_on_evidence.py` holds both lines and that no other address stands in the folder.
+`tests/test_always_on_evidence.py` holds both lines and that no other IPv4 address stands in the
+folder.
 
 **What the first run met.** The guide did not say where the address is well enough, said eight
 minutes for what took three and a half, and did not say that the run goes on without a feature the
@@ -3489,17 +3490,33 @@ wrote down the exit number, and the log shows it by its line `done: captures in`
 **Sentences made false.** `CAVEATS` in `tests/test_always_on.py` listed the ones that said the run
 had not run. They say so of NX-OS now, and the list holds those. The sweep missed two that said
 `prepared and not run`, so its list has that phrase too. It has none for which sanitizer rules have met
-a capture: the docstring of `tests/test_lab_scripts.py` named one, and was found by hand. The counts of
+a capture: the docstring of `tests/test_lab_scripts.py` named one, and was found by hand. Step 10 of
+"Publishing a run" names that docstring now. The counts of
 images, of configs (94), and of devices read over SSH were corrected. In `tests/test_artifacts.py`,
 `ACCESS_PATHS` is now `PAIRS_WITH_NO_CHANGE`, since the new pair is not one device read over two paths.
 
-**How it was checked.** The sanitized copy was made four times, by the main session, the plan, its
-review, and the build, and came out the same each time. Every line of it was read each time. The two
-reports built from the published captures are byte for byte the ones the script wrote before
-sanitizing. With the evidence alone, two tests failed, each on a list the folder was not in.
-`tests/test_always_on_evidence.py` has 14 tests. Twelve breaks, each in a throwaway copy, were each
-caught: eleven of the evidence, and a sanitizer that takes out the NTP server's address. The added
-lines hold no login value. Windows 3923 passed and 439 skipped, WSL 4362 passed.
+**How it was checked.** The sanitized copy was made five times, by the main session, the plan, its
+review, the build, and the review of the build, and came out the same each time. Every line of it
+was read each time. The two reports built from the published captures are byte for byte the ones the
+script wrote before sanitizing. With the evidence alone on `b5f969d`, two tests failed on Windows,
+each on a list the folder was not in. `tests/test_always_on_evidence.py` has 15 tests. The builder
+tried twelve breaks, each in a throwaway copy, and each was caught: eleven of the evidence, and a
+sanitizer that takes out the NTP server's address. The added lines hold no login value. Windows 3924
+passed and 439 skipped, WSL 4363 passed.
+
+**What the review of the build found**, all low, and fixed in `c3e440d`. The test that keeps
+addresses from outside the switch's subnet out of the folder printed the address it found, where its
+docstring said it never does. It also missed an address at the start of a config line: JSON writes a
+line break as `\n`, and the pattern's word boundary does not stand between that `n` and a digit. The
+check is now a function that gives a count, and a new test holds it on made-up addresses, and holds
+that a failure shows a file's name and a count only. Four breaks of the new check, in a copy, each
+failed that test. The review tried seventeen breaks of the evidence. On the build's head sixteen
+failed a test of what they broke, and the address at a line's start failed only the count of the
+config's lines. On `c3e440d` all seventeen fail a test of what they break. The test that the two
+captures hold the same data now names the section that differs and prints no config line. The caveat
+in `raw_learn.py` was held by three words that did not name NX-OS, and names it now. The guide's list
+of what the first run met has the table row too, and "Publishing a run" says which parts of step 9
+the pair took.
 
 **Open.**
 
@@ -3514,7 +3531,7 @@ Paradigm: FP. The new tests are calculations over saved data. No code under `src
 
 ## Test count
 
-**4362 tests** on 2026-12-23. This section says where they came from, in the order they were
+**4363 tests** on 2026-12-23. This section says where they came from, in the order they were
 added, up to PR #38 in detail.
 
 The 50 that existed at `11ee5bd` all survive the reorganization, plus
@@ -3870,7 +3887,7 @@ to 20, and the scripts' new lines by their text. That made 2964.
 
 From PR #41 on, each PR's note above says which tests it brought. By the whole suite in WSL after each
 merge they add: #41 12, #42 97, #43 19, #44 144, #45 92, #46 207, #47 123, #49 195, #50 15, #51 31,
-#52 185, #53 62, #55 2, #57 131, #58 43, #59 25, and #61 15. That is 1398, which makes 4362. PRs #39,
+#52 185, #53 62, #55 2, #57 131, #58 43, #59 25, and #61 16. That is 1399, which makes 4363. PRs #39,
 #40, #48, #56, and #60 add none.
 
 ## Verify
@@ -3879,8 +3896,8 @@ merge they add: #41 12, #42 97, #43 19, #44 144, #45 92, #46 207, #47 123, #49 1
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # on Windows: 3923 passed, 439 skipped;
-                                       # with the lab extra installed, in WSL: 4362 passed
+python3 -m pytest                      # on Windows: 3924 passed, 439 skipped;
+                                       # with the lab extra installed, in WSL: 4363 passed
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
