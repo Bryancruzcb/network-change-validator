@@ -688,7 +688,12 @@ def _fixture_runs():
     runs = [(ROOT / "intents" / "demo.yaml", [ROOT / "fixtures" / "pre", ROOT / "fixtures" / "post"])]
     for pre in sorted((ROOT / "fixtures").glob("lab-*/*/pre")):
         run = pre.parent
-        runs.append((run.parent / f"intent-{run.name}.yaml", [run / c for c in ("pre", "post", "restored")]))
+        runs.append(
+            (
+                run.parent / f"intent-{run.name}.yaml",
+                [run / c for c in ("pre", "post", "restored") if (run / c).is_dir()],
+            )
+        )
     return runs
 
 

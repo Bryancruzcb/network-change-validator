@@ -1,0 +1,42 @@
+{
+  "R3": {
+    "interfaces": {
+      "Loopback1": {
+        "oper_status": "up",
+        "enabled": true,
+        "in_errors": 0,
+        "crc": 0
+      },
+      "Loopback0": {
+        "oper_status": "up",
+        "enabled": true,
+        "in_errors": 0,
+        "crc": 0
+      },
+      "GigabitEthernet4": {
+        "oper_status": "down",
+        "enabled": false,
+        "in_errors": 0,
+        "crc": 0
+      },
+      "GigabitEthernet3": {
+        "oper_status": "down",
+        "enabled": false,
+        "in_errors": 0,
+        "crc": 0
+      },
+      "GigabitEthernet2": {
+        "oper_status": "up",
+        "enabled": true,
+        "in_errors": 0,
+        "crc": 0
+      },
+      "GigabitEthernet1": {
+        "oper_status": "up",
+        "enabled": true,
+        "in_errors": 0,
+        "crc": 0
+      }
+    }
+  }
+}

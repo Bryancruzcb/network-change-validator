@@ -1,0 +1,47 @@
+{
+  "R3": {
+    "vrfs": {
+      "NCV-MGMT": {
+        "routes": {
+          "10.10.20.190/32": {
+            "protocol": "local"
+          },
+          "10.10.20.0/24": {
+            "protocol": "connected"
+          },
+          "0.0.0.0/0": {
+            "protocol": "static"
+          }
+        }
+      },
+      "default": {
+        "routes": {
+          "172.16.3.1/32": {
+            "protocol": "local"
+          },
+          "172.16.3.0/24": {
+            "protocol": "connected"
+          },
+          "20.20.20.0/24": {
+            "protocol": "bgp"
+          },
+          "10.10.10.0/24": {
+            "protocol": "bgp"
+          },
+          "10.1.3.3/32": {
+            "protocol": "local"
+          },
+          "10.1.3.0/24": {
+            "protocol": "connected"
+          },
+          "3.3.3.3/32": {
+            "protocol": "connected"
+          },
+          "1.1.1.0/24": {
+            "protocol": "ospf"
+          }
+        }
+      }
+    }
+  }
+}

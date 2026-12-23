@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="980" height="2204" viewBox="0 0 980 2204" role="img" aria-label="Lab evidence findings">
-  <rect width="980" height="2204" fill="#f8fafc"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="2942" viewBox="0 0 980 2942" role="img" aria-label="Lab evidence findings">
+  <rect width="980" height="2942" fill="#f8fafc"/>
   <rect x="0" y="0" width="980" height="108" fill="#0f172a"/>
-  <text x="24" y="34" font-size="20" font-family="ui-sans-serif, system-ui, sans-serif" fill="#f8fafc" font-weight="700">Lab evidence — 10 DevNet CML runs</text>
-  <text x="24" y="56" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#cbd5e1">R1 and R2 are IOS XE 17.15 IOL in Cisco Modeling Labs 2.7.2 default-lab. The last three runs add R3: IOSv once, Catalyst 8000V twice.</text>
+  <text x="24" y="34" font-size="20" font-family="ui-sans-serif, system-ui, sans-serif" fill="#f8fafc" font-weight="700">Lab evidence — 13 DevNet CML runs</text>
+  <text x="24" y="56" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#cbd5e1">R1 and R2 are IOS XE 17.15 IOL in Cisco Modeling Labs 2.7.2 default-lab. Five runs have R3 too: IOSv once, Catalyst 8000V four times.</text>
   <text x="24" y="76" font-size="13" font-family="ui-sans-serif, system-ui, sans-serif" fill="#cbd5e1">Sanitized captures replayed by tests/test_lab_evidence.py.</text>
-  <text x="24" y="96" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#94a3b8">pre vs pre and pre vs restored were clean (exit 0) on every run. ncv 0.1.0, report format 1.</text>
+  <text x="24" y="96" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#94a3b8">pre vs pre was clean (exit 0) on every run, and so was every pre vs restored. link stop took no restored capture. ncv 0.1.0, report format 1.</text>
   <rect x="16" y="116" width="948" height="100" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
   <text x="32" y="138" font-size="15" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="700" fill="#0f172a">2026-09-12 routes — 2 findings</text>
   <text x="32" y="156" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#475569">Change: shutdown R1 Ethernet0/1 · intent devnet-default-lab-r1-r2</text>
@@ -198,6 +198,78 @@
   <rect x="32" y="2116" width="72" height="18" rx="5" fill="#0f766e"/>
   <text x="68" y="2129" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_OPER</text>
   <text x="114" y="2130" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — Ethernet0/3 must be up, is down</text>
-  <text x="24" y="2178" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#64748b">Rows are the findings ncv wrote from the sanitized captures under fixtures/lab-*.</text>
-  <text x="24" y="2194" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#64748b">Three images (IOS XE 17.15 on IOL and on Catalyst 8000V, IOS 15.9 on IOSv), one simulated lab — not routers in general.</text>
+  <rect x="16" y="2160" width="948" height="126" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="32" y="2182" font-size="15" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="700" fill="#0f172a">2026-12-22 admin state — 3 findings</text>
+  <text x="32" y="2200" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#475569">Change: shutdown on R1 Ethernet0/1, which also takes away the route of R1&#x27;s Tunnel100 · intent devnet-default-lab-admin-state</text>
+  <rect x="32" y="2206" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2219" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2220" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required prefix 1.1.1.0/24 missing from R1 vrf default</text>
+  <rect x="32" y="2232" width="72" height="18" rx="5" fill="#0f766e"/>
+  <text x="68" y="2245" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_OPER</text>
+  <text x="114" y="2246" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — Ethernet0/1 must be up, is down; the post snapshot marks it administratively down or deleted</text>
+  <rect x="32" y="2258" width="72" height="18" rx="5" fill="#0f766e"/>
+  <text x="68" y="2271" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_OPER</text>
+  <text x="114" y="2272" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — Tunnel100 must be up, is down; the post snapshot does not mark it administratively down</text>
+  <rect x="16" y="2302" width="948" height="308" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="32" y="2324" font-size="15" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="700" fill="#0f172a">2026-12-22 second platform, R3 on Catalyst 8000V, with a management address and SSH — 10 findings</text>
+  <text x="32" y="2342" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#475569">Change: shutdown on R1 Ethernet0/3, the link to R3 · intent devnet-default-lab-second-platform</text>
+  <rect x="32" y="2348" width="72" height="18" rx="5" fill="#b45309"/>
+  <text x="68" y="2361" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ADJ</text>
+  <text x="114" y="2362" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required OSPF neighbor 3.3.3.3 must be FULL on Ethernet0/3</text>
+  <rect x="32" y="2374" width="72" height="18" rx="5" fill="#b45309"/>
+  <text x="68" y="2387" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ADJ</text>
+  <text x="114" y="2388" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R3 — required OSPF neighbor 1.1.1.1 must be FULL on GigabitEthernet1</text>
+  <rect x="32" y="2400" width="72" height="18" rx="5" fill="#b45309"/>
+  <text x="68" y="2413" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ADJ</text>
+  <text x="114" y="2414" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required BGP neighbor 10.1.3.3 must be Established in vrf default with remote AS 65003</text>
+  <rect x="32" y="2426" width="72" height="18" rx="5" fill="#b45309"/>
+  <text x="68" y="2439" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ADJ</text>
+  <text x="114" y="2440" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R3 — required BGP neighbor 10.1.3.1 must be Established in vrf default with remote AS 65001</text>
+  <rect x="32" y="2452" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2465" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2466" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required prefix 10.1.3.0/24 missing from R1 vrf default</text>
+  <rect x="32" y="2478" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2491" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2492" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required prefix 3.3.3.3/32 missing from R1 vrf default</text>
+  <rect x="32" y="2504" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2517" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2518" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required prefix 172.16.3.0/24 missing from R1 vrf default</text>
+  <rect x="32" y="2530" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2543" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2544" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R3 — required prefix 1.1.1.0/24 missing from R3 vrf default</text>
+  <rect x="32" y="2556" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2569" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2570" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R3 — required prefix 10.10.10.0/24 missing from R3 vrf default</text>
+  <rect x="32" y="2582" width="72" height="18" rx="5" fill="#0f766e"/>
+  <text x="68" y="2595" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_OPER</text>
+  <text x="114" y="2596" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — Ethernet0/3 must be up, is down; the post snapshot marks it administratively down or deleted</text>
+  <rect x="16" y="2626" width="948" height="256" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="32" y="2648" font-size="15" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="700" fill="#0f172a">2026-12-22 link stop, R3 on Catalyst 8000V — 8 findings</text>
+  <text x="32" y="2666" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#475569">Change: CML stopped the R1-R3 link; no router got a command · intent devnet-default-lab-second-platform</text>
+  <rect x="32" y="2672" width="72" height="18" rx="5" fill="#b45309"/>
+  <text x="68" y="2685" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ADJ</text>
+  <text x="114" y="2686" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required OSPF neighbor 3.3.3.3 must be FULL on Ethernet0/3</text>
+  <rect x="32" y="2698" width="72" height="18" rx="5" fill="#b45309"/>
+  <text x="68" y="2711" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ADJ</text>
+  <text x="114" y="2712" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R3 — required OSPF neighbor 1.1.1.1 must be FULL on GigabitEthernet1</text>
+  <rect x="32" y="2724" width="72" height="18" rx="5" fill="#b45309"/>
+  <text x="68" y="2737" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ADJ</text>
+  <text x="114" y="2738" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required BGP neighbor 10.1.3.3 must be Established in vrf default with remote AS 65003</text>
+  <rect x="32" y="2750" width="72" height="18" rx="5" fill="#b45309"/>
+  <text x="68" y="2763" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ADJ</text>
+  <text x="114" y="2764" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R3 — required BGP neighbor 10.1.3.1 must be Established in vrf default with remote AS 65001</text>
+  <rect x="32" y="2776" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2789" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2790" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required prefix 3.3.3.3/32 missing from R1 vrf default</text>
+  <rect x="32" y="2802" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2815" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2816" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R1 — required prefix 172.16.3.0/24 missing from R1 vrf default</text>
+  <rect x="32" y="2828" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2841" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2842" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R3 — required prefix 1.1.1.0/24 missing from R3 vrf default</text>
+  <rect x="32" y="2854" width="72" height="18" rx="5" fill="#1d4ed8"/>
+  <text x="68" y="2867" text-anchor="middle" font-size="10" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fff" font-weight="700">V_ROUTE</text>
+  <text x="114" y="2868" font-size="12" font-family="ui-sans-serif, system-ui, sans-serif" fill="#0f172a">R3 — required prefix 10.10.10.0/24 missing from R3 vrf default</text>
+  <text x="24" y="2916" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#64748b">Rows are the findings ncv wrote from the sanitized captures under fixtures/lab-*.</text>
+  <text x="24" y="2932" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif" fill="#64748b">Three images (IOS XE 17.15 on IOL and on Catalyst 8000V, IOS 15.9 on IOSv), one simulated lab — not routers in general.</text>
 </svg>

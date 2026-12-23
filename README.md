@@ -21,11 +21,11 @@ person has to spot what matters. Here that is written down before the change. A 
 exit code 1, so a script or a [pull request check](#check-a-change-in-a-pull-request) can stop
 on it.
 
-**What is proven.** The tests replay sanitized captures from ten live runs against a Cisco DevNet
-CML sandbox, a lab of simulated routers. Each run made one change. `ncv` found nothing before it,
-named the rules that failed after it, and found nothing after it was undone. For the eight runs
-from 2026-09-18 to 2026-12-20, the expected findings were merged here before the run, and each run
-gave exactly those.
+**What is proven.** The tests replay sanitized captures from thirteen live runs against a Cisco
+DevNet CML sandbox, a lab of simulated routers. Each run made one change. `ncv` found nothing before
+it and named the rules that failed after it. Twelve runs took one more capture after the change was
+undone, and `ncv` found nothing there. For the eleven runs from 2026-09-18 to 2026-12-22, the
+expected findings were merged here before the run, and each run gave exactly those.
 
 **What it is not.** It is not a production change tool or a home Wi-Fi tool, and it has no command
 that changes a device. The animation uses made-up snapshots. The live evidence comes from one
@@ -256,21 +256,22 @@ line can hold a secret. The interface note gives interface names and status word
 The config count compares lines with their leading and trailing spaces trimmed, keeps duplicates,
 and ignores order. It skips three kinds of line: blank lines, lines that start with `!`, and
 the `Current configuration : <n> bytes` line. These come from the published IOS and IOS XE
-captures. In all 69 of their configs, every line the count skips is blank, a bare `!`, the
+captures. In all 92 of their configs, every line the count skips is blank, a bare `!`, the
 `! Last configuration change at` stamp, or the size line. A line a config rule names is left
 out when it appears or disappears, since that is what the rule checks. One copy more or fewer
 of a named line is counted, because the rule compares a set of lines and cannot see it.
 
 In the published lab runs, R1's config count is the change the operator made: the `shutdown` line,
 or the ACL and the line that applies it. The 2026-09-18 change is the one line a rule names,
-so it counts 0. Against `restored`, every count is 0.
+so it counts 0. In the link-stop run of 2026-12-22 no router got a command, so it counts 0 too.
+Against `restored`, every count is 0.
 
 Replayed on the published captures, five post comparisons list one R1 interface each, up then
 down: the interface the operator shut. In four of them a rule names the interface for its
 counters and none names its status, so the line carries the counters mark. No rule names the
-fifth, Ethernet0/1.100 in the vrf NCV run. The other five post comparisons and all ten
-restored comparisons list none. One of those five is the 2026-12-20 run, where the operator
-shut R1 Ethernet0/3 again: that run's status rule names the interface, so the change is a
+fifth, Ethernet0/1.100 in the vrf NCV run. The other eight post comparisons and all twelve
+restored comparisons list none. In three of those eight, one on 2026-12-20 and two on 2026-12-22,
+an interface did change status, and a status rule names each one that did, so the change is a
 `V_OPER` finding and not a note. Every interface record in those captures reports a status, so
 no device has a count of interfaces with no status, and every intent device was compared. The
 statuses in those captures were captured live. The lists are `ncv diff` run on the saved
@@ -288,8 +289,8 @@ What the config count cannot see:
 
 What the interface note cannot see:
 
-- The note ran in one lab session, on 2026-12-20, and listed no interface there: that run's
-  status rule names the one interface whose status changed. A listed interface and the counters
+- The note ran in the lab on 2026-12-20 and on 2026-12-22, and listed no interface on either day:
+  a status rule named each interface whose status changed. A listed interface and the counters
   mark have been seen only by replay on the published captures and on snapshots built in the
   tests. A count of interfaces with no status above 0 and a "not compared" line have been seen
   only on snapshots built in the tests. The count of interfaces with no status is 0 on every
@@ -304,8 +305,8 @@ What the interface note cannot see:
   two snapshots is listed twice when both report a status, once as not in each snapshot. A
   rule that spells the name another way does not name the interface: it is still listed, and
   that rule gives `V_OPER` for missing evidence.
-- An interface shut by an operator and a failed link both read `down`. The note does not say
-  why an interface went down. A status rule's finding says whether the post snapshot marks the
+- An interface an operator shut reads `down`, and one on a link that failed may too. The note does
+  not say why an interface went down. A status rule's finding says whether the post snapshot marks the
   interface administratively down, when the capture holds `enabled` (see the policy details
   below).
 - A device the intent does not list is not compared.
@@ -345,24 +346,29 @@ TCP ports in the live-lab notes below are two things no part of a report covers.
 
 ### Live lab (Cisco DevNet CML)
 
-Ten runs, all in the CML 2.7.2 `default-lab` and reached through the console server.
-Every run captured the lab's two IOS XE 17.15 IOL routers, R1 and R2. The last three runs also
-captured R3, added to the lab for each run and linked to R1: first an IOSv node running
-classic IOS 15.9, then, twice, a Catalyst 8000V running IOS XE 17.15. Each run is sanitized in-repo
-and replayed by `tests/test_lab_evidence.py`. What each day's runs did, and what was removed from
-their captures, is in
+Thirteen runs, all in the CML 2.7.2 `default-lab` and reached through the console server.
+Every run captured the lab's two IOS XE 17.15 IOL routers, R1 and R2. Five runs also captured R3,
+a router the lab scripts add and link to R1: once an IOSv node running classic IOS 15.9, and four
+times a Catalyst 8000V running IOS XE 17.15. Each run is sanitized in-repo and replayed by
+`tests/test_lab_evidence.py`. What each day's runs did, and what was removed from their captures,
+is in
 [fixtures/lab-2026-09-12](fixtures/lab-2026-09-12/SOURCE.md),
 [fixtures/lab-2026-09-18](fixtures/lab-2026-09-18/SOURCE.md),
 [fixtures/lab-2026-11-20](fixtures/lab-2026-11-20/SOURCE.md),
 [fixtures/lab-2026-11-21](fixtures/lab-2026-11-21/SOURCE.md),
-[fixtures/lab-2026-12-19](fixtures/lab-2026-12-19/SOURCE.md), and
-[fixtures/lab-2026-12-20](fixtures/lab-2026-12-20/SOURCE.md).
+[fixtures/lab-2026-12-19](fixtures/lab-2026-12-19/SOURCE.md),
+[fixtures/lab-2026-12-20](fixtures/lab-2026-12-20/SOURCE.md), and
+[fixtures/lab-2026-12-22](fixtures/lab-2026-12-22/SOURCE.md).
+
+A run here is one planned change with a capture before it and one after it. The `r3-ssh` captures
+of 2026-12-22 are not counted: they read R3 twice, over the console and over SSH, and nothing was
+changed between the two.
 
 ```mermaid
 flowchart LR
     R1["R1, IOS XE on IOL<br/>Ethernet0/1 1.1.1.1/24"]
     R2["R2, IOS XE on IOL<br/>Ethernet0/1 1.1.1.2/24"]
-    R3["R3, last three runs only, 10.1.3.3/24<br/>IOS on IOSv: GigabitEthernet0/0<br/>IOS XE on Catalyst 8000V: GigabitEthernet1"]
+    R3["R3, in five runs only, 10.1.3.3/24<br/>IOS on IOSv: GigabitEthernet0/0<br/>IOS XE on Catalyst 8000V: GigabitEthernet1"]
     R1 --- R2
     R1 ---|"Ethernet0/3 10.1.3.1/24"| R3
 ```
@@ -392,8 +398,12 @@ sequenceDiagram
 | 2026-11-21 second platform | `shutdown` on R1 Ethernet0/3, the link to R3 on IOSv | exit 1, 9 findings: on R1 and on R3 the OSPF neighbor gone and the BGP peer down, Idle on R1 and Active on R3 (`V_ADJ`); three routes missing on R1 and two on R3 (`V_ROUTE`) | [report](docs/artifacts/lab-2026-11-21-second-platform-iosv-post.md) |
 | 2026-12-19 second platform | `shutdown` on R1 Ethernet0/3, the link to R3 on Catalyst 8000V | exit 1, 9 findings: on R1 and on R3 the OSPF neighbor gone and the BGP peer down, Idle on both (`V_ADJ`); three routes missing on R1 and two on R3 (`V_ROUTE`) | [report](docs/artifacts/lab-2026-12-19-second-platform-cat8000v-post.md) |
 | 2026-12-20 second platform | the 2026-12-19 run again, with a status rule on R1 Ethernet0/3 | exit 1, 10 findings: the nine of 2026-12-19, and R1 Ethernet0/3 `up` before and `down` after (`V_OPER`) | [report](docs/artifacts/lab-2026-12-20-second-platform-cat8000v-post.md) |
+| 2026-12-22 admin state | `shutdown` on R1 Ethernet0/1, with a GRE tunnel on R1, Tunnel100, whose route to its destination uses that interface | exit 1, 3 findings: R1 Ethernet0/1 `up` before and `down` after, marked administratively down, and R1 Tunnel100 the same but not marked (`V_OPER`); `1.1.1.0/24` missing on R1 (`V_ROUTE`) | [report](docs/artifacts/lab-2026-12-22-admin-state-post.md) |
+| 2026-12-22 second platform | the 2026-12-20 run again, with a management address and SSH on R3 | exit 1, 10 findings: the ten of 2026-12-20 | [report](docs/artifacts/lab-2026-12-22-second-platform-cat8000v-post.md) |
+| 2026-12-22 link stop | CML stopped the link between R1 Ethernet0/3 and R3 on Catalyst 8000V; no router got a command | exit 1, 8 findings: on R1 and on R3 the OSPF neighbor gone and the BGP peer down (`V_ADJ`); two routes missing on R1 and two on R3 (`V_ROUTE`); both ends still read `up` | [report](docs/artifacts/lab-2026-12-22-link-stop-post.md) |
 
-On every run, `pre` vs `pre` and `pre` vs `restored` exited **0** with zero findings.
+On every run, `pre` vs `pre` exited **0** with zero findings. So did `pre` vs `restored` on every
+run but the link-stop one, which took no `restored` capture.
 R2's end of the link stayed up in the route simulation, so R2's route rules stayed
 compliant on that run. The BGP change was an administrative peer shutdown, not a
 link shutdown; the static routes outranked learned prefixes, so the routing table
@@ -404,9 +414,9 @@ packet capture of the link from a second run shows the cause ncv cannot see: R1 
 ([summary](fixtures/lab-2026-11-20/bgp-holdtimer-pcap/summary.txt)).
 
 `pre` vs `pre` checks the pre capture against itself, so it shows the pre capture met every
-rule. In the 2026-11-21, 2026-12-19, and 2026-12-20 runs the normalized JSON of `restored`
-also equals `pre`, but the lab was not identical. Config text differs in timestamps, and on
-2026-11-21 in stray blank lines too. The 2026-11-21 link captures show the OSPF DR and BDR
+rule. From 2026-11-21 on, the normalized JSON of every `restored` capture also equals `pre`, but
+the lab was not identical. Config text differs in timestamps, and on 2026-11-21 in stray blank
+lines too. The 2026-11-21 link captures show the OSPF DR and BDR
 roles swapped after recovery and the BGP sessions back on new TCP ports. ncv compares none of
 those.
 
@@ -427,9 +437,9 @@ captured the R1-R2 link:
   The summary marks the second as a retransmission. The untagged global
   session ran on untouched.
 
-No second-platform run has a packet capture. In all three, R3's end of the link stayed up and
+No second-platform run has a packet capture. In all four, R3's end of the link stayed up and
 R3 kept its connected 10.1.3.0/24, which is why the first two gave nine findings and not ten,
-and the third ten and not eleven. In all three, R2 lost three routes it had learned through R1,
+and the last two ten and not eleven. In all four, R2 lost three routes it had learned through R1,
 with no finding, because the intent does not list R2. Each report names R2 under "Not checked
 by this intent" as a device the intent does not list. The first two also list R1 Ethernet0/3
 there, up then down, as an interface no status rule names. Those two runs ran before reports
@@ -455,6 +465,22 @@ ones: the OSPF, BGP, routing, and interface files are equal, and the nine config
 their `Last configuration change` line
 ([what was captured](fixtures/lab-2026-12-20/SOURCE.md)). [docs/PREDICTED-RUN.md](docs/PREDICTED-RUN.md)
 tells this run for a reader who is not a network engineer.
+
+On 2026-12-22 one session made three runs and one pair of captures. Every intent and prediction was
+merged before it (PR #52 for the new runs, PRs #32 and #44 for the second-platform one), and every
+finding, note, and reason came as predicted
+([what was captured](fixtures/lab-2026-12-22/SOURCE.md)):
+
+- Admin state: one `shutdown` on R1 left two interfaces down for two reasons, and the report told
+  them apart. The operator shut Ethernet0/1. Tunnel100 is a GRE tunnel that lost its route to its
+  destination.
+- Second platform: the 2026-12-20 run again, and the same ten findings, so those were not a blind
+  prediction. What was new is R3's management address and SSH.
+- Link stop: CML stopped the R1-R3 link and no router got a command. OSPF and BGP across it went
+  down, and both ends still read `up`. The adjacency and route rules gave eight findings, and the
+  status rule on R1's end gave none.
+- `r3-ssh`, not a run: `ncv` captured R3 through the console server and then over SSH, its first
+  capture over SSH. The two hold the same data, the running config included.
 
 An NX-OS 9000v node took R3's place on 2026-11-21, but it never loaded its system in this
 sandbox, so no NX-OS capture exists and ncv has still never talked to an NX-OS device
@@ -511,9 +537,9 @@ Malformed data is an input error. New captures store BGP neighbors under
 `vrfs.<vrf>.neighbors`, so one peer address can sit in two VRFs, and OSPF neighbors under
 `interfaces.<link>.neighbors`, so one router id can sit on two links. Older snapshots with
 the flat `neighbors` shape still load. For OSPF that is the demo fixtures and the lab captures
-before 2026-12-19 (the 2026-12-19 and 2026-12-20 captures store OSPF by interface); for BGP it
-is the demo fixtures and the 2026-09-18 and 2026-11-20 captures (the 2026-09-12 captures hold no
-BGP, and the 2026-11-21, 2026-12-19, and 2026-12-20 ones store it by VRF).
+before 2026-12-19 (the later ones store OSPF by interface); for BGP it is the demo fixtures and
+the 2026-09-18 and 2026-11-20 captures (the later ones store it by VRF). The 2026-09-12 captures
+hold no BGP, and the 2026-12-22 admin-state ones hold neither.
 
 An interface record holds `oper_status`, `enabled`, `in_errors`, and `crc`. `enabled` is the
 admin state: `true`, `false`, or `null`. It is what Genie reads from the device's status line, or
@@ -559,12 +585,12 @@ Policy details:
   `; the post snapshot does not mark it administratively down`. It does not say who shut the
   interface, or why one that is not marked is down. Without the field, or when it is `null`,
   the reason ends as before. No rule checks `enabled`, so it never adds or removes a finding.
-  The words are the same for every collector. `deleted` is a state that IOS and IOS XE show.
-  No recorded run has shown either ending yet. They are checked on snapshots built in the tests
-  and on answers two SR Linux containers gave in development.
-  The admin-state run has not run: it is prepared to show both in one comparison, with an
-  interface the operator shuts and a GRE tunnel that loses its route to its destination
-  ([scripts/lab](scripts/lab/README.md)).
+  The words are the same for every collector. The admin-state run of 2026-12-22 showed both endings
+  in one report, word for word as predicted: R1 Ethernet0/1, which the operator shut, is marked, and
+  R1 Tunnel100, a GRE tunnel that lost its route to its destination, is not
+  ([report](docs/artifacts/lab-2026-12-22-admin-state-post.md)). `deleted` is a state that IOS and
+  IOS XE show, and no published capture holds a deleted interface. The endings are also checked on
+  snapshots built in the tests and on answers two SR Linux containers gave in development.
 - An interface rule checks what it names. A rule that names `oper_status` and no limit checks
   the status only. A rule that names a limit, even a limit of 0, checks both counters, the
   one it leaves out against 0. A rule that names none of the three checks both counters
@@ -574,16 +600,19 @@ Policy details:
   IOS 15.9 on IOSv). What other platforms report is not known here. Any other word is a
   finding for either wanted state, which is checked on snapshots built in the tests, since no
   capture holds one.
-- The status rule ran in one lab session. On 2026-12-20 the second-platform run's intent named
-  `oper_status: up` on R1 Ethernet0/3, the operator shut that interface, and the change
-  comparison gave one `V_OPER`, `up` before and `down` after, as predicted. That is one rule on
-  one interface an operator shut, not a failed link. No other recorded run's intent named
+- The status rule ran in the lab on 2026-12-20 and on 2026-12-22. On 2026-12-20 the second-platform
+  run's intent named `oper_status: up` on R1 Ethernet0/3, the operator shut that interface, and the
+  change comparison gave one `V_OPER`, `up` before and `down` after, as predicted. On 2026-12-22 the
+  second-platform run gave the same finding again, the admin-state run gave two, and the link-stop
+  run gave none: CML had stopped the link, and both ends still read `up`, so only the adjacency and
+  route rules caught it. No capture holds a failed link yet. No other recorded run's intent named
   `oper_status`. Beyond that the rule is checked by replaying the published captures, whose
-  `oper_status` values were captured live. The replay puts a status-only rule on every
-  interface of every device an intent lists, wanting the status its pre capture holds. Those
-  rules give no `V_OPER` in any pre or restored capture. In post they give six, one for each
-  time an operator shut an interface down: three interfaces, all on R1, in six runs. In five of
-  those runs no rule named a status, and those five are what the report's interface note lists.
+  `oper_status` values were captured live. The replay puts a status-only rule on every interface of
+  every device an intent lists, wanting the status its pre capture holds. Those rules give no
+  `V_OPER` in any pre or restored capture. In post they give nine. Eight are one for each time an
+  operator shut an interface down: three interfaces, all on R1, in eight runs. The ninth is R1's
+  Tunnel100, a GRE tunnel that lost its route to its destination. In five of those eight runs no
+  rule named a status, and those five are what the report's interface note lists.
   The next second-platform runs' intents (`scripts/lab/intent-second-platform-<platform>.yaml`)
   name the status on R1 Ethernet0/3 too. With an IOSv or an NX-OS R3 that prediction
   has not run: it is checked on synthetic snapshots and, for IOSv, by replaying the 2026-11-21
@@ -641,9 +670,9 @@ ROMMON prompt, or NX-OS's boot-mode prompt, each of which Unicon would otherwise
 fails the same way, naming the mode, when the device was left in configuration mode, a shell, or
 another mode that Unicon would leave by itself. A console that shows nothing still gets a bare
 return from Unicon, because a healthy router's console can need one to show its prompt. Those
-refusals are checked against Unicon's mock devices only. On 2026-12-19 the guard ran on nine real
-connects to healthy routers and refused none; see "Collection behavior" in
-[docs/LIVE.md](docs/LIVE.md).
+refusals are checked against Unicon's mock devices only. The guard ran on nine real connects to
+healthy routers on 2026-12-19 and on 29 on 2026-12-22, one of them over SSH, and refused none; see
+"Collection behavior" in [docs/LIVE.md](docs/LIVE.md).
 
 [docs/ALWAYS-ON.md](docs/ALWAYS-ON.md) has plain steps for two read-only captures, over SSH, of one of
 the sandboxes Cisco keeps on for anyone to try, an NX-OS one if there is one. The always-on run has not run.
@@ -659,31 +688,34 @@ are development data, not lab evidence.
 What the lab evidence covers, and what it does not:
 
 - Three images of two operating systems have been captured: IOS XE 17.15 on IOL (R1 and R2,
-  in every run) and on a Catalyst 8000V (R3, in two runs), and classic IOS 15.9 on IOSv (R3,
+  in every run) and on a Catalyst 8000V (R3, in four runs), and classic IOS 15.9 on IOSv (R3,
   in one run). The Catalyst 8000V was read by the same Unicon and Genie `iosxe` plugin as R1
   and R2. Genie's output for both R3 platforms normalized into the same snapshot layout as
   R1's, with no adapter change.
 - OSPF, eBGP, iBGP between loopbacks, and BGP in one non-default VRF beside the default one,
   all IPv4 unicast.
-- The captures before 2026-12-19 store OSPF neighbors in the flat shape. The 2026-12-19 and
-  2026-12-20 captures are the only ones in the by-interface shape new captures write. They hold
-  the same OSPF data, and there each neighbor sits on exactly one link, all in area 0. One
+- The captures before 2026-12-19 store OSPF neighbors in the flat shape. The later ones are in the
+  by-interface shape new captures write. They hold the same OSPF data wherever they hold any (the
+  admin-state run captured none), and there each neighbor sits on exactly one link, all in area 0. One
   router id on two links, virtual and sham links, and IOS 15.9 or NX-OS in that shape are still
   test data only, prepared from Genie 26.8's Ops model and test data.
-- Still one simulated lab, reached only through the CML console server.
+- Still one simulated lab. Every capture but one went through the CML console server. The one
+  other read R3 over SSH.
 - Nokia SR Linux has no recorded run. Its collector was written from the answers of SR Linux
   26.7.2 containers, and the whole lab script was rehearsed on 2026-12-22. That is development,
   not evidence. The intent and the predicted findings of the first recorded run are in
   [scripts/lab/srlinux](scripts/lab/srlinux/README.md).
-- NX-OS has no capture; Catalyst 8000V has two, from 2026-12-19 and 2026-12-20, of one
-  topology and one change. The one NX-OS node tried, on 2026-11-21, never loaded its system in
-  this sandbox, so ncv has still never talked to NX-OS.
-- The SSH path has not run. On 2026-11-21 the routers' management addresses gave no answer
-  on ports 22 and 23 over the VPN. On 2026-12-19, in a new reservation, they answered ping and
-  port 23 and refused port 22. On 2026-12-20, in the same reservation, the probe read the
-  same. Each time the routers reported SSH disabled with no host keys, so the SSH run was not
-  started. The r3-ssh run has not run either: it is prepared to capture a third router over SSH, one
-  the lab scripts build with SSH on ([scripts/lab](scripts/lab/README.md)).
+- NX-OS has no capture. Catalyst 8000V has four runs, on 2026-12-19, 2026-12-20, and 2026-12-22, and
+  one pair of captures over two paths. All are of one image in one topology, with two changes: a
+  `shutdown` at R1's end of the link, and a stopped link. The one NX-OS node tried, on 2026-11-21,
+  never loaded its system in this sandbox, so ncv has still never talked to NX-OS.
+- One router has been read over SSH, once. On 2026-12-22 `ncv` captured R3, a Catalyst 8000V, over
+  the console and then over SSH, and the two hold the same data, the running config included. That
+  is one image at one address, reached from one collector, on a router the lab scripts configured
+  for it. The SSH path run, which would read R1 and R2 that way, has not run. On 2026-11-21 their
+  management addresses gave no answer on ports 22 and 23 over the VPN. On 2026-12-19, in a new
+  reservation, they answered ping and port 23 and refused port 22, and the probes of 2026-12-20 and
+  2026-12-22 read the same. Each time the routers reported SSH disabled with no host keys.
 
 ## Development
 

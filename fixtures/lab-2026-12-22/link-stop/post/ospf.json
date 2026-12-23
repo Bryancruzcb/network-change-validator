@@ -1,0 +1,27 @@
+{
+  "R1": {
+    "interfaces": {
+      "Ethernet0/1": {
+        "neighbors": {
+          "2.2.2.2": {
+            "state": "full"
+          }
+        }
+      }
+    }
+  },
+  "R2": {
+    "interfaces": {
+      "Ethernet0/1": {
+        "neighbors": {
+          "1.1.1.1": {
+            "state": "full"
+          }
+        }
+      }
+    }
+  },
+  "R3": {
+    "interfaces": {}
+  }
+}

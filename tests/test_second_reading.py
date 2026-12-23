@@ -24,7 +24,13 @@ from typing import Any
 import pytest
 import second_reading as second
 import yaml
-from test_lab_evidence import SECOND_PLATFORM, UNNAMED_CONFIG_CHANGES, UNNAMED_STATUS_CHANGES, _run_ids
+from test_lab_evidence import (
+    SECOND_PLATFORM,
+    UNNAMED_CONFIG_CHANGES,
+    UNNAMED_STATUS_CHANGES,
+    WITH_RESTORED,
+    _run_ids,
+)
 
 from ncv import report as ncv_report
 from ncv.cli import main
@@ -685,7 +691,7 @@ def test_the_second_reading_of_each_published_run_is_its_checked_in_report_and_t
     assert note["not_compared"] == {"config_lines": {}, "interface_status": {}}
 
 
-@pytest.mark.parametrize("lab,run", PUBLISHED, ids=_run_ids(PUBLISHED))
+@pytest.mark.parametrize("lab,run", WITH_RESTORED, ids=_run_ids(WITH_RESTORED))
 def test_the_second_reading_of_each_published_run_against_restored_counts_and_lists_nothing(lab, run):
     want = _published(lab, run, "restored")
     note = want["not_checked"]

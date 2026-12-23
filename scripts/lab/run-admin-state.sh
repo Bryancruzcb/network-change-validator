@@ -35,7 +35,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 lab_takes_no_arguments "$@"
 lab_init admin-state
 features=routing,interface
-intent=scripts/lab/intent-admin-state.yaml
+intent=fixtures/lab-2026-12-22/intent-admin-state.yaml
 undo_hint="run scripts/lab/change.sh undo, or let the next run's labctl.py reset remove it"
 
 step "1/11 reset both routers to the shipped configuration (a reused reservation may carry an earlier run)"

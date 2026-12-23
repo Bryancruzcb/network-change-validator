@@ -112,6 +112,21 @@ LAB_RUNS = (
         "2026-12-20 second platform, R3 on Catalyst 8000V, with a status rule",
         "shutdown on R1 Ethernet0/3, the link to R3",
     ),
+    (
+        lab_case("2026-12-22", "admin-state", "intent-admin-state.yaml", 3),
+        "2026-12-22 admin state",
+        "shutdown on R1 Ethernet0/1, which also takes away the route of R1's Tunnel100",
+    ),
+    (
+        lab_case("2026-12-22", "second-platform-cat8000v", "intent-second-platform-cat8000v.yaml", 10),
+        "2026-12-22 second platform, R3 on Catalyst 8000V, with a management address and SSH",
+        "shutdown on R1 Ethernet0/3, the link to R3",
+    ),
+    (
+        lab_case("2026-12-22", "link-stop", "intent-link-stop.yaml", 8),
+        "2026-12-22 link stop, R3 on Catalyst 8000V",
+        "CML stopped the R1-R3 link; no router got a command",
+    ),
 )
 CASES = (DEMO, *(case for case, _, _ in LAB_RUNS))
 
@@ -126,10 +141,14 @@ LOOP = 40
 CARD_WIDTH = 838  # the README's column on a GitHub repository page, in a window 1280 px wide or more
 CHAR = 7.8  # the width given to each monospace character, whatever font a reader has
 
-# Two sentences of the lab chart that state facts about the runs: which runs add R3, and which
-# images the runs used. They are written by hand. tests/test_artifacts.py checks them against the
-# fixtures, and fails when a run joins LAB_RUNS until both have been reread.
-R3_SENTENCE = "The last three runs add R3: IOSv once, Catalyst 8000V twice."
+# Three sentences of the lab chart that state facts about the runs: which runs have R3, which images
+# the runs used, and which comparisons were clean. They are written by hand. tests/test_artifacts.py
+# checks them against the fixtures, and fails when a run joins LAB_RUNS until all have been reread.
+R3_SENTENCE = "Five runs have R3 too: IOSv once, Catalyst 8000V four times."
+CLEAN_SENTENCE = (
+    "pre vs pre was clean (exit 0) on every run, and so was every pre vs restored."
+    " link stop took no restored capture."
+)
 IMAGES_SENTENCE = (
     "Three images (IOS XE 17.15 on IOL and on Catalyst 8000V, IOS 15.9 on IOSv), one simulated lab"
     " — not routers in general."
@@ -254,7 +273,7 @@ def lab_svg(runs: list[tuple[str, str, dict[str, Any]]]) -> str:
         f'  <text x="24" y="76" font-size="13" font-family="{SANS}" fill="#cbd5e1">'
         "Sanitized captures replayed by tests/test_lab_evidence.py.</text>",
         f'  <text x="24" y="96" font-size="12" font-family="{SANS}" fill="#94a3b8">'
-        "pre vs pre and pre vs restored were clean (exit 0) on every run."
+        f"{esc(CLEAN_SENTENCE)}"
         f" ncv {esc(first.get('ncv_version'))}, report format {esc(first.get('report_version'))}.</text>",
     ]
     y = header_h + 8

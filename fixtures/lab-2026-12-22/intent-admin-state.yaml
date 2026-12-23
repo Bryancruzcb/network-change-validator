@@ -1,12 +1,13 @@
 # Intent for the admin-state run (scripts/lab/run-admin-state.sh): two interfaces of R1 that are down
-# for two reasons in one capture. It was written before any run of it, and may be corrected before a
-# run, never after one.
+# for two reasons in one capture. It was written and merged (PR #52) before the run of 2026-12-22 in
+# fixtures/lab-2026-12-22/admin-state (see SOURCE.md), which read it from scripts/lab. It was moved here
+# with its rules unchanged once the run was recorded. The run script reads it from here, so a rerun is
+# checked against the same rules, and they are not corrected any more.
 #
 # The run gives R1 a GRE tunnel, Tunnel100, from its Ethernet0/0 to 1.1.1.2, R2's address on the R1-R2
 # link, and then shuts R1 Ethernet0/1 and nothing else. The names, the prefix, and the protocol of
-# Ethernet0/1's route are as the 2026-09-12 captures report them. What Tunnel100's record looks like
-# comes from Genie's parser on made-up text.
-# This intent has not run in a lab.
+# Ethernet0/1's route are as the 2026-09-12 captures report them. Before the run, what Tunnel100's
+# record looks like came from Genie's parser on made-up text. The run's `pre` met every rule.
 intent_id: devnet-default-lab-admin-state
 version: 1
 

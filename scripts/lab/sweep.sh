@@ -4,9 +4,9 @@
 #
 # Usage: sweep.sh <word> [<word> ...]
 #
-# Give the old count word and its ordinal, for example `sweep.sh ten tenth` once an eleventh run
-# is published. Each word is letters only and is matched as a whole word, so `eight` does not
-# match height or weight. The search also looks for each phrase in the list below, which the
+# Give the old count word and its ordinal, for example `sweep.sh thirteen thirteenth` once a
+# fourteenth run is published. Each word is letters only and is matched as a whole word, so `eight`
+# does not match height or weight. The search also looks for each phrase in the list below, which the
 # README's step 11 shows too; a test holds the two lists together. It runs git grep
 # case-insensitively over the repository, untracked files included, and leaves out HANDOFF.md, the
 # SVGs under docs/artifacts, and this script, whose own list would match itself. Each hit is
@@ -18,7 +18,7 @@
 # header.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-usage="usage: sweep.sh <word> [<word> ...]: the old count word and its ordinal, letters only, for example sweep.sh ten tenth"
+usage="usage: sweep.sh <word> [<word> ...]: the old count word and its ordinal, letters only, for example sweep.sh thirteen thirteenth"
 
 case ${1:-} in
   -h | --help) awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$here/${0##*/}"; exit 0 ;;

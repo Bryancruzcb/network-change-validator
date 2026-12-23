@@ -60,6 +60,7 @@ def _run(check, capsys, intent, expect):
 # Every expect file in the repository, each with the intent its run reads or read. A newly published
 # run's pair is added here.
 RECORDED = "fixtures/lab-2026-11-21"
+LAB_1222 = "fixtures/lab-2026-12-22"
 COMMITTED_PAIRS = {
     **{
         f"{RECORDED}/expect-{run}.txt": f"{RECORDED}/intent-{run}.yaml"
@@ -81,7 +82,11 @@ COMMITTED_PAIRS = {
         )
         for platform in PLATFORMS
     },
-    "scripts/lab/expect-admin-state.txt": "scripts/lab/intent-admin-state.yaml",
+    "scripts/lab/expect-admin-state.txt": f"{LAB_1222}/intent-admin-state.yaml",
+    **{
+        f"{LAB_1222}/expect-{run}.txt": f"{LAB_1222}/intent-{run}.yaml"
+        for run in ("admin-state", "second-platform-cat8000v", "link-stop")
+    },
     # the link-stop run uses the R3 a cat8000v run leaves, and its intent
     "scripts/lab/expect-link-stop.txt": "scripts/lab/intent-second-platform-cat8000v.yaml",
 }
@@ -90,7 +95,7 @@ COMMITTED_PAIRS = {
 def test_the_pairs_below_are_every_expect_file_in_the_repository(root):
     paths = [*root.glob("fixtures/lab-*/expect-*.txt"), *root.glob("scripts/lab/expect-*.txt")]
     assert {path.relative_to(root).as_posix() for path in paths} == set(COMMITTED_PAIRS)
-    assert len(COMMITTED_PAIRS) == 13
+    assert len(COMMITTED_PAIRS) == 16
 
 
 @pytest.mark.parametrize("expect", sorted(COMMITTED_PAIRS))

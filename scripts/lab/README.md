@@ -1,11 +1,11 @@
 # Lab scripts
 
-The operator side of the 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19, and
-2026-12-20 lab runs, kept here so the evidence under `fixtures/lab-*` can be reproduced and its
-sanitization rerun. They are written for the Cisco DevNet "Cisco Modeling Labs" sandbox and its
-preloaded `default-lab` (R1 and R2 joined on Ethernet0/1), for an isolated lab you are authorized
-to use, and they are deliberately outside `ncv`: `ncv` never pushes configuration, and these
-scripts do. They set each run up, make the one planned change the captures are meant to catch, and
+The operator side of the 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19,
+2026-12-20, and 2026-12-22 lab runs, kept here so the evidence under `fixtures/lab-*` can be
+reproduced and its sanitization rerun. They are written for the Cisco DevNet "Cisco Modeling Labs"
+sandbox and its preloaded `default-lab` (R1 and R2 joined on Ethernet0/1), for an isolated lab you
+are authorized to use, and they are deliberately outside `ncv`: `ncv` never pushes configuration,
+and these scripts do. They set each run up, make the one planned change the captures are meant to catch, and
 `labctl.py reset` removes what they added. One more thing changes the lab itself rather than a
 router's configuration: `cml_lab.py add-r3` adds a third router and its link to `default-lab` for
 the second-platform run, and `cml_lab.py remove-r3` takes them out again. The link-stop run also
@@ -38,10 +38,8 @@ no recorded run yet. The rest of this page is about the Cisco lab.
 | `check_findings.py` | Compares a report's findings, as (policy, device, path), with the expected file, and, when that file holds them, its `WHY` lines with the reasons of the findings they name, word for word, and its `NOTE` lines with the report's "Not checked by this intent" notes: exit 0 when they are the same, 1 with a `missing:` or `unexpected:` line for each difference, 2 on bad usage or input it cannot read. `_lib.sh`'s `expect_findings` runs it. |
 | `check_inputs.py` | Reads a run's intent with ncv's loader and its expect file with `check_findings.py`'s reader, then checks that each OSPF line that names an interface is a path the intent's rules give, and contacts nothing: exit 0 when both can be read and match, 2 with one line for each file that cannot be read or for a pair that does not match, naming the file and the reason and quoting nothing from it. `_lib.sh`'s `lab_inputs_fit` runs it before any login. |
 | `compare_captures.py` | Whether two snapshots hold the same data: exit 0 when they do, 1 with a `<section>.<path>: <a> != <b>` line per difference (at most 40, then the count), 2 on bad usage or a section file it cannot read. It ignores `SOURCE.json` and `raw/`, compares running configs line by line, and never prints a config line that may hold a secret. |
-| `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, `expect-admin-state.txt`, `expect-link-stop.txt`, `expect-second-platform-<platform>.txt` | The predicted findings of each run's next change comparison, one `<policy> <device> <path>` per line, written before any capture exists. A path cannot hold a space, so a finding at a virtual or sham link, whose name holds one, cannot be written here. A line such as `NOTE R1 config +1 -0` predicts one note of the report's "Not checked by this intent" section, here one config line added on R1 that no rule names; `check_findings.py` lists the other forms. A file with one `NOTE` line predicts every note, and a file with none predicts findings only. A line `WHY <policy> <device> <path> <reason>` gives the reason of one finding the file predicts, word for word; of the files here only the admin-state one holds any. Every file here holds `NOTE` lines but the nxosv9000 one, since no NX-OS capture shows what R3's notes would be. New captures key OSPF neighbors by interface, so each file is its recorded run's prediction with every OSPF path at the interface the intent names (for nxosv9000 and cat8000v, the IOSv run's, with R3's own interface). Each second-platform file also predicts `V_OPER R1 interface.Ethernet0/3.oper_status`, from its intent's status rule: ten findings where the 2026-11-21 and 2026-12-19 runs predicted and gave nine. The 2026-12-20 Catalyst 8000V run predicted and gave the ten. With an IOSv or NX-OS R3 that finding is checked on synthetic snapshots and by replay only. The run script checks its report against its file, and `tests/test_lab_scripts.py` reads the same file to pin the prediction and checks each OSPF line against the intent. A recorded run's prediction stays as made beside its evidence in `fixtures/lab-2026-11-21/`, `fixtures/lab-2026-12-19/`, or `fixtures/lab-2026-12-20/`. |
-| `intent-admin-state.yaml` | The intent the admin-state run reads. It was written before any run of it, and may be corrected before a run, never after one. |
-| `intent-r3-ssh.yaml` | The intent `run-r3-ssh.sh` reads: R3's rules of the Catalyst 8000V one. The run predicts two exits of 0, so it has no expect file. |
-| `intent-second-platform-<platform>.yaml` | The intent each platform's next second-platform run reads. For cat8000v it is the intent the 2026-12-20 run read, whose copy stays beside that run's evidence. For iosv it is the recorded run's intent with one line added: `oper_status: up` on R1's Ethernet0/3 rule. The nxosv9000 one is a draft, written from Genie's NX-OS data with no capture to copy from, and names the same status. Each may be corrected before a run, never after one. |
+| `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, `expect-admin-state.txt`, `expect-link-stop.txt`, `expect-second-platform-<platform>.txt` | The predicted findings of each run's next change comparison, one `<policy> <device> <path>` per line, written before any capture exists. A path cannot hold a space, so a finding at a virtual or sham link, whose name holds one, cannot be written here. A line such as `NOTE R1 config +1 -0` predicts one note of the report's "Not checked by this intent" section, here one config line added on R1 that no rule names; `check_findings.py` lists the other forms. A file with one `NOTE` line predicts every note, and a file with none predicts findings only. A line `WHY <policy> <device> <path> <reason>` gives the reason of one finding the file predicts, word for word; of the files here only the admin-state one holds any. Every file here holds `NOTE` lines but the nxosv9000 one, since no NX-OS capture shows what R3's notes would be. New captures key OSPF neighbors by interface, so each file is its recorded run's prediction with every OSPF path at the interface the intent names (for nxosv9000 and cat8000v, the IOSv run's, with R3's own interface). Each second-platform file also predicts `V_OPER R1 interface.Ethernet0/3.oper_status`, from its intent's status rule: ten findings where the 2026-11-21 and 2026-12-19 runs predicted and gave nine. The 2026-12-20 Catalyst 8000V run predicted and gave the ten. With an IOSv or NX-OS R3 that finding is checked on synthetic snapshots and by replay only. The run script checks its report against its file, and `tests/test_lab_scripts.py` reads the same file to pin the prediction and checks each OSPF line against the intent. A recorded run's prediction stays as made beside its evidence in `fixtures/lab-2026-11-21/`, `fixtures/lab-2026-12-19/`, `fixtures/lab-2026-12-20/`, or `fixtures/lab-2026-12-22/`. |
+| `intent-second-platform-<platform>.yaml` | The intent each platform's next second-platform run reads. For cat8000v it is the intent the 2026-12-20 and 2026-12-22 runs read, whose copy stays beside each run's evidence. The link-stop run reads the cat8000v one too. For iosv it is the recorded run's intent with one line added: `oper_status: up` on R1's Ethernet0/3 rule. The nxosv9000 one is a draft, written from Genie's NX-OS data with no capture to copy from, and names the same status. Each may be corrected before a run, never after one. |
 | `raw_learn.py` | Reads one device once, through the connect a capture uses, and keeps for each feature every command Genie sent, the raw answer, and Genie's data, with the login values and the secrets `sanitize_capture.py` knows masked. It says which features ncv can capture; exit 0 when at least one and the running config can be. When a login value is still in the masked text it keeps nothing. `run-always-on.sh` runs it before its first capture, since a failed `ncv snapshot` keeps nothing. |
 | `intent_from_snapshot.py` | Writes an intent that says "stay as this snapshot is": each interface that reads up or down, each neighbor that is FULL or Established, and the first 40 routes a device has of its own. It writes no config rule, since a config line can hold a secret. `run-always-on.sh` uses it on a device nobody here set up. |
 | `sweep.sh` | `sweep.sh <word> [<word> ...]` searches the repository for sentences a published run may have made false: each word given (the old count word and its ordinal) as a whole word, and a fixed list of phrases, in any case, untracked files included, leaving out `HANDOFF.md`, the SVGs under `docs/artifacts`, and itself. Exit 0 with the hits, or with `no hits`; 2 on bad usage; any other failure of `git grep` passes through. See "Publishing a run", step 11. |
@@ -59,21 +57,27 @@ Every recorded run keeps its intent beside its evidence
 `fixtures/lab-2026-09-18/intent-bgp.yaml`, `fixtures/lab-2026-11-20/intent-bgp-holdtimer.yaml`, in
 `fixtures/lab-2026-11-21/` `intent-ospf-deadtimer.yaml`, `intent-ibgp.yaml`,
 `intent-bgp-vrf.yaml`, and `intent-second-platform-iosv.yaml`,
-`fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml`, and
-`fixtures/lab-2026-12-20/intent-second-platform-cat8000v.yaml`; the 2026-11-21, 2026-12-19, and
-2026-12-20 ones each have their run's predicted findings beside them as `expect-<run>.txt`, kept
-as made). Every recorded run but the second-platform one compares against that recorded intent, so a
-rerun on the same sandbox is checked against the same rules. The admin-state run has not run, so its
-intent and its prediction are still here in `scripts/lab`. The second-platform run reads every
-platform's next intent from here in `scripts/lab` (`intent-second-platform-<platform>.yaml`): for
-cat8000v, the intent the 2026-12-20 run used; for iosv, the recorded intent with R1's status
-added; for nxosv9000, a draft, since no run on it is recorded. The predictions a rerun is checked
-against sit here too: new captures key OSPF neighbors by interface, so
-`expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, and `expect-second-platform-<platform>.txt` for
-all three platforms hold the recorded findings with each OSPF path at the interface the intent
-names, for example `V_ADJ R1 ospf.interfaces.Ethernet0/1.neighbors.2.2.2.2`. The second-platform
-files add the `V_OPER` finding of R1's status rule. The BGP VRF run has no OSPF finding and still
-reads its recorded `expect-bgp-vrf.txt`.
+`fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml`,
+`fixtures/lab-2026-12-20/intent-second-platform-cat8000v.yaml`, and in `fixtures/lab-2026-12-22/`
+`intent-admin-state.yaml`, `intent-second-platform-cat8000v.yaml`, and `intent-link-stop.yaml`; the
+ones from 2026-11-21 on each have their run's predicted findings beside them as
+`expect-<run>.txt`, kept as made). `intent-r3-ssh.yaml` sits beside the two captures of R3 of
+2026-12-22, which are no run: it holds R3's rules of the Catalyst 8000V intent, and predicts two
+exits of 0, so it has no expect file.
+
+Every run script but two compares against that recorded intent, so a rerun on the same sandbox is
+checked against the same rules. The two are the second-platform run and the link-stop run, which
+uses its cat8000v intent. The second-platform run reads every platform's next intent from here in
+`scripts/lab` (`intent-second-platform-<platform>.yaml`): for cat8000v, the intent the 2026-12-20
+and 2026-12-22 runs used; for iosv, the recorded intent with R1's status added; for nxosv9000, a
+draft, since no run on it is recorded. The predictions a rerun is checked against sit here too: new
+captures key OSPF neighbors by interface, so `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, and
+`expect-second-platform-<platform>.txt` for all three platforms hold the recorded findings with each
+OSPF path at the interface the intent names, for example
+`V_ADJ R1 ospf.interfaces.Ethernet0/1.neighbors.2.2.2.2`. The second-platform files add the `V_OPER`
+finding of R1's status rule. `expect-admin-state.txt` and `expect-link-stop.txt` hold the lines the
+2026-12-22 runs gave. The BGP VRF run has no OSPF finding and still reads its recorded
+`expect-bgp-vrf.txt`.
 
 ## The BGP run
 
@@ -1342,7 +1346,7 @@ the enable password, so there is no new login to type.
 4. Capture `ssh` through `testbeds/r3-ssh.yaml`, with a fresh `output/lab/known_hosts`: every new R3 has a
    new host key, and ssh refuses a changed one.
 5. `compare_captures.py` on the two. This is the run's result.
-6. `ncv diff` of the two against `scripts/lab/intent-r3-ssh.yaml`, R3's rules of the Catalyst 8000V
+6. `ncv diff` of the two against `fixtures/lab-2026-12-22/intent-r3-ssh.yaml`, R3's rules of the Catalyst 8000V
    intent.
 
 | Comparison | Exit | Findings |
@@ -1974,8 +1978,9 @@ first published with its intent copied, as step 4 says.
 
         bash scripts/lab/sweep.sh <old count word> <its ordinal>
 
-    for example `bash scripts/lab/sweep.sh ten tenth` once an eleventh run is published. Count
-    words change with the number of runs, so give the old count's words each time. The script
+    for example `bash scripts/lab/sweep.sh thirteen thirteenth` once a fourteenth run is
+    published. Count words change with the number of runs, so give the old count's words each time.
+    The script
     runs `git grep` case-insensitively over everything but `HANDOFF.md`, the SVGs under
     `docs/artifacts`, and itself, untracked files included, so new files are searched before
     they are committed. It matches each word as a whole word, so `eight` does not match

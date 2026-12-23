@@ -76,6 +76,24 @@ python3 -m ncv diff fixtures/lab-2026-12-20/second-platform-cat8000v/pre \
   --intent fixtures/lab-2026-12-20/intent-second-platform-cat8000v.yaml \
   --report output/artifacts-second-platform-cat8000v-2026-12-20
 # exit 1, finding_count 10
+
+python3 -m ncv diff fixtures/lab-2026-12-22/admin-state/pre \
+  fixtures/lab-2026-12-22/admin-state/post \
+  --intent fixtures/lab-2026-12-22/intent-admin-state.yaml \
+  --report output/artifacts-admin-state
+# exit 1, finding_count 3
+
+python3 -m ncv diff fixtures/lab-2026-12-22/second-platform-cat8000v/pre \
+  fixtures/lab-2026-12-22/second-platform-cat8000v/post \
+  --intent fixtures/lab-2026-12-22/intent-second-platform-cat8000v.yaml \
+  --report output/artifacts-second-platform-cat8000v-2026-12-22
+# exit 1, finding_count 10
+
+python3 -m ncv diff fixtures/lab-2026-12-22/link-stop/pre \
+  fixtures/lab-2026-12-22/link-stop/post \
+  --intent fixtures/lab-2026-12-22/intent-link-stop.yaml \
+  --report output/artifacts-link-stop
+# exit 1, finding_count 8
 ```
 
 `python3 scripts/render_artifacts.py` runs those diffs with this checkout's `ncv`,
@@ -98,6 +116,9 @@ rebuilds all of it and fails when a file here falls behind the code.
 | `lab-2026-11-21-second-platform-iosv-post.*` | sanitized CML capture, second-platform run with R3 on IOSv |
 | `lab-2026-12-19-second-platform-cat8000v-post.*` | sanitized CML capture, second-platform run with R3 on Catalyst 8000V |
 | `lab-2026-12-20-second-platform-cat8000v-post.*` | sanitized CML capture, second-platform run with R3 on Catalyst 8000V and a status rule on R1 Ethernet0/3 |
+| `lab-2026-12-22-admin-state-post.*` | sanitized CML capture, admin-state run |
+| `lab-2026-12-22-second-platform-cat8000v-post.*` | sanitized CML capture, second-platform run with R3 on Catalyst 8000V, with a management address and SSH on R3 |
+| `lab-2026-12-22-link-stop-post.*` | sanitized CML capture, link-stop run |
 | `demo-findings.svg`, `lab-findings.svg` | rendered from the JSON files above |
 | `demo-animation.svg` | the two demo commands, run by the script; see below |
 
@@ -131,13 +152,14 @@ system asks for reduced motion gets that frame with no motion. This was checked 
 ## Where the snapshots come from
 
 The demo snapshots are hand-authored. The lab snapshots are sanitized copies of
-captures taken on 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19, and
-2026-12-20; see
+captures taken on 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19,
+2026-12-20, and 2026-12-22; see
 [fixtures/lab-2026-09-12/SOURCE.md](../../fixtures/lab-2026-09-12/SOURCE.md),
 [fixtures/lab-2026-09-18/SOURCE.md](../../fixtures/lab-2026-09-18/SOURCE.md),
 [fixtures/lab-2026-11-20/SOURCE.md](../../fixtures/lab-2026-11-20/SOURCE.md),
 [fixtures/lab-2026-11-21/SOURCE.md](../../fixtures/lab-2026-11-21/SOURCE.md),
-[fixtures/lab-2026-12-19/SOURCE.md](../../fixtures/lab-2026-12-19/SOURCE.md), and
-[fixtures/lab-2026-12-20/SOURCE.md](../../fixtures/lab-2026-12-20/SOURCE.md).
+[fixtures/lab-2026-12-19/SOURCE.md](../../fixtures/lab-2026-12-19/SOURCE.md),
+[fixtures/lab-2026-12-20/SOURCE.md](../../fixtures/lab-2026-12-20/SOURCE.md), and
+[fixtures/lab-2026-12-22/SOURCE.md](../../fixtures/lab-2026-12-22/SOURCE.md).
 Password and certificate bodies were stripped before publish. The collector's
 `raw/` directory is not in this repository.

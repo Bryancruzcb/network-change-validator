@@ -1701,6 +1701,10 @@ def _clone(root, tmp_path):
         (clone / "testbeds" / name).write_text(text, encoding="utf-8")
     for name in ("r3-console.yaml", "r3-ssh.yaml"):
         shutil.copy(root / "testbeds" / name, clone / "testbeds" / name)
+    recorded = clone / "fixtures" / "lab-2026-12-22"  # the intents run-admin-state.sh and run-r3-ssh.sh read
+    recorded.mkdir(parents=True)
+    for path in (root / "fixtures" / "lab-2026-12-22").glob("intent-*.yaml"):
+        shutil.copy(path, recorded / path.name)
     return clone
 
 

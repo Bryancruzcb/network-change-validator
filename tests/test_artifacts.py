@@ -340,7 +340,7 @@ def test_every_policy_id_in_a_checked_in_report_or_an_expect_file_is_one_of_the_
     expect_files = sorted(
         [*(root / "fixtures").glob("lab-*/expect-*.txt"), *(root / "scripts" / "lab").glob("expect-*.txt")]
     )
-    assert len(reports) == 11 and len(expect_files) == 13
+    assert len(reports) == 14 and len(expect_files) == 16
     seen = {}
     for path in reports:
         report = json.loads(path.read_text(encoding="utf-8"))
@@ -368,52 +368,74 @@ SENTENCES_WRITTEN_FOR = [
     "lab-2026-11-21-second-platform-iosv-post",
     "lab-2026-12-19-second-platform-cat8000v-post",
     "lab-2026-12-20-second-platform-cat8000v-post",
+    "lab-2026-12-22-admin-state-post",
+    "lab-2026-12-22-second-platform-cat8000v-post",
+    "lab-2026-12-22-link-stop-post",
 ]
-COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
+COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
+TIMES = {1: "once", 2: "twice", 3: "three times", 4: "four times", 5: "five times"}
+# The one run that took no restored capture: its script starts the link again and compares no more.
+NO_RESTORED = "fixtures/lab-2026-12-22/link-stop"
+# Captures that are no run: one router read over two paths, with no change between them.
+ACCESS_PATHS = {"fixtures/lab-2026-12-22/r3-ssh": {"console", "ssh"}}
 
 
-def test_the_lab_charts_two_written_sentences_match_the_fixtures_and_were_reread_for_every_run(root):
-    """The header says which runs add R3, and the footer names the IOS versions. Both are written
-    by hand. The runs whose intent lists R3 must be the last ones, as many as the header says, and
-    the version lines of every published pre capture must give the footer's version numbers."""
+def test_the_lab_charts_three_written_sentences_match_the_fixtures_and_were_reread_for_every_run(root):
+    """The header says how many runs have R3, on which image, and which comparisons were clean, and
+    the footer names the IOS versions. All are written by hand. The count is the runs whose intent
+    lists R3, each image is told by the version line of R3's published pre capture, and the footer's
+    numbers are the version lines of every router. The run the header says took no restored capture is
+    the one with none."""
     renderer = _renderer(root)
     assert [case.name for case, _, _ in renderer.LAB_RUNS] == SENTENCES_WRITTEN_FOR, (
         "reread R3_SENTENCE, IMAGES_SENTENCE, and README_SENTENCES, then update this list"
     )
-    with_r3 = ["R3" in load_intent(case.intent).devices for case, _, _ in renderer.LAB_RUNS]
-    count = sum(with_r3)
-    assert with_r3 == [False] * (len(with_r3) - count) + [True] * count
-    assert renderer.R3_SENTENCE.startswith(f"The last {COUNT_WORDS[count]} runs add R3: ")
-    versions = set()
+    versions, r3 = set(), []
     for case, _, _ in renderer.LAB_RUNS:
         config = json.loads((case.pre / "config.json").read_text(encoding="utf-8"))
-        for node in config.values():
-            versions |= set(re.findall(r"^version (\S+)$", node["running"], re.M))
+        assert ("R3" in config) == ("R3" in load_intent(case.intent).devices), case.name
+        for device, node in config.items():
+            found = re.findall(r"^version (\S+)$", node["running"], re.M)
+            versions |= set(found)
+            r3 += found if device == "R3" else []
+    on_iosv, on_cat8000v = TIMES[r3.count("15.9")], TIMES[r3.count("17.15")]
+    said = f"{COUNT_WORDS[len(r3)]} runs have R3 too: IOSv {on_iosv}, Catalyst 8000V {on_cat8000v}."
+    assert renderer.R3_SENTENCE.lower() == said.lower()
+    without = [
+        case.pre.parent.relative_to(renderer.ROOT).as_posix()
+        for case, _, _ in renderer.LAB_RUNS
+        if not (case.pre.parent / "restored").is_dir()
+    ]
+    assert without == [NO_RESTORED]
+    assert renderer.CLEAN_SENTENCE.endswith(" link stop took no restored capture.")
     assert versions == {"17.15", "15.9"}
     assert set(re.findall(r"\d+\.\d+", renderer.IMAGES_SENTENCE)) == versions
     svg = (root / "docs" / "artifacts" / "lab-findings.svg").read_text(encoding="utf-8")
-    assert html.escape(renderer.R3_SENTENCE) in svg and html.escape(renderer.IMAGES_SENTENCE) in svg
+    for sentence in (renderer.R3_SENTENCE, renderer.CLEAN_SENTENCE, renderer.IMAGES_SENTENCE):
+        assert html.escape(sentence) in svg, sentence
 
 
 # What the README says of every published run at once: "What is proven", "What it is not", and the
 # live-lab link in its summary, the lab chart's alternative text, and one line under "What the lab
 # evidence covers, and what it does not".
 README_SENTENCES = (
-    "Each run made one change. `ncv` found nothing before it, named the rules that failed after it, and"
-    " found nothing after it was undone.",
+    "Each run made one change. `ncv` found nothing before it and named the rules that failed after it."
+    " Twelve runs took one more capture after the change was undone, and `ncv` found nothing there.",
     "The live evidence comes from one simulated lab, not from real hardware or a company's network.",
     ": every lab run, with its report.",
     "![Findings ncv wrote from the sanitized captures of every lab run](docs/artifacts/lab-findings.svg)",
-    "Still one simulated lab, reached only through the CML console server.",
+    "Still one simulated lab. Every capture but one went through the CML console server. The one other"
+    " read R3 over SSH.",
 )
 
 
 def test_what_the_readme_says_of_every_run_holds_for_every_capture_in_the_fixtures(root, tmp_path, capsys):
     """A capture is a directory under fixtures/ that holds a SOURCE.json, whatever its parent is
     called, so a run from another lab or with other steps counts here too. Every one belongs to a
-    LAB_RUNS case, all from the one DevNet lab, and each run has a pre, a post, and a restored
-    capture. Compared with the run's pre capture, only post gives findings. That each run made one
-    change, and the one lab, are read by a person: see SENTENCES_WRITTEN_FOR."""
+    LAB_RUNS case, all from the one DevNet lab, or is one of ACCESS_PATHS, which are not runs. Each run
+    has a pre, a post, and, but for one, a restored capture. Compared with the run's pre capture, only
+    post gives findings. That each run made one change, and the one lab, are read by a person: see
+    SENTENCES_WRITTEN_FOR."""
     readme = " ".join((root / "README.md").read_text(encoding="utf-8").split())
     assert [sentence for sentence in README_SENTENCES if sentence not in readme] == []
     published = {}
@@ -421,18 +443,20 @@ def test_what_the_readme_says_of_every_run_holds_for_every_capture_in_the_fixtur
         published.setdefault(path.parents[1].relative_to(root).as_posix(), set()).add(path.parent.name)
     cases = [case for case, _, _ in _renderer(root).LAB_RUNS]
     runs = {case.pre.parent.relative_to(root).as_posix() for case in cases}
-    assert published == dict.fromkeys(runs, {"pre", "post", "restored"}), (
+    stages = {run: {"pre", "post"} if run == NO_RESTORED else {"pre", "post", "restored"} for run in runs}
+    assert published == stages | ACCESS_PATHS, (
         "a published run is not in LAB_RUNS or has other captures: reread README_SENTENCES, all in README.md"
     )
     for case in cases:
         codes = {}
-        for capture in ("pre", "post", "restored"):
+        captures = [path.name for path in case.pre.parent.iterdir()]
+        for capture in captures:
             after = str(case.pre.parent / capture)
             report = str(tmp_path / case.name / capture)
             codes[capture] = main(
                 ["diff", str(case.pre), after, "--intent", str(case.intent), "--report", report]
             )
-        assert codes == {"pre": 0, "post": 1, "restored": 0}, case.name
+        assert codes == {capture: int(capture == "post") for capture in captures}, case.name
     capsys.readouterr()
 
 

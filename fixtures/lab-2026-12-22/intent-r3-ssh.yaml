@@ -1,0 +1,51 @@
+# Intent for scripts/lab/run-r3-ssh.sh: R3's rules of the Catalyst 8000V second-platform intent, and
+# nothing else, since it captures R3 alone. It compares R3's capture through the console with its
+# capture over SSH, so it wants what a finished second-platform run leaves: R3's OSPF and BGP with R1
+# up. After one that stopped with R1 Ethernet0/3 still shut, these rules give findings, and the
+# script's own result, compare_captures.py's, can still be good.
+#
+# It was merged (PR #52) before the two captures of 2026-12-22 in fixtures/lab-2026-12-22/r3-ssh (see
+# SOURCE.md), and moved here from scripts/lab with its rules unchanged once they were recorded. They
+# gave no finding. The script reads it from here, so its rules are not corrected any more.
+intent_id: devnet-default-lab-r3-ssh
+version: 1
+
+devices:
+  - R3
+
+adjacencies:
+  - device: R3
+    protocol: ospf
+    neighbor: 1.1.1.1
+    interface: GigabitEthernet1
+  - device: R3
+    protocol: bgp
+    neighbor: 10.1.3.1
+    vrf: default
+    remote_as: 65001
+
+routes:
+  - device: R3
+    vrf: default
+    prefix: 10.1.3.0/24
+    protocol: connected
+  - device: R3
+    vrf: default
+    prefix: 1.1.1.0/24
+    protocol: ospf
+  - device: R3
+    vrf: default
+    prefix: 10.10.10.0/24
+    protocol: bgp
+
+interfaces:
+  - device: R3
+    name: GigabitEthernet1
+    max_in_errors: 0
+    max_crc: 0
+
+config:
+  must_include:
+    - device: R3
+      lines:
+        - "router bgp 65003"

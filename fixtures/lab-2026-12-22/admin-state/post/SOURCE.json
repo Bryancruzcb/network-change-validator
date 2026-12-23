@@ -1,0 +1,23 @@
+{
+  "source": "live-pyats",
+  "testbed": "testbeds/lab.yaml",
+  "devices": [
+    "R1",
+    "R2"
+  ],
+  "features": [
+    "routing",
+    "interface",
+    "config"
+  ],
+  "captured": {
+    "R1": {
+      "start": "2026-12-23T07:11:31+00:00",
+      "end": "2026-12-23T07:11:42+00:00"
+    },
+    "R2": {
+      "start": "2026-12-23T07:11:53+00:00",
+      "end": "2026-12-23T07:12:02+00:00"
+    }
+  }
+}

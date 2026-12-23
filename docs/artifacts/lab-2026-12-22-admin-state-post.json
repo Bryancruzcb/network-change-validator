@@ -1,0 +1,124 @@
+{
+  "report_version": 1,
+  "ncv_version": "0.1.0",
+  "intent_id": "devnet-default-lab-admin-state",
+  "finding_count": 3,
+  "by_policy": {
+    "V_ROUTE": 1,
+    "V_OPER": 2
+  },
+  "not_checked": {
+    "devices": [],
+    "config_lines": {
+      "R1": {
+        "added": 1,
+        "removed": 0
+      },
+      "R2": {
+        "added": 0,
+        "removed": 0
+      }
+    },
+    "interface_status": {
+      "R1": {},
+      "R2": {}
+    },
+    "interface_status_unreported": {
+      "R1": 0,
+      "R2": 0
+    },
+    "not_compared": {
+      "config_lines": {},
+      "interface_status": {}
+    }
+  },
+  "findings": [
+    {
+      "policy_id": "V_ROUTE",
+      "device": "R1",
+      "path": "routing.vrfs.default.routes.1.1.1.0/24",
+      "before": "connected",
+      "after": null,
+      "why": "required prefix 1.1.1.0/24 missing from R1 vrf default",
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "1.1.1.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_OPER",
+      "device": "R1",
+      "path": "interface.Ethernet0/1.oper_status",
+      "before": "up",
+      "after": "down",
+      "why": "Ethernet0/1 must be up, is down; the post snapshot marks it administratively down or deleted",
+      "action": "inspect the interface and its configuration in the lab",
+      "why_parts": [
+        {
+          "value": "Ethernet0/1"
+        },
+        {
+          "words": " must be "
+        },
+        {
+          "value": "up"
+        },
+        {
+          "words": ", is "
+        },
+        {
+          "value": "down"
+        },
+        {
+          "words": "; the post snapshot marks it administratively down or deleted"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_OPER",
+      "device": "R1",
+      "path": "interface.Tunnel100.oper_status",
+      "before": "up",
+      "after": "down",
+      "why": "Tunnel100 must be up, is down; the post snapshot does not mark it administratively down",
+      "action": "inspect the interface and its configuration in the lab",
+      "why_parts": [
+        {
+          "value": "Tunnel100"
+        },
+        {
+          "words": " must be "
+        },
+        {
+          "value": "up"
+        },
+        {
+          "words": ", is "
+        },
+        {
+          "value": "down"
+        },
+        {
+          "words": "; the post snapshot does not mark it administratively down"
+        }
+      ]
+    }
+  ]
+}

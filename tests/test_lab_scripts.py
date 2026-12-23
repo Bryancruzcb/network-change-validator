@@ -110,8 +110,9 @@ def test_sanitizer_replaces_passwords_and_certificate_bodies_only(root):
 def test_published_lab_configs_are_the_sanitizers_fixed_point(root):
     sanitize = _load_script(root, "sanitize_capture.py").sanitize
     configs = sorted((root / "fixtures").glob("lab-*/**/config.json"))
-    # 3 stages of 10 runs: 4 before 2026-11-21, 4 that day, 1 on 2026-12-19, 1 on 2026-12-20
-    assert len(configs) == 30
+    # 3 stages of 12 runs (4 before 2026-11-21, 4 that day, 1 each on 2026-12-19 and 2026-12-20, 2 on
+    # 2026-12-22), then 2026-12-22's link-stop pre and post and r3-ssh console and ssh
+    assert len(configs) == 40
     for path in configs:
         for device, record in json.loads(path.read_text(encoding="utf-8")).items():
             sanitized, secrets, _ = sanitize(record["running"])
@@ -1249,14 +1250,15 @@ def _bgp_diff(root, tmp_path, before, after, label, intent=None):
 # is in scripts/lab, so that it can change without touching the recorded one; the 2026-11-21
 # recorded files also name the flat OSPF paths that new captures no longer write. The
 # second-platform run reads every platform's intent from scripts/lab too: the next run's intent
-# names R1 Ethernet0/3's status, which of the recorded intents only the 2026-12-20 one does.
+# names R1 Ethernet0/3's status, as the recorded ones do from 2026-12-20 on.
 # RECORDED is 2026-11-21, the day of most recorded runs.
 RECORDED = ("fixtures", "lab-2026-11-21")
 RECORDED_1219 = ("fixtures", "lab-2026-12-19")
 NEXT = ("scripts", "lab")
 # The one finding the next second-platform runs predict beyond the 2026-11-21 and 2026-12-19 runs':
-# R1 Ethernet0/3, shut by the change, is no longer up. The 2026-12-20 Catalyst 8000V run gave it on
-# a device. With an IOSv or NX-OS R3 it is checked by replay and on synthetic snapshots only.
+# R1 Ethernet0/3, shut by the change, is no longer up. The Catalyst 8000V runs of 2026-12-20 and
+# 2026-12-22 gave it on a device. With an IOSv or NX-OS R3 it is checked by replay and on synthetic
+# snapshots only.
 NEXT_V_OPER = ("V_OPER", "R1", "interface.Ethernet0/3.oper_status")
 
 
@@ -2147,8 +2149,9 @@ def test_reset_never_touches_the_management_path_or_the_static_routes(root):
     configs = [EVERYTHING_ON_R1]
     for path in sorted((root / "fixtures").glob("lab-*/**/config.json")):
         configs += [record["running"] for record in json.loads(path.read_text(encoding="utf-8")).values()]
-    # 1 + 30 files x 2 routers + 3 for each R3 (second-platform-iosv, two second-platform-cat8000v)
-    assert len(configs) == 70
+    # 1 + 38 files x 2 routers (all but r3-ssh's two) + R3 in 16 files: 3 each of second-platform-iosv
+    # and three second-platform-cat8000v, 2 of link-stop, and r3-ssh's 2
+    assert len(configs) == 93
     for config in configs:
         for line in labctl.reset_lines(config):
             assert "Mgmt-intf" not in line
@@ -2495,15 +2498,15 @@ def test_the_ssh_path_run_checks_the_port_before_it_resets_and_captures_both_pat
     assert "#   3. labctl.py reset" in text
 
 
-# The second-platform run, prepared before it ran on 2026-11-21 with R3 on IOSv, and on 2026-12-19
-# and 2026-12-20 with R3 on Catalyst 8000V (nxosv9000 has no recorded run): R3, a router of another
-# platform that cml_lab.py adds and links to R1 Ethernet0/3, peering with R1 over OSPF and eBGP, and
-# `shutdown` on R1 Ethernet0/3 as the planned change.
+# The second-platform run, prepared before it ran on 2026-11-21 with R3 on IOSv, and on 2026-12-19,
+# 2026-12-20, and 2026-12-22 with R3 on Catalyst 8000V (nxosv9000 has no recorded run): R3, a router
+# of another platform that cml_lab.py adds and links to R1 Ethernet0/3, peering with R1 over OSPF and
+# eBGP, and `shutdown` on R1 Ethernet0/3 as the planned change.
 
 PLATFORMS = ("nxosv9000", "cat8000v", "iosv")
 # For each platform, the intent of its recorded run that names no status, kept beside its evidence
-# as made. The 2026-12-20 cat8000v run used the next run's intent, and tests/test_lab_evidence.py
-# holds its copy equal to the one in scripts/lab.
+# as made. The cat8000v runs of 2026-12-20 and 2026-12-22 used the next run's intent, and
+# tests/test_lab_evidence.py replays that intent on each.
 RECORDED_SECOND_PLATFORM = {"cat8000v": RECORDED_1219, "iosv": RECORDED}
 
 
@@ -2676,9 +2679,8 @@ def _genie_routes(table):
 
 def _port(status):
     """One port's record as Genie shapes it, `up` or shut by an operator. A shut port reads `down`,
-    as R1 Ethernet0/3 does in the published 2026-12-20 post capture. That its `enabled` is false is
-    what Genie's own parser gives for a made-up status line (tests/test_normalize.py). No published
-    capture holds that field."""
+    and its `enabled` is false, as R1 Ethernet0/3's are in the published 2026-12-22 second-platform
+    post capture."""
     return {
         "oper_status": status,
         "enabled": status == "up",
@@ -2827,8 +2829,8 @@ def test_each_next_prediction_is_its_recorded_twin_with_the_ospf_paths_keyed_by_
 def test_the_next_cat8000v_prediction_holds_the_recorded_runs_findings_and_r1s_status(root):
     """The 2026-12-19 run's prediction was copied beside its evidence unchanged. The next run's
     file in scripts/lab keeps its nine findings and adds one, the V_OPER of R1's status rule. The
-    2026-12-20 run read that file and gave its ten, and tests/test_lab_evidence.py holds that
-    run's copy to it. This test changes when the next prediction is deliberately changed; the
+    runs of 2026-12-20 and 2026-12-22 read that file and gave its ten, and tests/test_lab_evidence.py
+    replays both against it. This test changes when the next prediction is deliberately changed; the
     recorded copies stay as made."""
     name = "expect-second-platform-cat8000v.txt"
     assert _expected(root, *NEXT, name) == sorted([*_expected(root, *RECORDED_1219, name), NEXT_V_OPER])
@@ -2973,7 +2975,7 @@ def test_the_two_committed_r3_testbeds_hold_no_login_and_only_r3s_own_address(ro
 
 def test_the_r3_ssh_intent_is_r3s_part_of_the_cat8000v_one(root):
     whole = load_intent(_second_platform_intent(root, "cat8000v"))
-    intent = load_intent(root / "scripts" / "lab" / "intent-r3-ssh.yaml")
+    intent = load_intent(root / "fixtures" / "lab-2026-12-22" / "intent-r3-ssh.yaml")
     assert (intent.intent_id, intent.devices) == ("devnet-default-lab-r3-ssh", ("R3",))
     for rules in ("adjacencies", "routes", "interfaces"):
         r3 = [rule for rule in getattr(whole, rules) if rule.device == "R3"]
@@ -2986,7 +2988,7 @@ def test_the_r3_ssh_run_looks_for_r3s_link_before_the_port_and_captures_both_pat
     assert "It is prepared and has not run:" in text.splitlines()[1]
     steps = [
         "export NCV_TESTBED=testbeds/r3-console.yaml\nlab_init r3-ssh\nfeatures=",
-        "\nintent=scripts/lab/intent-r3-ssh.yaml\n",
+        "\nintent=fixtures/lab-2026-12-22/intent-r3-ssh.yaml\n",
         "\ncml r3-management ",
         'lab_tcp "$address" 22',
         "snap console",
@@ -3124,7 +3126,7 @@ def test_the_admin_state_run_adds_the_tunnel_shuts_ethernet0_1_and_removes_the_t
     positions = [text.index(step) for step in steps]
     assert positions == sorted(positions)
     assert "features=routing,interface\n" in text
-    assert "\nintent=scripts/lab/intent-admin-state.yaml\n" in text
+    assert "\nintent=fixtures/lab-2026-12-22/intent-admin-state.yaml\n" in text
     # one operator command is the whole change: the tunnel is set up and never touched again
     assert re.findall(r"^ctl (\S+)", text, re.M) == [
         "setup-tunnel",
@@ -3150,16 +3152,19 @@ TUNNEL_PLACES = (
             "README.md",
             "labctl.py",
             "run-admin-state.sh",
-            "intent-admin-state.yaml",
             "expect-admin-state.txt",
         )
+    ),
+    *(
+        f"fixtures/lab-2026-12-22/{name}"
+        for name in ("SOURCE.md", "intent-admin-state.yaml", "expect-admin-state.txt")
     ),
 )
 
 
 def test_the_tunnel_is_never_called_a_failed_link(root):
-    """R2 has no end for Tunnel100 and no packet crosses it. What the run is to show is a GRE tunnel
-    that lost its route to its destination, and every place says that or says less."""
+    """R2 has no end for Tunnel100 and no packet crosses it. What the run showed is a GRE tunnel that
+    lost its route to its destination, and every place says that or says less."""
     for name in TUNNEL_PLACES:
         text = " ".join((root / name).read_text(encoding="utf-8").replace("#", " ").split())
         for sentence in re.split(r"(?<=[.:;])\s", text):
@@ -3826,14 +3831,25 @@ def _assert_the_sweep_finds(root, name, caveats):
 # either collector, makes both sentences in docs/LIVE.md false. The others wait for a V_OPER from a
 # recorded capture that holds the field.
 NOT_YET_CAPTURED = {
-    "README.md": ["No recorded run has shown either ending yet."],
-    "docs/EXPLAIN.md": ["No recorded run has shown that yet."],
     "docs/LIVE.md": [
         "No recorded run holds the field yet",
         "No recorded run holds these times yet",
     ],
     "scripts/lab/srlinux/README.md": ["No recorded run has shown either ending yet."],
 }
+
+
+# Where the repository says that no capture holds a failed link: each interface that went down in one was
+# shut, or is a tunnel that lost its route to its destination. The first published capture of one makes
+# each of these false.
+FAILED_LINK_CAVEATS = {
+    name: ["No capture holds a failed link yet"] for name in ("README.md", "docs/EXPLAIN.md")
+}
+
+
+@pytest.mark.parametrize("name", sorted(FAILED_LINK_CAVEATS))
+def test_the_sweep_finds_each_sentence_the_first_capture_of_a_failed_link_makes_false(root, name):
+    _assert_the_sweep_finds(root, name, FAILED_LINK_CAVEATS[name])
 
 
 # Where the repository says that no script here has stopped a link of a real CML, and that the
@@ -3857,13 +3873,10 @@ def test_the_sweep_finds_each_sentence_the_first_link_stop_run_makes_false(root,
 # makes each of these false.
 R3_SSH_CAVEATS = {
     "scripts/lab/run-r3-ssh.sh": ["in one command. It is prepared and has not run:"],
-    "scripts/lab/intent-r3-ssh.yaml": ["This intent has not run in a lab."],
     "scripts/lab/run-session.sh": ["captures over SSH. It has not run in a lab"],
     "scripts/lab/cml_lab.py": ["None of this has run on a device or a real CML", "UNVERIFIED on a device"],
     "scripts/lab/README.md": ["The r3-ssh run has not run"],
-    "README.md": ["The r3-ssh run has not run"],
     "docs/LIVE.md": ["The r3-ssh run has not run"],
-    "docs/EXPLAIN.md": ["the r3-ssh run, is prepared and has not run"],
     "testbeds/r3-ssh.yaml": ["This file has not run against a device, only against a made-up ssh."],
 }
 
@@ -3877,12 +3890,10 @@ def test_the_sweep_finds_each_sentence_the_first_r3_ssh_run_makes_false(root, na
 # run makes each of these false.
 ADMIN_STATE_CAVEATS = {
     "scripts/lab/run-admin-state.sh": ["in one command. It is prepared and has not run:"],
-    "scripts/lab/intent-admin-state.yaml": ["This intent has not run in a lab."],
     "scripts/lab/expect-admin-state.txt": ["This prediction has not run in a lab, and no capture holds a"],
     "scripts/lab/labctl.py": ["This has not run on a device."],
     "scripts/lab/run-session.sh": ["run-admin-state.sh: it has not run in a lab"],
     "scripts/lab/README.md": ["The admin-state run has not run"],
-    "README.md": ["The admin-state run has not run"],
     "docs/LIVE.md": ["The admin-state run has not run"],
 }
 

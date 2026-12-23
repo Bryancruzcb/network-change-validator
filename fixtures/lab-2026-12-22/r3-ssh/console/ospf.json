@@ -1,0 +1,13 @@
+{
+  "R3": {
+    "interfaces": {
+      "GigabitEthernet1": {
+        "neighbors": {
+          "1.1.1.1": {
+            "state": "full"
+          }
+        }
+      }
+    }
+  }
+}

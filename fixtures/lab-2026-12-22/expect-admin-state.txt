@@ -1,0 +1,40 @@
+# The predicted findings of the admin-state run's change comparison (pre vs post), for the run in
+# fixtures/lab-2026-12-22/admin-state (see SOURCE.md), with intent-admin-state.yaml beside this file. A
+# prediction file is written before any capture exists. This one was merged in PR #52, before the run,
+# and copied here with its lines unchanged once the run was recorded. The run gave exactly these three
+# findings, both reasons word for word, and this one note. One finding per line: <policy> <device>
+# <path>. Blank lines and everything after a # are ignored. The next run's prediction is
+# scripts/lab/expect-admin-state.txt, which held the same lines when this copy was made.
+#
+# From here on the comments are as written before the run.
+#
+# The change is `shutdown` on R1 Ethernet0/1 and nothing else. Two interfaces of R1 should then be
+# down for two reasons: Ethernet0/1, which the operator shut, and Tunnel100, a GRE tunnel that lost
+# its route to its destination. The tunnel is not a failed link: R2 has no end for it, and no packet
+# crosses it.
+#
+# What each line rests on:
+# - Ethernet0/1's V_OPER, the V_ROUTE, and the NOTE: the 2026-09-12 static-route run made the same
+#   change, and its post capture has Ethernet0/1 down, no 1.1.1.0/24, no default route, and one new
+#   line in R1's config, `shutdown`.
+# - Tunnel100's V_OPER: Cisco's technote 118361, which gives "no route, which includes the default
+#   route, to the tunnel destination" as a reason for a tunnel that is up with its line protocol
+#   down.
+# - Ethernet0/1's reason: Genie 26.8 gives `enabled` false for a status line that says
+#   `administratively down`. The raw data of earlier captures in the lab clone holds that for each
+#   of the six interfaces that were shut.
+# - Tunnel100's reason: Genie 26.8's parser, on made-up text of a tunnel that is up with its line
+#   protocol down.
+
+V_OPER R1 interface.Ethernet0/1.oper_status
+V_OPER R1 interface.Tunnel100.oper_status
+V_ROUTE R1 routing.vrfs.default.routes.1.1.1.0/24
+
+# The reasons, word for word. They are what this run is for: the two V_OPER findings above are the
+# same but for the interface, and only the end of the reason tells a shut interface from one that
+# nobody shut.
+WHY V_OPER R1 interface.Ethernet0/1.oper_status Ethernet0/1 must be up, is down; the post snapshot marks it administratively down or deleted
+WHY V_OPER R1 interface.Tunnel100.oper_status Tunnel100 must be up, is down; the post snapshot does not mark it administratively down
+
+# The `shutdown` on Ethernet0/1 is the one config line that changes, and no rule names it.
+NOTE R1 config +1 -0

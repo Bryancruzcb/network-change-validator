@@ -30,10 +30,10 @@ from ncv.normalize import normalize_learn
 
 
 def _diff(root, tmp_path, run, before, after, intent):
-    """ncv diff of two stages in `run` with an intent of scripts/lab: its exit and its report."""
+    """ncv diff of two stages in `run` with the intent at that path: its exit and its report."""
     report = tmp_path / f"report-{before}-{after}"
     arguments = ["diff", str(run / before), str(run / after)]
-    arguments += ["--intent", str(root / "scripts" / "lab" / intent), "--report", str(report)]
+    arguments += ["--intent", str(root / intent), "--report", str(report)]
     return main(arguments), report / "report.json"
 
 
@@ -43,13 +43,15 @@ def _check(root, report, expect):
     return check.main(["check_findings.py", str(report), str(root / "scripts" / "lab" / expect)])
 
 
-ADMIN_STATE = ("intent-admin-state.yaml", "expect-admin-state.txt")
+# The intents run-admin-state.sh and run-r3-ssh.sh read are kept beside the runs they were made for.
+RECORDED = "fixtures/lab-2026-12-22"
+ADMIN_STATE = (f"{RECORDED}/intent-admin-state.yaml", "expect-admin-state.txt")
 MARKED = "; the post snapshot marks it administratively down or deleted"
 NOT_MARKED = "; the post snapshot does not mark it administratively down"
 
 
 def test_the_admin_state_intent_wants_both_interfaces_the_tunnels_source_and_the_far_end_up(root):
-    intent = load_intent(root / "scripts" / "lab" / ADMIN_STATE[0])
+    intent = load_intent(root / ADMIN_STATE[0])
     assert (intent.intent_id, intent.devices) == ("devnet-default-lab-admin-state", ("R1", "R2"))
     rules = [(rule.device, rule.name, rule.oper_status, rule.counter_limits) for rule in intent.interfaces]
     assert rules == [
@@ -59,7 +61,7 @@ def test_the_admin_state_intent_wants_both_interfaces_the_tunnels_source_and_the
         ("R2", "Ethernet0/1", "up", None),
     ]
     labctl = _load_script(root, "labctl.py")
-    text = (root / "scripts" / "lab" / ADMIN_STATE[0]).read_text(encoding="utf-8")
+    text = (root / ADMIN_STATE[0]).read_text(encoding="utf-8")
     for line in ("tunnel source Ethernet0/0", "tunnel destination 1.1.1.2"):
         assert f'- "{line}"' in text and line in labctl.tunnel_setup_lines()
     # the made-up config is what labctl.py sends, less the line no running config shows
@@ -146,7 +148,7 @@ def test_the_r3_ssh_intent_replayed_on_r3s_published_capture_gives_no_finding(ro
     """What step 6 compares, with one published capture of R3 standing in for both paths. The capture
     is from before R3 had a management address, and no rule names one."""
     run = r3_ssh(root, tmp_path / "run")
-    code, report = _diff(root, tmp_path, run, "console", "ssh", "intent-r3-ssh.yaml")
+    code, report = _diff(root, tmp_path, run, "console", "ssh", f"{RECORDED}/intent-r3-ssh.yaml")
     assert code == 0
     assert json.loads(report.read_text(encoding="utf-8"))["findings"] == []
 
@@ -161,13 +163,13 @@ def test_the_r3_ssh_intent_gives_findings_when_r1_left_the_link_shut(root, tmp_p
             r3 = json.dumps({"R3": json.loads(path.read_text(encoding="utf-8"))["R3"]})
             for stage in ("console", "ssh"):
                 (run / stage / path.name).write_text(r3, encoding="utf-8")
-    code, _ = _diff(root, tmp_path, run, "console", "ssh", "intent-r3-ssh.yaml")
+    code, _ = _diff(root, tmp_path, run, "console", "ssh", f"{RECORDED}/intent-r3-ssh.yaml")
     assert code == 1
     compare = _load_script(root, "compare_captures.py")
     assert compare.main(["compare_captures.py", str(run / "console"), str(run / "ssh")]) == 0
 
 
-LINK_STOP = ("intent-second-platform-cat8000v.yaml", "expect-link-stop.txt")
+LINK_STOP = ("scripts/lab/intent-second-platform-cat8000v.yaml", "expect-link-stop.txt")
 
 
 @pytest.mark.parametrize(

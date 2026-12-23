@@ -403,7 +403,7 @@ write a `SOURCE.md` beside it recording the
 environment, the collection date, and exactly what was sanitized. Never relabel the
 synthetic fixtures as a capture.
 
-The 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19, and 2026-12-20 runs are recorded that way.
+The 2026-09-12, 2026-09-18, 2026-11-20, 2026-11-21, 2026-12-19, 2026-12-20, and 2026-12-22 runs are recorded that way.
 When a new run adds evidence, update the places that describe it: `README.md` (the evidence bullet and the paragraph on what the tests
 establish), this file, and `HANDOFF.md`. Say what actually happened, with the image and
 platform named. A capture against one image is evidence about that image, not about

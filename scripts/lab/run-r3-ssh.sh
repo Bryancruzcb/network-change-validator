@@ -20,10 +20,10 @@
 #      then capture `ssh` through testbeds/r3-ssh.yaml.
 #   5. scripts/lab/compare_captures.py on the two: predicted exit 0, the same data. This is the run's
 #      result.
-#   6. ncv diff of the two against scripts/lab/intent-r3-ssh.yaml: predicted exit 0. Its rules want
-#      R3's OSPF and BGP with R1 up, as a finished second-platform run leaves them. After one that
-#      stopped with R1 Ethernet0/3 still shut, this step gives findings and the run exits 3 while step
-#      5 still gave 0. So read an exit 3 at step 5 first.
+#   6. ncv diff of the two against fixtures/lab-2026-12-22/intent-r3-ssh.yaml: predicted exit 0. Its
+#      rules want R3's OSPF and BGP with R1 up, as a finished second-platform run leaves them. After one
+#      that stopped with R1 Ethernet0/3 still shut, this step gives findings and the run exits 3 while
+#      step 5 still gave 0. So read an exit 3 at step 5 first.
 #   Then `finish`: where the captures and reports are, and the exit status below.
 #
 # It exits 0 only when both comparisons exit 0, 3 when it ran to the end but one did not, 4 when R3's
@@ -40,7 +40,7 @@ lab_takes_no_arguments "$@"
 export NCV_TESTBED=testbeds/r3-console.yaml
 lab_init r3-ssh
 features=ospf,bgp,routing,interface
-intent=scripts/lab/intent-r3-ssh.yaml
+intent=fixtures/lab-2026-12-22/intent-r3-ssh.yaml
 address=10.10.20.190
 ssh_testbed=testbeds/r3-ssh.yaml
 
