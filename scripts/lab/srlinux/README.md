@@ -3,11 +3,11 @@
 Two Nokia SR Linux routers in containers on one PC, for `ncv snapshot --srlinux`. Nothing here
 needs the Cisco sandbox, a VPN, an account, or a license: Nokia publishes the image for anyone.
 
-**No run is recorded yet.** The whole script was rehearsed twice on 2026-12-22, on live containers.
-The first rehearsal gave the predicted findings and then exited 3, for the reason under "The error
-counter". One limit in the intent was raised, and the second rehearsal exited 0. That is
-development, not evidence. The intent and the predicted findings in this folder are for the first
-recorded run.
+**This lab has no recorded run yet.** The whole script was rehearsed three times on 2026-12-22, on
+live containers. The first rehearsal gave the predicted findings and then exited 3, for the reason
+under "The error counter". One limit in the intent was raised, and the second rehearsal exited 0.
+The third ran after the three predicted notes were added, and it exited 0 too. That is development,
+not evidence. The intent and the prediction in this folder are for the first recorded run.
 
 | File | What it is |
 |---|---|
@@ -43,7 +43,7 @@ read -rsp 'SR Linux password: ' NCV_SRL_PASS && export NCV_SRL_PASS; echo
 bash scripts/lab/srlinux/run-srlinux.sh
 ```
 
-It took 7 and 3 minutes in the two rehearsals. It starts the routers, waits until each uses the
+It took 7, 3, and 3 minutes in the three rehearsals. It starts the routers, waits until each uses the
 other's routes, and takes the `pre` capture, which must meet the intent before anything is changed.
 Then it makes its one change: it disables port `ethernet-1/1` on srl1, with SR Linux's own CLI and
 not through `ncv`. It waits until both routers lost the OSPF neighbor and the BGP session, takes the
@@ -73,18 +73,18 @@ The prediction was not written blind: development runs gave these findings first
 corrected before a recorded run, never after one.
 
 The log also gives the time of each router's last configuration change, as the router says it,
-before and after every capture. In both rehearsals all six pairs were equal, so no capture changed a
-router's configuration.
+before and after every capture. In all three rehearsals all six pairs were equal, so no capture
+changed a router's configuration.
 
 ### The error counter
 
 The intent allows up to 10 received packets with an error on each port, and no CRC error. The first
 limit was 0. In the first rehearsal of the finished script srl2 counted one such packet after the
 port was enabled again. `ncv` reported it, and the run exited 3. The port was then disabled and
-enabled ten times more on new routers, and neither counted one. Nor did the second rehearsal, or two
-earlier ones of the script's draft. So one stray packet came in 14 such changes, and its cause is not
-known. The counter runs from the router's start, so one stray packet would fail every later
-comparison.
+enabled ten times more on new routers, and neither counted one. Nor did the second or the third
+rehearsal, or two earlier ones of the script's draft. So one stray packet came in 15 such changes,
+and its cause is not known. The counter runs from the router's start, so one stray packet would
+fail every later comparison.
 
 ## If a lab is left behind
 

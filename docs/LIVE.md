@@ -688,9 +688,9 @@ captures from real CML sessions.
 same five section files, so the rules and the report read them unchanged. It needs nothing beyond
 `ncv` itself: no pyATS and no Genie.
 
-It was written from the answers of one version, SR Linux 26.7.2, in two containers on one PC. No
-run on it is recorded. [scripts/lab/srlinux](../scripts/lab/srlinux/README.md) holds that lab, its
-intent, and the predicted findings of its first recorded run.
+It was written from the answers of one version, SR Linux 26.7.2, in two containers on one PC.
+SR Linux has no recorded run. [scripts/lab/srlinux](../scripts/lab/srlinux/README.md) holds that
+lab, its intent, and the predicted findings and notes of its first recorded run.
 
 ```bash
 read -rp 'SR Linux user: ' NCV_SRL_USER && export NCV_SRL_USER
@@ -719,7 +719,7 @@ Six questions a device, all of them in one table in `src/ncv/srlinux.py`: the so
 OSPF, BGP, routes, interfaces, and the running configuration. The first five are JSON-RPC `get`
 requests on the `state` datastore. The last is the CLI command `info flat from running`, which
 prints the configuration. JSON-RPC's `set` is not in the table, and a test reads what goes over the
-wire and fails on anything but these. In two rehearsals each router gave the same time for its last
+wire and fails on anything but these. In three rehearsals each router gave the same time for its last
 configuration change before and after every capture.
 
 "Read-only" describes what `ncv` sends. The login itself may be able to change the device: no
