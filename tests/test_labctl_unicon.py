@@ -7,13 +7,15 @@ The mock echoes what is typed at its password prompt, so its transcript holds th
 passwords; the check's output must not. A mock device starts afresh on every connection, so the
 tests of a console that an earlier refusal left at a password prompt use tests/ios_console.py
 instead, a stand-in made up from what IOS documents: they show what the commands do on such a
-console, not what a router does. Skipped where the lab extra is not installed, as
+console, not what a router does. One test gives keep_transcripts.py a transcript Unicon wrote
+behind a made-up ssh. Skipped where the lab extra is not installed, as
 tests/test_live_unicon.py is.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import shlex
 import sys
@@ -134,6 +136,60 @@ def test_enable_check_names_a_console_an_earlier_refusal_left_at_a_password_prom
     second = capsys.readouterr().out
     assert second == "R1: the enable password was accepted\nR2: the enable password was accepted\n"
     assert not [secret for secret in passwords if secret in first + second]
+
+
+def test_keep_transcripts_takes_and_masks_what_unicon_wrote_behind_ssh(root, monkeypatch, capsys, tmp_path):
+    """A made-up `ssh` first on PATH asks for a password as the console server does, then starts
+    the stand-in console, so the spawn line and the prompts are Unicon's own text. connect(logfile=)
+    keeps the transcript out of /tmp, where a session running now could take it for its own."""
+    right = secrets.token_hex(8)
+    console = [sys.executable, str(IOS_CONSOLE), str(tmp_path / "state.json"), "R2", right, "30"]
+    (tmp_path / "bin").mkdir()
+    ssh = tmp_path / "bin" / "ssh"
+    ssh.write_text(
+        "#!/usr/bin/env bash\n"
+        """printf "%s's password: " "$2"; IFS= read -rs _; echo\n"""
+        f"exec {shlex.join(console)}\n",
+        encoding="utf-8",
+    )
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    user, address = "made-up-user", "192.0.2.161"
+    command = ["ssh", "-tt", f"{user}@{address}", "open /default-lab/R2/0"]
+    testbed, default = _lab(tmp_path, {"R2": command}, right)
+    monkeypatch.setenv("NCV_TESTBED", str(testbed))
+    folder = tmp_path / "transcripts"
+    folder.mkdir()
+    name = "R2-cli-29991231T235959000"
+    device = _load_script(root, "labctl.py").load_testbed(str(testbed)).devices["R2"]
+    device.connect(
+        logfile=str(folder / f"{name}.log"), log_stdout=False, init_exec_commands=[], init_config_commands=[]
+    )
+    device.disable()
+    device.enable()
+    device.execute("show running-config")
+    device.settings.POST_DISCONNECT_WAIT_SEC = 0
+    device.disconnect()
+
+    tool = _load_script(root, "keep_transcripts.py")
+    for variable in tool.LOGINS:
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("NCV_CML_USER", user)
+    monkeypatch.setenv("NCV_CML_PASS", default)
+    monkeypatch.setenv("NCV_LAB_PASS", right)
+    capsys.readouterr()  # what the connect printed
+    out = tmp_path / "kept"
+    assert tool.main(["", "20261222T000000", str(out), str(folder), str(testbed)]) == 0
+    assert capsys.readouterr().out == f"kept 1 masked console transcript in {out}\n"
+    text = (out / f"{name}.txt").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert f"<hidden>@{address}'s password: <hidden>" in lines
+    assert [line for line in lines if "connection to spawn: ssh -tt <hidden>@" in line]
+    assert lines.count("Password: <hidden>") == 2  # the connect's enable, and the one above
+    assert "R2>" in lines and "R2#" in lines
+    after = lines[next(i for i, line in enumerate(lines) if "'show running-config'" in line) + 1 :]
+    assert [line for line in after if "%UNICON-" not in line] == []
+    assert not [secret for secret in (user, default, right) if secret in text]
 
 
 def test_enable_retry_refuses_a_console_on_purpose_and_gets_back_in(root, monkeypatch, capsys, tmp_path):

@@ -546,8 +546,9 @@ Unicon release can change it; the test on that mock would then fail. The IOS XE 
 recorded before 2026-12-19 (R1 and R2, IOL IOS XE 17.15) connected without this argument, so
 their connects also sent that return and show command. The 2026-12-19 captures were the first
 with it on real devices. Extracts of that session's console transcripts are in
-`fixtures/lab-2026-12-19/console-extracts`: none of the nine `ncv` connects holds
-`show version | include operating mode`, while the connects `labctl.py` made in the same
+`fixtures/lab-2026-12-19/console-extracts` (`run-session.sh` now also keeps masked extracts of its
+session's transcripts, in `output/lab/session-<stamp>-unicon`): none of the nine `ncv` connects
+holds `show version | include operating mode`, while the connects `labctl.py` made in the same
 session, which do not pass the argument, each ran it.
 
 What the guard does not stop:

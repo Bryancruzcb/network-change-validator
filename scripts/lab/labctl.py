@@ -553,10 +553,10 @@ REFUSED_ENABLE = (
 # The CML console server's last line before the device's own output.
 _CONSOLE_OPEN = "Escape character is"
 # What a device prints when it ends a password prompt with a refusal: the list in Unicon 26.8.
-_BAD_PASSWORD = re.compile(
+BAD_PASSWORD = re.compile(
     r"% (?:Bad passwords|Bad secrets|Access denied|Authentication failed|Login invalid)"
 )
-_DEVICE_PROMPT = re.compile(r"[\w.()/:-]+[>#]")
+DEVICE_PROMPT = re.compile(r"[\w.()/:-]+[>#]")
 CONSOLE_ASKING = (
     "{name}: its console was already at a password prompt when it was opened, most likely left there by "
     "an enable password refused a moment ago. This connect never asked for the enable password, so it "
@@ -600,9 +600,9 @@ def console_was_asking(added: str) -> bool:
     if not opened:
         return False
     for line in lines[opened[-1] + 1 :]:
-        if _DEVICE_PROMPT.fullmatch(line) or line.endswith(_ENABLE_MARKER):
+        if DEVICE_PROMPT.fullmatch(line) or line.endswith(_ENABLE_MARKER):
             return False
-        if line.startswith("Password:") or _BAD_PASSWORD.match(line):
+        if line.startswith("Password:") or BAD_PASSWORD.match(line):
             return True
     return False
 

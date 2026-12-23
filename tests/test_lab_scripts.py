@@ -2835,6 +2835,7 @@ def test_the_session_defaults_to_the_runs_that_need_only_the_three_logins_and_ne
         "\nlab_vpn_up\n",
         "\nlab_logins\n",
         "lab_ssh_login",
+        "trap session_cleanup EXIT",
         '"$here/cml_lab.py" check-login',
         '"$here/labctl.py" enable-check',
         "trap on_interrupt INT",
@@ -3090,9 +3091,9 @@ def test_the_notes_a_run_prints_are_the_reports_own_section_from_its_heading_to_
 
 def test_one_function_warns_of_a_password_in_the_log_and_the_exit_trap_calls_it_last(root):
     """So a run that stops early scans its log too. lab_finish no longer scans, and neither does
-    the probe, whose exit trap does it, so neither warns twice. run-session.sh installs no exit
-    trap and calls the same function at its two sites. stopped_at drops the warning, so a
-    session table never names it as the step a run stopped at."""
+    the probe, whose exit trap does it, so neither warns twice. run-session.sh has an exit trap
+    of its own, which keeps the transcripts and then calls the same function. stopped_at drops the
+    warning, so a session table never names it as the step a run stopped at."""
     lab = root / "scripts" / "lab"
     warn = _lib_function(root, "lab_warn_if_log_holds_a_password")
     (message,) = re.findall(r'step "(a password value appears in [^"]+)"', warn)
@@ -3111,10 +3112,14 @@ def test_one_function_warns_of_a_password_in_the_log_and_the_exit_trap_calls_it_
     # no run script and no probe calls the warning itself: its exit trap already does, once
     callers = sorted(name for name, text in texts.items() if "lab_warn_if_log_holds_a_password" in text)
     assert callers == ["_lib.sh", "run-session.sh"]
-    assert texts["run-session.sh"].count("\n      lab_warn_if_log_holds_a_password\n") == 1
-    assert texts["run-session.sh"].count("\n  lab_warn_if_log_holds_a_password\n") == 1
-    assert "trap lab_cleanup" not in texts["run-session.sh"]
     session = texts["run-session.sh"]
+    assert session.count("lab_warn_if_log_holds_a_password") == 1
+    assert "trap lab_cleanup" not in session
+    own = session[session.index("\nsession_cleanup() {\n") : session.index("\ntrap session_cleanup EXIT\n")]
+    assert own.endswith("\n  lab_warn_if_log_holds_a_password\n}")
+    assert own.index("keep_transcripts.py") < own.index("lab_warn_if_log_holds_a_password")
+    assert "exit" not in own and "return" not in own
+    assert session.count(" EXIT\n") == 1  # nothing replaces the trap later
     stopped_at = session[
         session.index("stopped_at() {") : session.index("\n}\n", session.index("stopped_at() {"))
     ]

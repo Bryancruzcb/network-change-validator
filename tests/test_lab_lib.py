@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -730,13 +731,15 @@ echo "py $script $*" >> "$T_CALLS"
 code() { if [ -f "$T_CODES/$1" ]; then exit "$(cat "$T_CODES/$1")"; fi; exit 0; }
 case "$script $1" in
   "cml_lab.py platform-os") exec "$T_REAL_PY" "$T_REAL_LAB/cml_lab.py" "$@" ;;
-  "check_inputs.py "*) exec "$T_REAL_PY" "$T_REAL_LAB/check_inputs.py" "$@" ;;
+  "check_inputs.py "* | "keep_transcripts.py "*) exec "$T_REAL_PY" "$T_REAL_LAB/$script" "$@" ;;
   "cml_lab.py check-login") echo "the CML login was accepted"; code check-login ;;
   "labctl.py reset") echo "R1: nothing to reset"; code reset ;;
   "labctl.py enable-retry") echo "R2: 0 s after the refusal: accepted"; code enable-retry ;;
   "labctl.py enable-check")
     echo "enable-check read ${NCV_TESTBED:-no NCV_TESTBED}"
     [ -z "${T_LEAK:-}" ] || echo "$NCV_LAB_PASS"  # a tool that printed a password by mistake
+    # Ctrl-C goes to the whole process group: the session, this tool, and its tee
+    [ ! -f "$T_CODES/enable-check-interrupt" ] || { kill -INT 0; sleep 5; }
     code enable-check ;;
   "cml_lab.py remove-r3") echo "R3 is not in default-lab; nothing to remove"; code remove-r3 ;;
   "cml_lab.py inspect") echo "answer: R1 Ethernet0/3 is free"; code inspect ;;
@@ -765,14 +768,17 @@ def _session(
     extra_env=None,
     without=(),
     files=None,
+    transcripts=None,
 ):
     """Run a copy of run-session.sh with stand-ins; returns (process, calls, session log).
     `testbeds` maps a file name to the text to put in the copy's testbeds/; without a
     `lab.yaml` there, a session whose first run reaches R1 and R2 through it skips the enable
     check. `extra_env` adds to the environment. `without` names files left out of the copy's
-    scripts/lab, and `files` maps a file name to the text to put there in its place. Only
-    `platform-os` and check_inputs.py reach the real scripts, and the calls returned leave them
-    out."""
+    scripts/lab, and `files` maps a file name to the text to put there in its place.
+    `transcripts` maps a file name to the text to put in the folder the session looks for
+    Unicon's transcripts in, empty by default, so that no test reads the real /tmp. Only
+    `platform-os`, check_inputs.py, and keep_transcripts.py reach the real scripts, and the calls
+    returned leave them out."""
     lab = tmp_path / "scripts" / "lab"
     lab.mkdir(parents=True)
     (tmp_path / "testbeds").mkdir()
@@ -798,25 +804,33 @@ def _session(
     code_dir.mkdir()
     for name, code in (codes or {}).items():
         (code_dir / name).write_text(str(code), encoding="utf-8")
+    folder = tmp_path / "transcripts"
+    folder.mkdir()
+    for name, text in (transcripts or {}).items():
+        (folder / name).write_text(text, encoding="utf-8")
     calls = tmp_path / "calls.txt"
     env = {key: value for key, value in os.environ.items() if key not in (*LOGINS, "NCV_TESTBED")}
     env.update(
         PATH=f"{bin_dir}{os.pathsep}{env['PATH']}",
         NCV_PYTHON=str(bin_dir / "python"),
         NCV_STAMP="t",
+        NCV_TRANSCRIPTS=str(folder),
         T_CALLS=str(calls),
         T_CODES=str(code_dir),
         T_REAL_PY=sys.executable,
         T_REAL_LAB=str(root / "scripts" / "lab"),
         PYTHONPATH=os.pathsep.join(filter(None, [str(root / "src"), env.get("PYTHONPATH")])),
-        **(extra_env or {}),
     )
+    env.update(extra_env or {})
     command = ["bash", *(["-x"] if trace else []), str(lab / "run-session.sh"), *names]
-    result = subprocess.run(command, input=stdin, capture_output=True, text=True, env=env, timeout=60)
+    # A process group of its own, so that a stand-in's Ctrl-C does not reach the test run.
+    result = subprocess.run(
+        command, input=stdin, capture_output=True, text=True, env=env, timeout=60, start_new_session=True
+    )
     session_log = tmp_path / "output" / "lab" / "session-t.log"
     logged = session_log.read_text(encoding="utf-8") if session_log.exists() else ""
     called = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
-    real = ("platform-os", "check_inputs.py")
+    real = ("platform-os", "check_inputs.py", "keep_transcripts.py")
     return result, [line for line in called if not any(name in line for name in real)], logged
 
 
@@ -1149,14 +1163,14 @@ def test_a_failed_enable_check_still_warns_when_a_password_reached_the_log(root,
         root, tmp_path, ["ibgp"], {"enable-check": 1}, testbeds=_lab_testbed(root), extra_env=env
     )
     assert result.returncode == 2
-    assert WARNING.format("output/lab/session-t.log") in logged
-    assert logged.index("do not publish it") < logged.index("the enable check failed")
+    assert "the enable check failed (see the lines above); nothing ran" in logged
+    assert logged.count("do not publish it") == 1
+    assert logged.splitlines()[-1].endswith(WARNING.format("output/lab/session-t.log"))
 
 
 def test_the_session_warns_once_under_its_table_when_a_password_reached_its_own_log(root, tmp_path):
-    """run-session.sh has no exit trap. Its closing scan is what reads the session log, where the
-    two login checks, reset, and remove-r3 write: here the enable check passes but prints the
-    password."""
+    """run-session.sh's own exit trap reads the session log, where the two login checks, reset,
+    remove-r3, and enable-retry write: here the enable check passes but prints the password."""
     result, calls, logged = _session(
         root, tmp_path, ["reset"], testbeds=_lab_testbed(root), extra_env={"T_LEAK": "1"}
     )
@@ -1165,6 +1179,94 @@ def test_the_session_warns_once_under_its_table_when_a_password_reached_its_own_
     assert logged.count(warning) == 1
     assert logged.index("session t: 1 of 1 named runs ran") < logged.index(warning)
     assert logged.splitlines()[-1].endswith(warning)
+
+
+# The transcripts a session keeps. The made-up one is stamped far in the future, so it is newer
+# than any session's start, and its ssh goes to an address the copy's testbeds/lab.yaml names.
+TRANSCRIPT = "R2-cli-29991231T235959000"
+CONSOLE_ADDRESS = "192.0.2.161"
+CONSOLE_TEXT = (
+    "2999-12-31 23:59:59,001: %UNICON-INFO: +++ connection to spawn: "
+    f'ssh -tt developer@{CONSOLE_ADDRESS} "open /default-lab/R2/0", id: 1 +++\n'
+    "R2>\n2999-12-31 23:59:59,002: %UNICON-INFO: +++ R2 with via 'cli': enable +++\n"
+    "enable\nPassword: \nenable-secret\n% Bad secrets\nR2>\n"
+)
+KEPT_LINE = "kept 1 masked console transcript in output/lab/session-t-unicon"
+
+
+def _with_the_console(root):
+    text = _lab_testbed(root)["lab.yaml"]
+    return {"lab.yaml": f"{text}\n# the made-up console server: {CONSOLE_ADDRESS}\n"}
+
+
+@pytest.mark.parametrize(
+    ("names", "codes", "status"),
+    [
+        (["reset"], {}, 0),
+        (["ibgp"], {"ibgp": 1}, 3),
+        (["probe", "reset"], {"probe": 1}, 1),
+        (["ibgp"], {"check-login": 1}, 2),
+        (["ibgp"], {"enable-check": 1}, 2),
+        (["ibgp", "reset"], {"ibgp-interrupt": 1}, 130),
+        (["ibgp"], {"enable-check-interrupt": 1}, -signal.SIGINT),
+    ],
+)
+def test_the_session_keeps_its_masked_transcripts_on_every_way_out_with_its_exit_unchanged(
+    root, tmp_path, names, codes, status
+):
+    transcripts = {f"{TRANSCRIPT}.log": CONSOLE_TEXT, "R2-cli-20260101T000000000.log": CONSOLE_TEXT}
+    result, _, logged = _session(
+        root, tmp_path, names, codes, testbeds=_with_the_console(root), transcripts=transcripts
+    )
+    assert result.returncode == status, result.stdout + result.stderr
+    kept = tmp_path / "output" / "lab" / "session-t-unicon"
+    assert [path.name for path in kept.iterdir()] == [f"{TRANSCRIPT}.txt"]
+    text = (kept / f"{TRANSCRIPT}.txt").read_text(encoding="utf-8")
+    assert "Password: <hidden>\n<hidden>\n% Bad secrets\n" in text
+    assert "developer" not in text
+    for secret in SECRETS:
+        assert secret not in text
+    assert logged.splitlines()[-1] == KEPT_LINE
+    assert (tmp_path / "transcripts" / f"{TRANSCRIPT}.log").read_text(encoding="utf-8") == CONSOLE_TEXT
+
+
+def test_a_session_that_cannot_keep_its_transcripts_says_so_and_exits_as_it_would_have(root, tmp_path):
+    env = {"NCV_TRANSCRIPTS": str(tmp_path / "no-such-folder")}
+    result, _, logged = _session(root, tmp_path, ["reset"], testbeds=_lab_testbed(root), extra_env=env)
+    assert result.returncode == 0
+    said = "keep_transcripts.py: stopped before every transcript was kept: FileNotFoundError"
+    assert logged.splitlines()[-1] == said
+    assert not (tmp_path / "output" / "lab" / "session-t-unicon").exists()
+
+
+def test_the_session_also_takes_the_consoles_that_only_ncv_testbed_names(root, tmp_path):
+    other = tmp_path / "other.yaml"
+    other.write_text(f"# {CONSOLE_ADDRESS}\n", encoding="utf-8")
+    result, _, logged = _session(
+        root,
+        tmp_path,
+        ["reset"],
+        testbeds=_lab_testbed(root),
+        extra_env={"NCV_TESTBED": str(other)},
+        transcripts={f"{TRANSCRIPT}.log": CONSOLE_TEXT},
+    )
+    assert result.returncode == 0
+    assert logged.splitlines()[-1] == KEPT_LINE
+
+
+def test_the_password_warning_stays_the_last_line_under_the_transcripts_line(root, tmp_path):
+    result, _, logged = _session(
+        root,
+        tmp_path,
+        ["reset"],
+        testbeds=_with_the_console(root),
+        extra_env={"T_LEAK": "1"},
+        transcripts={f"{TRANSCRIPT}.log": CONSOLE_TEXT},
+    )
+    assert result.returncode == 0
+    lines = logged.splitlines()
+    assert lines[-2] == KEPT_LINE
+    assert lines[-1].endswith(WARNING.format("output/lab/session-t.log"))
 
 
 def test_the_enable_check_runs_before_the_probe_through_the_console_testbed(root, tmp_path):
@@ -1398,7 +1500,8 @@ def test_the_probe_scans_its_log_once_through_its_exit_trap(root, tmp_path, leak
 # $T_CODES/<command>, first printing the enable password when T_LEAK is set, as a tool's error text
 # might. `ncv snapshot` copies that stage of the published capture in $T_CAPTURES, and
 # `cml_capture.py stop <file>` copies $T_PCAP to the file. What needs no lab runs for real:
-# cml_lab.py platform-os, ncv diff, check_findings.py, check_inputs.py, and bgp_pcap.py.
+# cml_lab.py platform-os, ncv diff, check_findings.py, check_inputs.py, bgp_pcap.py, and
+# keep_transcripts.py.
 LAB_PYTHON = """#!/usr/bin/env bash
 if [ "$1" = -m ]; then
   [ "$3" = snapshot ] || exec "$T_REAL_PY" "$@"
@@ -1409,7 +1512,8 @@ if [ "$1" = -m ]; then
 fi
 tool=${1##*/}
 case "$tool $2" in
-  "cml_lab.py platform-os" | "check_findings.py "* | "check_inputs.py "* | "bgp_pcap.py "*)
+  "cml_lab.py platform-os" | "check_findings.py "* | "check_inputs.py "* | "bgp_pcap.py "* | \
+"keep_transcripts.py "*)
     exec "$T_REAL_PY" "$@" ;;
 esac
 shift
@@ -1478,7 +1582,8 @@ def _live_session(root, tmp_path, codes=None, leak=False):
     session's command, from a copy of scripts/lab with the logins typed in. Every script is the
     real one: run-session.sh, probe.sh, run-second-platform.sh, and _lib.sh with lab_init and
     the exit trap it installs. Only the lab is a stand-in (LAB_PYTHON, and `ip`, `ping`,
-    `timeout`, and `sleep` on PATH). Returns (process, calls, session log, the run's log)."""
+    `timeout`, and `sleep` on PATH), and the folder of Unicon's transcripts is an empty one.
+    Returns (process, calls, session log, the run's log)."""
     clone = tmp_path / "clone"
     shutil.copytree(root / "scripts" / "lab", clone / "scripts" / "lab")
     (clone / "testbeds").mkdir()
@@ -1492,10 +1597,11 @@ def _live_session(root, tmp_path, codes=None, leak=False):
         "sleep": "#!/bin/sh\nexit 0\n",  # step 8's fixed 15 s
     }
     captures = root / "fixtures" / "lab-2026-12-19" / "second-platform-cat8000v"
+    transcripts = tmp_path / "transcripts"
+    transcripts.mkdir()
+    folders = {"T_CAPTURES": str(captures), "NCV_TRANSCRIPTS": str(transcripts)}
     leaking = {"T_LEAK": "1"} if leak else {}
-    env = _without_the_lab(
-        root, tmp_path, stand_ins, codes, NCV_STAMP="t", T_CAPTURES=str(captures), **leaking
-    )
+    env = _without_the_lab(root, tmp_path, stand_ins, codes, NCV_STAMP="t", **folders, **leaking)
     command = ["bash", str(clone / "scripts" / "lab" / "run-session.sh"), *LIVE_NAMES]
     result = subprocess.run(command, input=TYPED, capture_output=True, text=True, env=env, timeout=120)
     calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
@@ -1525,6 +1631,7 @@ def test_the_whole_session_minus_the_lab_runs_the_next_cat8000v_run_as_predicted
     assert "session t: 3 of 3 named runs ran" in session_log
     assert _row(session_log, "second-platform:cat8000v", 0).endswith(PREDICTED_EXITS_AND_FINDINGS)
     assert "where it stopped" not in session_log
+    assert session_log.splitlines()[-1] == "no console transcript of this session to keep"
     everything = result.stdout + result.stderr + session_log + run_log
     assert "a password value appears" not in everything
     for secret in SECRETS:

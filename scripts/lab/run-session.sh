@@ -68,10 +68,19 @@
 # output/lab/session-<stamp>.log: each name, its exit status and what it means, where it
 # stopped when it stopped early (the last step before what a run's exit trap adds: a capture
 # cleanup and a password warning), and where its log is; reset, remove-r3, and enable-retry write
-# into the session log. The passwords never reach a log line, and this script never traces itself. It
-# exits 0 only when every named run exited 0, 3 when it ran every name but one did not exit 0,
-# 1 when it stopped before the last name, 2 when it could not start, and 130 on Ctrl-C. Run it
-# from the WSL clone with the sandbox VPN up.
+# into the session log.
+#
+# On every way out after the login prompts, a failed check and Ctrl-C included, an exit trap runs
+# keep_transcripts.py. It keeps masked extracts of the console transcripts Unicon wrote during
+# this session in output/lab/session-<stamp>-unicon and says in one line how many it kept and
+# left out; when a login value is still in one, it keeps none. The transcripts themselves stay in
+# /tmp, where Unicon puts them (NCV_TRANSCRIPTS names another folder, for the tests). Then the
+# trap scans the session log for the passwords.
+#
+# The passwords never reach a log line, and this script never traces itself. It exits 0 only when
+# every named run exited 0, 3 when it ran every name but one did not exit 0, 1 when it stopped
+# before the last name, 2 when it could not start, and 130 on Ctrl-C. Run it from the WSL clone
+# with the sandbox VPN up.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/_lib.sh"
@@ -183,6 +192,18 @@ for name in "${names[@]}"; do [ "$name" != ssh-path ] || ssh_named=1; done
 stamp="${NCV_STAMP:-$(date +%Y%m%d-%H%M)}"
 log="output/lab/session-$stamp.log"
 mkdir -p output/lab
+began=$(date +%Y%m%dT%H%M%S)  # as Unicon stamps its transcripts; $stamp may be set from outside
+
+# On every way out from here. It changes no exit status. The testbed files are read for the
+# lab's addresses only; with none in testbeds/, the pattern itself is passed and ignored.
+session_cleanup() {
+  trap '' INT
+  "$py" "$here/keep_transcripts.py" "$began" "output/lab/session-$stamp-unicon" \
+    "${NCV_TRANSCRIPTS:-/tmp}" testbeds/*.yaml ${NCV_TESTBED:+"$NCV_TESTBED"} 2>&1 | tee -a "$log"
+  lab_warn_if_log_holds_a_password
+}
+trap session_cleanup EXIT
+
 step "session: ${names[*]}"
 step "checking the CML login once (it is also the console server's login, so a wrong one fails every run)"
 "$py" "$here/cml_lab.py" check-login 2>&1 | tee -a "$log"
@@ -209,7 +230,6 @@ if [ -n "$check_testbed" ]; then
     step "checking the enable password once on R1 and R2 through $check_testbed (disable, then enable; a wrong one could fail every run)"
     NCV_TESTBED=$check_testbed "$py" "$here/labctl.py" enable-check 2>&1 | tee -a "$log"
     if [ "${PIPESTATUS[0]}" -ne 0 ]; then
-      lab_warn_if_log_holds_a_password
       step "the enable check failed (see the lines above); nothing ran"
       exit 2
     fi
@@ -258,7 +278,6 @@ go_on_hint() {  # <index of the first name still to run>
 finish() {  # <session exit> [<index of the first name still to run>]
   print_table | tee -a "$log"
   [ $# -lt 2 ] || go_on_hint "$2" | tee -a "$log"
-  lab_warn_if_log_holds_a_password
   exit "$1"
 }
 

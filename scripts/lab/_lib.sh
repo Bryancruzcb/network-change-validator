@@ -77,8 +77,8 @@
 #   When the value of NCV_CML_PASS, NCV_LAB_PASS, or NCV_SSH_PASS is in the log, logs a step
 #   that says so and not to publish the log, without printing the value; otherwise says
 #   nothing. The scan looks for the exact value anywhere in the log, so a short or common
-#   password also matches ordinary text, and the step says that too. run-session.sh, which has
-#   no exit trap, calls it too.
+#   password also matches ordinary text, and the step says that too. run-session.sh calls it
+#   too, last in an exit trap of its own.
 # expect_exit <label> <wanted> <got>
 #   Logs "<label> exit=<got>"; when it is not the predicted exit, logs that too and sets
 #   unexpected=1. Call it after each comparison: baseline 0, change 1, restored 0.
