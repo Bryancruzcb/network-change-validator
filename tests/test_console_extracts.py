@@ -1,9 +1,11 @@
 """The console extracts of the 2026-12-19 session, `fixtures/lab-2026-12-19/console-extracts`: which
 files are published and unchanged, that no secret is in them, and what the notes say they show.
-Which step made each connect is read from the table in SOURCE.md, so the table is tested too."""
+Which step made each connect is read from the table in SOURCE.md, and each row's name is held to
+what its files show, so the table is tested too."""
 
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import datetime
 from itertools import pairwise
@@ -14,7 +16,13 @@ from test_labctl_commands import refused_transcript
 
 LAB = ("fixtures", "lab-2026-12-19")
 OPERATING_MODE = "show version | include operating mode"
+INSTALL_SUMMARY = "show install summary"
 MASKED = "Password: <hidden>"
+# The one connect of the three failed starts that passed: R1 was already in enable mode.
+PASSED = "failed-start-R1-cli-20261219T184814940.txt"
+# What `LC_ALL=C sha256sum *.txt | sha256sum` prints in the folder on Linux, first computed on the files
+# as they were on the collector. Every line was read before publishing; this holds what was read.
+CHECKSUM = "6faf628f5d9a272162e3959e17c76c686b9a093d75d9888f6f5f3ca9f8e95095"
 # The three lines the script put at the top of each file, by the file's kind.
 SESSION_HEADER = (
     "# Extract of a Unicon console transcript: the connect, Unicon's own marker lines, and the two\n"
@@ -26,13 +34,40 @@ FAILED_START_HEADER = (
     "# Unicon's own marker lines. Device output of the probe's commands is left out, and password\n"
     "# prompts are masked.\n"
 )
+POLL = ["show ip ospf neighbor", "show bgp ipv4 unicast summary"]
+LINK = ["show ip interface brief"] * 2
+CAPTURE = ["show ip ospf", "show running-config"]
+# The rows of the table in SOURCE.md, in the order the session ran the steps. For each: the
+# configuration lines its extracts show, then the first and the last command Unicon ran after the
+# two connect-time ones. `{n}` is the router's number.
+STEP_SENT = {
+    "failed start 1, 18:16": ([], []),
+    "failed start 2, 18:30": ([], []),
+    "failed start 3, 18:48": ([], []),
+    "labctl.py probe": ([], ["show ip interface brief", "show version | include Version"]),
+    "labctl.py reset": ([], ["show running-config"] * 2),
+    "labctl.py setup-ospf": (["router ospf 1", "router-id {n}.{n}.{n}.{n}"], []),
+    "labctl.py setup-bgp": (["router bgp 6500{n}", "bgp router-id {n}.{n}.{n}.{n}"], []),
+    "labctl.py setup-r3-link": (["interface Ethernet0/3", "ip address 10.1.3.1 255.255.255.0"], LINK),
+    "labctl.py wait-r3-up, before pre": ([], POLL),
+    "ncv pre": ([], CAPTURE),
+    "labctl.py r3-shut": (["interface Ethernet0/3", "shutdown"], LINK),
+    "labctl.py wait-r3-down": ([], POLL),
+    "ncv post": ([], CAPTURE),
+    "labctl.py r3-noshut": (["interface Ethernet0/3", "no shutdown"], LINK),
+    "labctl.py wait-r3-up, after the undo": ([], POLL),
+    "ncv restored": ([], CAPTURE),
+}
 
 
 @pytest.fixture(scope="module")
 def extracts(pytestconfig):
-    """{file name: text}, with the bytes of the file decoded and no line ending translated."""
+    """{file name: text}, with the bytes of the file decoded and no line ending translated. The
+    names are in the order of their characters, `R` before `f`, whatever the platform: sorted as
+    paths, Windows would put `failed-start-` first."""
     folder = pytestconfig.rootpath.joinpath(*LAB, "console-extracts")
-    return {path.name: path.read_bytes().decode("ascii") for path in sorted(folder.iterdir())}
+    names = sorted(path.name for path in folder.iterdir())
+    return {name: folder.joinpath(name).read_bytes().decode("ascii") for name in names}
 
 
 @pytest.fixture(scope="module")
@@ -53,6 +88,23 @@ def _commands(text):
     return [(datetime.strptime(when, "%Y-%m-%d %H:%M:%S,%f"), command) for when, command in ran]
 
 
+def _sent(text):
+    """What an extract shows of its step: the configuration lines kept in it, then the first and the
+    last command Unicon ran after the two connect-time ones (the same command twice if it ran one)."""
+    config = re.findall(r"^R\d\(config[^)]*\)#(.+)$", text, re.MULTILINE)
+    ran = [command for _, command in _commands(text) if command not in (OPERATING_MODE, INSTALL_SUMMARY)]
+    return config, ran[:1] + ran[-1:]
+
+
+def _stamp(name):
+    """`20261219T185211618`: when Unicon opened the transcript, as the file's name gives it."""
+    return name.removesuffix(".txt")[-18:]
+
+
+def _sha256(text):
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
 def _first_prompt(text):
     return text.split("Escape character is '^]'.\n", 1)[1].split("\n", 1)[0]
 
@@ -62,6 +114,24 @@ def test_source_md_lists_every_published_extract_once(extracts, steps):
     assert sorted(listed) == sorted(extracts)
     assert (len(_files(steps, "failed start")), len(_files(steps, "labctl.py"))) == (6, 14)
     assert (len(_files(steps, "ncv")), len(listed)) == (9, 29)
+
+
+def test_the_table_names_each_step_by_what_its_connects_sent_and_in_the_order_they_ran(extracts, steps):
+    """A row's name is held to its files, so two rows cannot swap names or files unseen. The third
+    failed start's R1 passed and ran the probe's commands. A poll's extract keeps the first row of
+    R1's OSPF neighbors: it is R3's in both polls that waited for R3, and not after the shutdown."""
+    assert list(steps) == list(STEP_SENT)
+    listed = [name for names in steps.values() for name in names]
+    assert listed == sorted(listed, key=_stamp)
+    for step, names in steps.items():
+        for name in names:
+            config, ran = STEP_SENT["labctl.py probe" if name == PASSED else step]
+            number = name.removeprefix("failed-start-")[1]
+            assert _sent(extracts[name]) == ([line.format(n=number) for line in config], ran), name
+            if step.startswith("failed start"):
+                assert step[-5:].replace(":", "") == _stamp(name)[9:13], name
+            if ran == POLL:
+                assert ("\n3.3.3.3 " in extracts[name]) == step.startswith("labctl.py wait-r3-up"), name
 
 
 def test_each_extract_names_its_own_transcript_and_router(extracts):
@@ -80,6 +150,8 @@ def test_the_extracts_keep_their_bytes_on_every_checkout(extracts):
     texts = extracts.values()
     # Files, lines, and bytes. SOURCE.md gives the first two.
     assert (len(texts), sum(text.count("\n") for text in texts), sum(map(len, texts))) == (29, 1392, 102007)
+    # A change that keeps every length, such as one digit of a time, shows here only.
+    assert _sha256("".join(f"{_sha256(text)}  {name}\n" for name, text in extracts.items())) == CHECKSUM
 
 
 def test_no_extract_holds_a_password_or_anything_the_sanitizer_would_remove(root, extracts):
@@ -142,10 +214,9 @@ def test_the_five_refused_connects_are_the_ones_labctl_reads_as_a_refused_passwo
     password prompt."""
     enable_refused = _load_script(root, "labctl.py").enable_refused
     failed = _files(steps, "failed start")
-    passed = "failed-start-R1-cli-20261219T184814940.txt"
-    assert [name for name in extracts if enable_refused(extracts[name])] == sorted(set(failed) - {passed})
+    assert [name for name in extracts if enable_refused(extracts[name])] == sorted(set(failed) - {PASSED})
     for name in failed:
-        if name == passed:
+        if name == PASSED:
             assert _first_prompt(extracts[name]) == "R1#" and MASKED not in extracts[name]
         else:
             assert _first_prompt(extracts[name]).endswith(">")

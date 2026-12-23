@@ -237,7 +237,10 @@ the addresses are ones this repository already names. The full transcripts were 
 nine ncv connects met and typed (above), the five refused connects under "Environment", how long
 after the shutdown ncv read R1 and R3 (step 6 of the run), and, in `scripts/lab/README.md`, that
 21 of the session's 23 connects found the console in enable mode and one was asked for the
-password.
+password. Each row of the table is held to what its files show the step sent, and the rows to
+the order the steps ran. The test also holds one checksum of the 29 files, the one
+`LC_ALL=C sha256sum *.txt | sha256sum` prints in that folder on Linux, so a later change to any
+byte of them fails it.
 
 ## What was sanitized
 
