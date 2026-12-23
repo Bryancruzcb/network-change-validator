@@ -246,8 +246,9 @@ def test_a_rule_that_names_no_status_gives_no_v_oper_for_a_down_interface():
     assert evaluate(_status_intent(None), _status("up"), _status("down")) == []
 
 
-# How a V_OPER reason ends when the post record holds `enabled`, the admin state Genie read. The
-# records are built here: no published capture holds the field.
+# How a V_OPER reason ends when the post record holds `enabled`, the admin state a collector read. The
+# records are built here. The captures of 2026-12-22 and the SR Linux ones of 2026-12-23 hold the field
+# too, and tests/test_lab_evidence.py and tests/test_srlinux_evidence.py replay the reasons they give.
 MARKED_DOWN = "; the post snapshot marks it administratively down or deleted"
 NOT_MARKED_DOWN = "; the post snapshot does not mark it administratively down"
 

@@ -684,8 +684,8 @@ def test_the_interface_note_holds_interface_names_and_status_text_and_no_config_
 
 
 def _fixture_runs():
-    """(intent, snapshot directories) for the demo, every published run in the Cisco sandbox, and the
-    SR Linux one."""
+    """(intent, snapshot directories) for the demo, every published run in the Cisco sandbox, and every
+    run of the SR Linux lab."""
     runs = [(ROOT / "intents" / "demo.yaml", [ROOT / "fixtures" / "pre", ROOT / "fixtures" / "post"])]
     for pre in sorted((ROOT / "fixtures").glob("lab-*/*/pre")):
         run = pre.parent
@@ -695,9 +695,16 @@ def _fixture_runs():
                 [run / c for c in ("pre", "post", "restored") if (run / c).is_dir()],
             )
         )
-    srl = ROOT / "fixtures" / "srlinux-2026-12-23"
-    runs.append((srl / "intent-srlinux.yaml", [srl / c for c in ("pre", "post", "restored")]))
+    for srl in sorted((ROOT / "fixtures").glob("srlinux-*")):
+        runs.append((srl / "intent-srlinux.yaml", [srl / c for c in ("pre", "post", "restored")]))
     return runs
+
+
+def test_the_two_laws_below_read_every_published_run():
+    """A published run is a folder under fixtures/ whose pre/ holds a SOURCE.json, whatever lab it is
+    from. One that _fixture_runs does not find would pass both laws by in silence."""
+    read = {captures[0] for _, captures in _fixture_runs()[1:]}
+    assert read == {path.parent for path in (ROOT / "fixtures").rglob("pre/SOURCE.json")}
 
 
 def _ids():

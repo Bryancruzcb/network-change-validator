@@ -229,8 +229,8 @@ def test_live_md_says_how_long_a_router_took_to_read(root):
 
 
 def test_the_files_beside_the_captures_hold_the_rules_and_lines_of_the_labs_folder(root):
-    """Only the header comments were changed when the two were copied. This changes when a next run's file
-    is deliberately changed: the recorded copies stay as made."""
+    """Only comments were changed when the two were copied, and SOURCE.md says which. This changes when a
+    next run's file is deliberately changed: the recorded copies stay as made."""
     recorded, upcoming = (
         [
             line
