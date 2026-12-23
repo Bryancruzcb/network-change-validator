@@ -54,7 +54,27 @@
         "remote_as": 65002
       },
       "why": "required BGP neighbor 1.1.1.2 must be Established in vrf NCV with remote AS 65002",
-      "action": "inspect the peer session, its vrf, and its remote AS in the lab"
+      "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+      "why_parts": [
+        {
+          "words": "required BGP neighbor "
+        },
+        {
+          "value": "1.1.1.2"
+        },
+        {
+          "words": " must be Established in vrf "
+        },
+        {
+          "value": "NCV"
+        },
+        {
+          "words": " with remote AS "
+        },
+        {
+          "value": "65002"
+        }
+      ]
     },
     {
       "policy_id": "V_ADJ",
@@ -69,7 +89,27 @@
         "remote_as": 65001
       },
       "why": "required BGP neighbor 1.1.1.1 must be Established in vrf NCV with remote AS 65001",
-      "action": "inspect the peer session, its vrf, and its remote AS in the lab"
+      "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+      "why_parts": [
+        {
+          "words": "required BGP neighbor "
+        },
+        {
+          "value": "1.1.1.1"
+        },
+        {
+          "words": " must be Established in vrf "
+        },
+        {
+          "value": "NCV"
+        },
+        {
+          "words": " with remote AS "
+        },
+        {
+          "value": "65001"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -78,7 +118,27 @@
       "before": "connected",
       "after": null,
       "why": "required prefix 1.1.1.0/24 missing from R1 vrf NCV",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "1.1.1.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "NCV"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -87,7 +147,27 @@
       "before": "bgp",
       "after": null,
       "why": "required prefix 172.16.102.0/24 missing from R1 vrf NCV",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "172.16.102.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "NCV"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -96,7 +176,27 @@
       "before": "bgp",
       "after": null,
       "why": "required prefix 172.16.101.0/24 missing from R2 vrf NCV",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "172.16.101.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R2"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "NCV"
+        }
+      ]
     }
   ]
 }

@@ -47,7 +47,27 @@
         "remote_as": 65002
       },
       "why": "required BGP neighbor 1.1.1.2 must be Established in vrf default with remote AS 65002",
-      "action": "inspect the peer session, its vrf, and its remote AS in the lab"
+      "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+      "why_parts": [
+        {
+          "words": "required BGP neighbor "
+        },
+        {
+          "value": "1.1.1.2"
+        },
+        {
+          "words": " must be Established in vrf "
+        },
+        {
+          "value": "default"
+        },
+        {
+          "words": " with remote AS "
+        },
+        {
+          "value": "65002"
+        }
+      ]
     },
     {
       "policy_id": "V_ADJ",
@@ -64,7 +84,27 @@
         "remote_as": 65001
       },
       "why": "required BGP neighbor 1.1.1.1 must be Established in vrf default with remote AS 65001",
-      "action": "inspect the peer session, its vrf, and its remote AS in the lab"
+      "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+      "why_parts": [
+        {
+          "words": "required BGP neighbor "
+        },
+        {
+          "value": "1.1.1.1"
+        },
+        {
+          "words": " must be Established in vrf "
+        },
+        {
+          "value": "default"
+        },
+        {
+          "words": " with remote AS "
+        },
+        {
+          "value": "65001"
+        }
+      ]
     }
   ]
 }

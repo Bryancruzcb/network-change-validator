@@ -72,11 +72,11 @@ python3 -m ncv diff fixtures/pre fixtures/pre --intent intents/demo.yaml --repor
 # exit 0, zero findings
 ```
 
-Below is the report `ncv` wrote for the failing pair (also
-[docs/artifacts/demo-report.md](docs/artifacts/demo-report.md)). Each value it read from the
-intent or a snapshot is a code span: the intent id in the title, each device, each value a
-reason quotes, and each name and status in the notes. Each path is one code span too, because
-a path can hold a name it read. The rest is its own words, as plain text:
+Below is the report `ncv` wrote for the failing pair, as the file holds it (also
+[docs/artifacts/demo-report.md](docs/artifacts/demo-report.md)). Each policy id is a code span,
+and so is each value it read from the intent or a snapshot: the intent id in the title, each
+device, each name in a path, each value a reason quotes, and each name and status in the notes.
+The rest is its own words, as plain text:
 
 ```markdown
 # Change validation — `demo-campus-core`
@@ -85,15 +85,15 @@ Findings: **9**
 
 | policy | device | path | why |
 |---|---|---|---|
-| V_ADJ | `r1` | `ospf.neighbors.10.0.12.2` | required OSPF neighbor `10.0.12.2` must be FULL on `GigabitEthernet0/1` |
-| V_ADJ | `r2` | `ospf.neighbors.10.0.12.1` | required OSPF neighbor `10.0.12.1` must be FULL on `GigabitEthernet0/1` |
-| V_ADJ | `r1` | `bgp.neighbors.203.0.113.1` | required BGP neighbor `203.0.113.1` must be Established in vrf `default` with remote AS `65100` |
-| V_ROUTE | `r1` | `routing.vrfs.default.routes.10.20.0.0/24` | required prefix `10.20.0.0/24` missing from `r1` vrf `default` |
-| V_ROUTE | `r2` | `routing.vrfs.default.routes.10.10.0.0/24` | required prefix `10.10.0.0/24` missing from `r2` vrf `default` |
-| V_ERR | `r1` | `interface.GigabitEthernet0/1.counters` | `GigabitEthernet0/1` errors in_errors=`42` (max `10`), crc=`9` (max `5`) |
-| V_OPER | `r2` | `interface.GigabitEthernet0/1.oper_status` | `GigabitEthernet0/1` must be `up`, is `down` |
-| V_DRIFT | `r1` | `config.running.must_include` | required line missing: `ntp server 192.0.2.1` |
-| V_DRIFT | `r1` | `config.running.must_absent` | forbidden line present: `username leftover privilege 15` |
+| `V_ADJ` | `r1` | ospf.neighbors.`10.0.12.2` | required OSPF neighbor `10.0.12.2` must be FULL on `GigabitEthernet0/1` |
+| `V_ADJ` | `r2` | ospf.neighbors.`10.0.12.1` | required OSPF neighbor `10.0.12.1` must be FULL on `GigabitEthernet0/1` |
+| `V_ADJ` | `r1` | bgp.neighbors.`203.0.113.1` | required BGP neighbor `203.0.113.1` must be Established in vrf `default` with remote AS `65100` |
+| `V_ROUTE` | `r1` | routing.vrfs.`default`.routes.`10.20.0.0/24` | required prefix `10.20.0.0/24` missing from `r1` vrf `default` |
+| `V_ROUTE` | `r2` | routing.vrfs.`default`.routes.`10.10.0.0/24` | required prefix `10.10.0.0/24` missing from `r2` vrf `default` |
+| `V_ERR` | `r1` | interface.`GigabitEthernet0/1`.counters | `GigabitEthernet0/1` errors in_errors=`42` (max `10`), crc=`9` (max `5`) |
+| `V_OPER` | `r2` | interface.`GigabitEthernet0/1`.oper_status | `GigabitEthernet0/1` must be `up`, is `down` |
+| `V_DRIFT` | `r1` | config.running.must_include | required line missing: `ntp server 192.0.2.1` |
+| `V_DRIFT` | `r1` | config.running.must_absent | forbidden line present: `username leftover privilege 15` |
 
 Not checked by this intent (not findings, and not a complete list):
 
@@ -123,9 +123,20 @@ snapshots beside it. From [docs/artifacts/demo-report.json](docs/artifacts/demo-
     "remote_as": 65100
   },
   "why": "required BGP neighbor 203.0.113.1 must be Established in vrf default with remote AS 65100",
-  "action": "inspect the peer session, its vrf, and its remote AS in the lab"
+  "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+  "why_parts": [
+    { "words": "required BGP neighbor " },
+    { "value": "203.0.113.1" },
+    { "words": " must be Established in vrf " },
+    { "value": "default" },
+    { "words": " with remote AS " },
+    { "value": "65100" }
+  ]
 }
 ```
+
+`why_parts` is `why` in pieces, in order: `words` is `ncv`'s own wording, and `value` is text it
+read, always as a string. Joined, the pieces spell `why`.
 
 Exit codes: **0** = no findings / successful snapshot; **1** = policy findings;
 **2** = invalid arguments, unreadable/malformed input, collection failure, or output error.
@@ -139,7 +150,9 @@ the new `report.md` beside the previous `report.json`: the put-back failing too,
 on Windows gave when another handle had opened the new `report.md`, and a run killed or
 interrupted between the two renames. A previous `report.md` that cannot be read stops the run
 before either rename. No report is left empty or cut short. A report that is a symbolic link is
-replaced by a plain file, and the file it points to is left as it was.
+replaced by a plain file, and the file it points to is left as it was. A `report.md` that is a
+symbolic link to a file that is not there counts as no previous report: if the last rename fails,
+the new `report.md` is removed, and that link is not put back.
 
 Both reports record the JSON format version and the `ncv` version that wrote them.
 `python3 -m ncv --version` prints the same version (`0.1.0` today).
@@ -210,12 +223,12 @@ Every wording of a "not compared" line, by the note and by the snapshot that lac
   entry there is `null`, with `in_pre` and `in_post` saying whether each snapshot holds its
   data. Both are `{}` when every intent device was compared.
 
-The last two keys and `counters_rule` were added without a change to the report format
-version, which stays 1: a reader that does not know a key can skip it. `report.md` lists the
-first 20 unlisted devices and the first 20 interfaces of each device, and says how many more
-there are. The config note gives counts and never the lines, because a changed line can hold
-a secret. The interface note gives interface names and status words, which a `V_OPER`
-finding prints too.
+The last two keys, `counters_rule`, and each finding's `why_parts` were added without a change
+to the report format version, which stays 1: a reader that does not know a key can skip it.
+`report.md` lists the first 20 unlisted devices and the first 20 interfaces of each device, and
+says how many more there are. The config note gives counts and never the lines, because a changed
+line can hold a secret. The interface note gives interface names and status words, which a
+`V_OPER` finding prints too.
 
 The config count compares lines with their leading and trailing spaces trimmed, keeps duplicates,
 and ignores order. It skips three kinds of line: blank lines, lines that start with `!`, and
@@ -276,24 +289,33 @@ What the interface note cannot see:
 - The published captures are IOS XE and IOS only, and they hold `up` and `down` only. What
   other platforms report is not known here.
 - `report.md` does not show every value exactly; `report.json` holds the exact one. A
-  control or invisible character becomes a space, spaces at the ends are dropped, and a run
-  of more than 32 backticks is cut to 32. So two names or two statuses that differ only in
-  spaces at the ends or in an invisible character read the same, and a listed line can read
-  ``was `up`, is `up` ``. A value with nothing left to show reads `(blank name)` or
-  `(blank)`, as plain text, in the title, the table, and the notes. A status that holds the
-  note's own words, such as `not reported`, still reads apart from them: the status is a
-  code span and the note's words are not.
-- Every value that has something to show is a code span in `report.md`, so on GitHub it shows
-  as the text it holds. A name such as `@name`, `#1`, `$x$`, or `[ ] x` does not become a
-  mention, an issue link, math, or a checkbox, and a URL does not become a link. This was tried
-  through GitHub's Markdown API with made-up values on 2026-12-20: 58 values, then 122 more, in
-  both of the API's modes (plain Markdown, and GitHub Flavored Markdown with a repository as
-  context). Each value stayed inside its code span, and the title, the table, and the lists
-  kept their shape. The one exception was a run of 80 or more backticks: GitHub reads no code
-  span fence longer than 80 backticks. So ncv cuts a run of more than 32 backticks to 32. In
-  the GitHub Flavored mode, a code span that holds a colour such as `#0969DA` shows a small
-  colour swatch after it. The swatch is not a link or a mention. The API is not a page GitHub
-  serves, so a file view or a job summary was not tried this way.
+  control or invisible format character becomes a space, and spaces at the ends are dropped. So
+  two names or two statuses that differ only in spaces at the ends or in which of those
+  characters they hold read the same, and a listed line can read ``was `up`, is `up` ``. A
+  value with nothing left to show reads `(blank name)` or `(blank)`, as plain text, in the
+  title, the table, and the notes. So does a value made only of characters that Unicode lists
+  to be shown as nothing (its Default_Ignorable_Code_Point property, with the Hangul fillers and
+  the variation selectors among them) or of the blank Braille pattern, U+2800. A name that
+  holds one of these beside a character that shows is written as it is, so it can look the same
+  as the name without it. A status that holds the note's own words, such as `not reported`,
+  still reads apart from them: the status is a code span and the note's words are not.
+- Every value that has something to show is code in `report.md`, so on GitHub it shows as the
+  text it holds. A name such as `@name`, `#1`, `$x$`, or `[ ] x` does not become a mention, an
+  issue link, math, or a checkbox, and a URL does not become a link. A value is one code span,
+  with one exception. GitHub reads no code span fence longer than 80 backticks, so ncv writes a
+  run of more than 32 backticks in an HTML `<code>` element, each backtick as `&#96;`, between
+  the code spans of the text around it. A renderer that does not take HTML would show those
+  tags as text.
+- What GitHub makes of these values was tried through its Markdown API with made-up values, in
+  both of the API's modes: plain Markdown, and GitHub Flavored Markdown with a repository as
+  context. On 2026-12-20 it was 58 values, then 122 more, when a longer run of backticks was
+  still cut to 32: each stayed inside its code span, and the title, the table, and the lists
+  kept their shape. On 2026-12-22 it was six reports holding 41 values, nine with a run of more
+  than 32 backticks and three that show nothing: every value that shows was code holding its
+  whole text, and no link and no math came out. In the GitHub Flavored mode, a code span that
+  holds a colour such as `#0969DA` shows a small colour swatch after it. The swatch is not a
+  link or a mention. The API is not a page GitHub serves, so a file view or a job summary was
+  not tried this way.
 
 The section is not a list of everything ncv leaves out. The OSPF DR and BDR roles and the BGP
 TCP ports in the live-lab notes below are two things no part of a report covers.

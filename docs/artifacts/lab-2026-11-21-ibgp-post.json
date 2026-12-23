@@ -43,7 +43,21 @@
       },
       "after": null,
       "why": "required OSPF neighbor 2.2.2.2 must be FULL on Ethernet0/1",
-      "action": "inspect peer state and interface configuration in the lab"
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "2.2.2.2"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "Ethernet0/1"
+        }
+      ]
     },
     {
       "policy_id": "V_ADJ",
@@ -58,7 +72,21 @@
         "interface": "Ethernet0/1"
       },
       "why": "required OSPF neighbor 1.1.1.1 must be FULL on Ethernet0/1",
-      "action": "inspect peer state and interface configuration in the lab"
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "1.1.1.1"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "Ethernet0/1"
+        }
+      ]
     },
     {
       "policy_id": "V_ADJ",
@@ -73,7 +101,27 @@
         "remote_as": 65010
       },
       "why": "required BGP neighbor 10.255.255.2 must be Established in vrf default with remote AS 65010",
-      "action": "inspect the peer session, its vrf, and its remote AS in the lab"
+      "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+      "why_parts": [
+        {
+          "words": "required BGP neighbor "
+        },
+        {
+          "value": "10.255.255.2"
+        },
+        {
+          "words": " must be Established in vrf "
+        },
+        {
+          "value": "default"
+        },
+        {
+          "words": " with remote AS "
+        },
+        {
+          "value": "65010"
+        }
+      ]
     },
     {
       "policy_id": "V_ADJ",
@@ -88,7 +136,27 @@
         "remote_as": 65010
       },
       "why": "required BGP neighbor 10.255.255.1 must be Established in vrf default with remote AS 65010",
-      "action": "inspect the peer session, its vrf, and its remote AS in the lab"
+      "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+      "why_parts": [
+        {
+          "words": "required BGP neighbor "
+        },
+        {
+          "value": "10.255.255.1"
+        },
+        {
+          "words": " must be Established in vrf "
+        },
+        {
+          "value": "default"
+        },
+        {
+          "words": " with remote AS "
+        },
+        {
+          "value": "65010"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -97,7 +165,27 @@
       "before": "ospf",
       "after": null,
       "why": "required prefix 10.255.255.2/32 missing from R1 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "10.255.255.2/32"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -106,7 +194,27 @@
       "before": "bgp",
       "after": null,
       "why": "required prefix 172.16.2.0/24 missing from R1 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "172.16.2.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -115,7 +223,27 @@
       "before": "ospf",
       "after": null,
       "why": "required prefix 10.255.255.1/32 missing from R2 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "10.255.255.1/32"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R2"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -124,7 +252,27 @@
       "before": "bgp",
       "after": null,
       "why": "required prefix 172.16.1.0/24 missing from R2 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "172.16.1.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R2"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     }
   ]
 }

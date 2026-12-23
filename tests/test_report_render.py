@@ -7,10 +7,11 @@ cells, the "Not checked" section has three top-level items and one nested item p
 interface, and no captured text becomes a heading, a code block, HTML, a link, emphasis,
 strikethrough, or an ordered list.
 
-Every value ncv read is one code span, and ncv's own words are text. So each item, cell, and the
-title is checked token by token: its kinds in order, and the text of each. A value reads as the
-captured text kept to one line, with each run of more than 32 backticks cut to 32 and spaces around
-it dropped. A value with nothing left reads `(blank name)` or `(blank)`, as text.
+Every value ncv read is code, and ncv's own words are text. A value is one code span, unless it
+holds a run of more than 32 backticks: each such run is an HTML <code> element between the code
+spans of the text around it. So each item, cell, and the title is checked token by token: its kinds
+in order, and the text of each. A value reads as the captured text kept to one line, with spaces
+around it dropped. A value with nothing to show reads `(blank name)` or `(blank)`, as text.
 
 GitHub's own reading, which no test here can run, was tried through its Markdown API with made-up
 values; the README says what it showed.
@@ -19,15 +20,15 @@ values; the README says what it showed.
 from __future__ import annotations
 
 import os
-import re
 import unicodedata
 from typing import Any
 
 import pytest
+import second_reading as second
 
 from ncv import __version__
 from ncv.intent import Intent, InterfaceRule
-from ncv.policy import Finding, Words, evaluate
+from ncv.policy import Finding, Part, Words, evaluate
 from ncv.report import MAX_BACKTICK_RUN, REPORT_VERSION, report_texts
 from ncv.unchecked import (
     ConfigChange,
@@ -49,6 +50,18 @@ except ImportError:
     pytest.skip("markdown-it-py is not installed: pip install -e '.[dev]'", allow_module_level=True)
 
 PARSER = MarkdownIt("commonmark").enable(["table", "strikethrough"])
+
+# Texts that only the writer's own rules for a long run of backticks and for a value that shows
+# nothing meet. GitHub's limit of 80 for a fence is not one markdown-it-py has.
+LONG_RUNS = [
+    "`" * 33,
+    f"R{'`' * 81}1",
+    f"{'`' * 33} {'`' * 33}",
+    f"a {'`' * 40} b",
+    f"`a`{'`' * 40}|{'`' * 32}",
+    f"@octocat {'`' * 100}<b>",
+]
+SHOWS_NOTHING = ["\u3164", "\u2800", "\ufe0f \u3164", "a\u3164", "\u2800`"]
 
 # Block tokens a report may hold. Anything else, a fence, a code block, an HTML block, a rule, a
 # quote, or an ordered list, would come from captured text.
@@ -133,6 +146,8 @@ HOSTILE = [
     "~~x~~",
     "O'Brien",
     "'a' \"b\"",
+    *LONG_RUNS,
+    *SHOWS_NOTHING,
 ]
 TEXTS = HOSTILE
 
@@ -252,30 +267,32 @@ def _spaced(text: str) -> str:
 
 
 def _visible(text: str) -> str:
-    """A value as a reader should see it inside its code span: one line, each run of more than
-    MAX_BACKTICK_RUN backticks cut to that many, ends trimmed."""
-    return re.sub(f"`{{{MAX_BACKTICK_RUN + 1},}}", "`" * MAX_BACKTICK_RUN, _spaced(text)).strip()
+    """A value as a reader should see it: one line, ends trimmed, and nothing at all when no
+    character left in it shows. The second reading says which show nothing, apart from ncv."""
+    shown = _spaced(text).strip()
+    return "" if all(second._shows_nothing(char) for char in shown) else shown
 
 
-# What a renderer makes of one item, cell, or title: its inline tokens as (kind, text), with text
-# that sits side by side joined into one.
+# What a renderer makes of one item, cell, or title: its inline tokens as (kind, text). Pieces of
+# text side by side are joined into one, and so are pieces of code: ncv writes no two values side by
+# side, so code that touches is one value.
 Read = list[tuple[str, str]]
 
 
 def _joined(pieces: Read) -> Read:
     out: Read = []
     for kind, text in pieces:
-        if out and kind == "text" and out[-1][0] == "text":
-            out[-1] = ("text", out[-1][1] + text)
+        if out and kind in ("text", "code") and out[-1][0] == kind:
+            out[-1] = (kind, out[-1][1] + text)
         else:
             out.append((kind, text))
     return out
 
 
 def _value(text: str, blank: str) -> Read:
-    """A value ncv read: one code span, or its placeholder as text when nothing is left."""
+    """A value ncv read: code, or its placeholder as text when it shows nothing."""
     shown = _visible(text)
-    return [("code_inline", shown)] if shown else [("text", blank)]
+    return [("code", shown)] if shown else [("text", blank)]
 
 
 def _words(text: str) -> Read:
@@ -294,17 +311,23 @@ def _line(*pieces: Read) -> Read:
     return _joined([piece for read in pieces for piece in read])
 
 
+def _parts(parts: tuple[Part, ...]) -> Read:
+    """A path or a reason: ncv's words as text, and each part it read as code."""
+    return _line(
+        *(
+            _words(_spaced(part.text)) if isinstance(part, Words) else _value(part, "(blank)")
+            for part in parts
+        )
+    )
+
+
 def _cells(finding: Finding) -> list[Read]:
-    """The four cells of a finding's row. Each part of its reason that ncv read is a code span."""
-    why = [
-        _words(_spaced(part.text)) if isinstance(part, Words) else _value(part, "(blank)")
-        for part in finding.why_parts or (finding.why,)
-    ]
+    """The four cells of a finding's row."""
     return [
-        _words(finding.policy_id),
+        [("code", finding.policy_id)],
         _value(finding.device, "(blank name)"),
-        _value(finding.path, "(blank)"),
-        _line(*why),
+        _parts(finding.path_parts),
+        _parts(finding.why_parts),
     ]
 
 
@@ -427,9 +450,26 @@ def _not_compared(text: str) -> tuple[str, list, list[tuple[int, Read | None]]]:
 
 def _inline(token: Any) -> Read:
     """An inline token's children as (kind, text). An escape or entity the parser keeps as its own
-    token reads as text."""
-    kinds = {"text_special": "text"}
-    return _joined([(kinds.get(child.type, child.type), child.content) for child in token.children])
+    token reads as text. A code span is `code`, and so is the one HTML element ncv writes: a <code>
+    that holds a run of more than MAX_BACKTICK_RUN backticks and nothing else. Any other HTML keeps
+    its own kind, which no test expects, and a <code> that holds anything else fails here."""
+    kinds = {"text_special": "text", "code_inline": "code"}
+    read: Read = []
+    element: str | None = None
+    for child in token.children:
+        if element is None and (child.type, child.content) == ("html_inline", "<code>"):
+            element = ""
+        elif element is None:
+            read.append((kinds.get(child.type, child.type), child.content))
+        elif (child.type, child.content) == ("html_inline", "</code>"):
+            assert set(element) == {"`"} and len(element) > MAX_BACKTICK_RUN, element
+            read.append(("code", element))
+            element = None
+        else:
+            assert kinds.get(child.type, child.type) == "text", (child.type, child.content)
+            element += child.content
+    assert element is None, "a <code> element is left open"
+    return _joined(read)
 
 
 def _text(read: Read) -> str:
@@ -584,11 +624,51 @@ def test_the_parser_turns_markup_into_tokens_these_tests_refuse():
     assert {text: kind in made[text] for text, kind in expected.items()} == dict.fromkeys(expected, True)
 
 
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        pytest.param("<code>x</code>", id="text"),
+        pytest.param(f"<code>x{'&#96;' * 33}</code>", id="text-beside-a-long-run"),
+        pytest.param(f"<code>{'&#96;' * 32}</code>", id="a-run-a-code-span-would-hold"),
+        pytest.param("<code></code>", id="nothing"),
+        pytest.param(f"<code>{'&#96;' * 33}", id="left-open"),
+        pytest.param(f"<code>{'&#96;' * 33}<b></code>", id="another-tag-inside"),
+        pytest.param(f"<code>*{'&#96;' * 33}*</code>", id="emphasis-inside"),
+    ],
+)
+def test_the_reader_refuses_a_code_element_that_holds_anything_but_a_long_run(markdown):
+    """ncv writes one HTML element, and the reader takes that one only."""
+    long = "&#96;" * 33
+    (token,) = (t for t in PARSER.parse(f"- `a`<code>{long}</code>`b`\n") if t.type == "inline")
+    assert _inline(token) == [("code", f"a{'`' * 33}b")]
+    (token,) = (t for t in PARSER.parse(f"- {markdown}\n") if t.type == "inline")
+    with pytest.raises(AssertionError):
+        _inline(token)
+
+
+def test_the_reader_keeps_the_kind_of_any_other_html():
+    (token,) = (t for t in PARSER.parse(f"- <b>x</b></code><CODE>{'&#96;' * 33}\n") if t.type == "inline")
+    kinds = [kind for kind, _ in _inline(token)]
+    assert kinds == ["html_inline", "text", "html_inline", "html_inline", "html_inline", "text"]
+
+
 def _crowded(texts: list[str]) -> tuple[str, list, list[tuple[int, Read | None]]]:
     """One report with each text as an unlisted device, an intent device in both per-device notes,
-    an interface name, a status on each side, and the device, path, and why of a finding. Every
-    other text's device was compared, and the rest say which snapshot lacks their data."""
-    findings = [Finding("V_OPER", text, text, None, None, text, "look") for text in texts]
+    an interface name, a status on each side, and in a finding its device, a name in its path, and
+    two values in its reason, with markup of ncv's own words right beside each. Every other text's
+    device was compared, and the rest say which snapshot lacks their data."""
+    findings = [
+        Finding(
+            "V_OPER",
+            text,
+            (Words("interface."), text, Words(".oper_status")),
+            None,
+            None,
+            (Words("in_errors_"), text, Words("_ *a_b* _"), text, Words("*_|")),
+            "look",
+        )
+        for text in texts
+    ]
     config: list = []
     interfaces: list = []
     items: list[tuple[int, Read | None]] = [(1, None), *((2, _name(text)) for text in texts), (1, None)]

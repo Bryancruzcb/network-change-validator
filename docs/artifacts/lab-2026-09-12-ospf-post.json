@@ -51,7 +51,21 @@
       },
       "after": null,
       "why": "required OSPF neighbor 2.2.2.2 must be FULL on Ethernet0/1",
-      "action": "inspect peer state and interface configuration in the lab"
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "2.2.2.2"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "Ethernet0/1"
+        }
+      ]
     },
     {
       "policy_id": "V_ADJ",
@@ -63,7 +77,21 @@
       },
       "after": null,
       "why": "required OSPF neighbor 1.1.1.1 must be FULL on Ethernet0/1",
-      "action": "inspect peer state and interface configuration in the lab"
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "1.1.1.1"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "Ethernet0/1"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -72,7 +100,27 @@
       "before": "static",
       "after": null,
       "why": "required prefix 20.20.20.0/24 missing from R1 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "20.20.20.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -81,7 +129,27 @@
       "before": "connected",
       "after": null,
       "why": "required prefix 1.1.1.0/24 missing from R1 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "1.1.1.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     }
   ]
 }

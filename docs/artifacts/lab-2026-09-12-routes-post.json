@@ -47,7 +47,27 @@
       "before": "static",
       "after": null,
       "why": "required prefix 20.20.20.0/24 missing from R1 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "20.20.20.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -56,7 +76,27 @@
       "before": "connected",
       "after": null,
       "why": "required prefix 1.1.1.0/24 missing from R1 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "1.1.1.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "R1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     }
   ]
 }

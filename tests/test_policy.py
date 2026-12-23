@@ -198,12 +198,15 @@ def test_an_interface_in_the_other_state_is_a_finding(wanted, captured):
         Finding(
             policy_id="V_OPER",
             device="r1",
-            path=STATUS_PATH,
+            path_parts=(Words("interface."), IFACE, Words(".oper_status")),
             before=wanted,
             after=captured,
-            why=f"{IFACE} must be {wanted}, is {captured}",
+            why_parts=(IFACE, Words(" must be "), wanted, Words(", is "), captured),
             action=STATUS_ACTION,
         )
+    ]
+    assert [(f.path, f.why) for f in findings] == [
+        (STATUS_PATH, f"{IFACE} must be {wanted}, is {captured}"),
     ]
 
 
@@ -834,16 +837,30 @@ def test_the_policy_ids_are_the_five_in_the_order_ncv_checks_them():
     assert policy.POLICY_IDS == ("V_ADJ", "V_ROUTE", "V_ERR", "V_OPER", "V_DRIFT")
 
 
+PLAIN = {
+    "policy_id": "V_OPER",
+    "device": "r1",
+    "path_parts": (Words("path"),),
+    "before": None,
+    "after": None,
+    "why_parts": (Words("why"),),
+    "action": "look",
+}
+
+
+def _finding(**fields):
+    """A finding of plain fields, with the ones given in their place."""
+    return Finding(**{**PLAIN, **fields})
+
+
 @pytest.mark.parametrize("policy_id", ["V_NOPE", "v_oper", "V_OPER ", "", None])
 def test_a_finding_refuses_a_policy_id_that_is_not_one_of_the_five(policy_id):
     with pytest.raises(ValueError, match="unknown policy id"):
-        Finding(policy_id, "r1", "path", None, None, "why", "action")
+        _finding(policy_id=policy_id)
 
 
 def test_a_finding_takes_each_of_the_five_policy_ids():
-    assert [
-        Finding(p, "r1", "path", None, None, "why", "action").policy_id for p in policy.POLICY_IDS
-    ] == list(policy.POLICY_IDS)
+    assert [_finding(policy_id=p).policy_id for p in policy.POLICY_IDS] == list(policy.POLICY_IDS)
 
 
 # Snapshots built in code with shapes the loader refuses: a section that is null or a list, and a
@@ -1212,11 +1229,40 @@ def _shape(finding):
     return tuple(part.text if isinstance(part, Words) else None for part in finding.why_parts)
 
 
+# Every shape a finding's path takes, with `{}` for a name ncv read. The rest is ncv's own words.
+PATH_SHAPES = {
+    "devices",
+    "ospf.neighbors.{}",
+    "ospf.interfaces.{}.neighbors.{}",
+    "ospf.interfaces.*.neighbors.{}",
+    "bgp.neighbors.{}",
+    "bgp.vrfs.{}.neighbors.{}",
+    "routing.vrfs.{}.routes.{}",
+    "routing.vrfs.{}.routes.{}.protocol",
+    "interface.{}.counters",
+    "interface.{}.oper_status",
+    "config.running",
+    "config.running.must_include",
+    "config.running.must_absent",
+}
+
+
+def _path_shape(finding):
+    return "".join(part.text if isinstance(part, Words) else "{}" for part in finding.path_parts)
+
+
+def _filled(shape, names):
+    """The shape with each `{}` in it replaced by its name, in order. A name's own braces stay."""
+    pieces = shape.split("{}")
+    return pieces[0] + "".join(name + piece for name, piece in zip(names, pieces[1:], strict=True))
+
+
 @pytest.mark.parametrize("value", HOSTILE_VALUES)
 def test_no_value_an_intent_or_a_snapshot_holds_makes_evaluate_refuse_a_reason(value):
     """A finding refuses parts it could not write safely, and a refusal inside evaluate would stop
     `ncv diff` with no report. So every wording is built here with text a check could trip on, and
-    each one still gives its finding: the same 21 wordings, with the values exactly as read."""
+    each one still gives its finding: the same 21 wordings over the same 13 path shapes, with the
+    values exactly as read."""
     plain = [(case.values[0], case.values[1]) for case in WORDING_CASES]
     wordings = {_shape(f) for plain_intent, snap in plain for f in evaluate(plain_intent, snap, snap)}
     assert len(wordings) == 21
@@ -1226,69 +1272,134 @@ def test_no_value_an_intent_or_a_snapshot_holds_makes_evaluate_refuse_a_reason(v
     link, vrf = value or "e", value or "d"
     read = {value, link, vrf, "r1", "ospf", "up", f"x{value}", f"ntp {value}", "1", "2", "7"}
     read |= set(intent.must_absent[0].lines)
+    assert {_path_shape(f) for f in findings} == PATH_SHAPES
     for finding in findings:
-        assert policy._join(finding.why_parts) == finding.why
-        assert {part for part in finding.why_parts if isinstance(part, str)} <= read, finding.why
+        for parts in (finding.path_parts, finding.why_parts):
+            assert {part for part in parts if isinstance(part, str)} <= read, finding.why
+        names = [part for part in finding.path_parts if isinstance(part, str)]
+        assert finding.path == _filled(_path_shape(finding), names)
 
 
-def test_every_finding_on_the_demo_fixtures_comes_in_parts(demo_intent, pre_snapshot, post_snapshot):
-    """A reason added later with a bare why would be written as one code span, and nobody would
-    notice. So every finding evaluate gives has its parts."""
-    findings = evaluate(demo_intent, pre_snapshot, post_snapshot)
-    assert len(findings) == 9
-    for finding in findings:
-        assert finding.why_parts and policy._join(finding.why_parts) == finding.why
+PARTS_FIELDS = ("path_parts", "why_parts")
 
 
-def test_findings_are_equal_and_print_alike_whatever_their_parts():
-    parts = (Words("is "), "down")
-    with_parts = Finding("V_OPER", "r1", "p", None, None, "is down", "look", why_parts=parts)
-    without = Finding("V_OPER", "r1", "p", None, None, "is down", "look")
-    assert with_parts == without
-    assert hash(with_parts) == hash(without)
-    assert repr(with_parts) == repr(without)
-    assert "why_parts" not in repr(with_parts)
+@pytest.mark.parametrize("name", PARTS_FIELDS)
+def test_a_finding_cannot_be_built_without_the_parts_of_its_path_and_its_reason(name):
+    """A rule added later with a bare path or a bare reason would have it written as one code span,
+    or as ncv's words, and nobody would notice. So a finding without parts does not exist."""
+    fields = {field: value for field, value in PLAIN.items() if field != name}
+    with pytest.raises(TypeError, match=name):
+        Finding(**fields)
 
 
-def test_a_bare_why_needs_no_parts():
-    assert Finding("V_OPER", "r1", "p", None, None, "anything", "look").why_parts == ()
-
-
+@pytest.mark.parametrize("name", PARTS_FIELDS)
 @pytest.mark.parametrize(
-    "why,parts,message",
+    "parts",
     [
-        pytest.param("is down", (Words("is "), "up"), "why_parts spell 'is up'", id="spells-another-why"),
-        pytest.param("is down", (Words("is down"), "x"), "why_parts spell", id="one-value-too-many"),
-        pytest.param("is down", ["is ", Words("down")], "must be a tuple", id="a-list"),
-        pytest.param("is down", (Words("is "), b"down"), "must be a str or Words", id="bytes"),
-        pytest.param("is 5", (Words("is "), 5), "must be a str or Words", id="a-number"),
-        pytest.param("is ", (Words("is "), None), "must be a str or Words", id="none"),
-        pytest.param("is down", (Words(""), "is down"), "must hold text", id="empty-words"),
-        pytest.param("is down", (Words(None), "is down"), "must hold text", id="words-holding-none"),
-        pytest.param("5 down", (Words(5), " down"), "must hold text", id="words-holding-a-number"),
-        pytest.param("is down", ("is ", "down"), "two values side by side", id="two-values"),
-        pytest.param(
-            "is down", (Words("i"), "s", "", Words(" down")), "side by side", id="empty-value-between"
-        ),
-        pytest.param("costs $5", (Words("costs $"), "5"), r"end with \$ before a value", id="dollar-before"),
-        pytest.param("5$ more", ("5", Words("$ more")), r"start with \$ after a value", id="dollar-after"),
+        pytest.param("is down", id="a-bare-string"),
+        pytest.param("", id="an-empty-string"),
+        pytest.param([Words("is "), "down"], id="a-list"),
+        pytest.param((), id="no-part"),
+        pytest.param(None, id="none"),
+        pytest.param(Words("is down"), id="one-part-and-no-tuple"),
     ],
 )
-def test_a_finding_refuses_parts_report_md_could_not_write_safely(why, parts, message):
+def test_a_finding_refuses_a_path_or_a_reason_that_is_not_a_tuple_of_parts(name, parts):
+    """The annotation checks nothing at run time. A bare string would be read letter by letter."""
+    with pytest.raises(ValueError, match=f"^{name} must be a tuple of parts with at least one"):
+        _finding(**{name: parts})
+
+
+def test_the_path_and_the_why_of_a_finding_are_what_its_parts_spell():
+    finding = _finding(
+        path_parts=(Words("interface."), "Eth0/1", Words(".oper_status")),
+        why_parts=("Eth0/1", Words(" must be "), "up", Words(", is "), "down"),
+    )
+    assert finding.path == "interface.Eth0/1.oper_status"
+    assert finding.why == "Eth0/1 must be up, is down"
+    changed = replace(finding, why_parts=(Words("gone"),))
+    assert (changed.path, changed.why) == (finding.path, "gone")
+
+
+@pytest.mark.parametrize("name", ["path", "why"])
+def test_the_path_and_the_why_of_a_finding_cannot_be_set_apart_from_their_parts(name):
+    with pytest.raises(TypeError, match=name):
+        replace(_finding(), **{name: "x"})
+    with pytest.raises(AttributeError):
+        setattr(_finding(), name, "x")
+
+
+@pytest.mark.parametrize("name", PARTS_FIELDS)
+def test_findings_are_equal_when_their_parts_are_and_not_when_only_the_text_is(name):
+    """`is down` with `down` read from a snapshot is not `is down` in ncv's own words."""
+    quoted = {name: (Words("is "), "down")}
+    assert _finding(**quoted) == _finding(**quoted)
+    assert hash(_finding(**quoted)) == hash(_finding(**quoted))
+    assert _finding(**quoted) != _finding(**{name: (Words("is down"),)})
+    assert f"{name}=(Words(text='is '), 'down')" in repr(_finding(**quoted))
+
+
+@pytest.mark.parametrize("name", PARTS_FIELDS)
+@pytest.mark.parametrize(
+    "parts,message",
+    [
+        pytest.param((Words("is "), b"down"), "must be a str or Words, not bytes", id="bytes"),
+        pytest.param((Words("is "), 5), "must be a str or Words, not int", id="a-number"),
+        pytest.param((Words("is "), None), "must be a str or Words, not NoneType", id="none"),
+        pytest.param((Words(""), "is down"), "must hold text", id="empty-words"),
+        pytest.param((Words(None), "is down"), "must hold text", id="words-holding-none"),
+        pytest.param((Words(5), " down"), "must hold text", id="words-holding-a-number"),
+        pytest.param(("is ", "down"), "two values side by side", id="two-values"),
+        pytest.param((Words("i"), "s", "", Words(" down")), "side by side", id="empty-value-between"),
+    ],
+)
+def test_a_finding_refuses_parts_report_md_could_not_write_safely(name, parts, message):
     with pytest.raises(ValueError, match=message):
-        Finding("V_OPER", "r1", "p", None, None, why, "look", why_parts=parts)
+        _finding(**{name: parts})
 
 
-def test_a_dollar_away_from_a_value_is_allowed():
-    parts = (Words("$ costs "), "5", Words(" more $"))
-    assert Finding("V_OPER", "r1", "p", None, None, "$ costs 5 more $", "look", why_parts=parts)
+# Where a `$` in ncv's words sits beside a value. GitHub reads math from a `$` right before a code
+# element to a `$` right after that one or a later one. tests/test_code_spans.py has the reports.
+MATH = [
+    pytest.param((Words("$"), "5", Words("$")), id="both-sides"),
+    pytest.param((Words("costs $"), "5", Words("$ more")), id="both-sides-inside-words"),
+    pytest.param((Words("$"), "5", Words(" and "), "6", Words("$")), id="across-two-values"),
+    pytest.param((Words("$"), "5", Words(", "), "6", Words(", "), "7", Words("$")), id="across-three-values"),
+    pytest.param(("5", Words("$ and $"), "6", Words(" or "), "7", Words("$")), id="after-a-lone-one"),
+    pytest.param(("5", Words("$"), "6", Words("$")), id="one-dollar-closing-and-opening"),
+    pytest.param((Words("$"), "", Words("$")), id="around-a-blank-value"),
+    pytest.param((Words("$"), "`" * 40, Words("$")), id="around-a-long-run"),
+    pytest.param((Words("a "), Words("$"), "5", Words("$"), Words(" b")), id="in-words-of-their-own"),
+]
+NO_MATH = [
+    pytest.param((Words("costs $"), "5"), id="before-only"),
+    pytest.param(("5", Words("$ more")), id="after-only"),
+    pytest.param(("5", Words("$ and $"), "6"), id="after-one-and-before-the-next"),
+    pytest.param((Words("$ costs "), "5", Words(" more $")), id="away-from-the-value"),
+    pytest.param((Words("$"), "5", Words(" more $")), id="before-it-and-away-after-it"),
+    pytest.param((Words("$ costs "), "5", Words("$")), id="away-before-it-and-after-it"),
+    pytest.param((Words("is "), "$5$", Words(" now")), id="inside-the-value"),
+    pytest.param((Words("$"), "5$", Words(" now")), id="one-before-it-and-one-inside"),
+    pytest.param((Words("$"), "`" * 40, Words(" now")), id="before-a-long-run"),
+]
 
 
-def test_replacing_the_why_of_a_finding_with_parts_is_refused():
-    finding = Finding("V_OPER", "r1", "p", None, None, "is down", "look", why_parts=(Words("is "), "down"))
-    with pytest.raises(ValueError, match="why_parts spell 'is down', not the why 'x'"):
-        replace(finding, why="x")
-    assert replace(finding, why="x", why_parts=()).why == "x"
+@pytest.mark.parametrize("name", PARTS_FIELDS)
+@pytest.mark.parametrize("parts", MATH)
+def test_a_finding_refuses_words_that_put_a_dollar_on_both_sides_of_a_value(name, parts):
+    with pytest.raises(ValueError, match=r"a \$ on both sides of a value"):
+        _finding(**{name: parts})
+
+
+@pytest.mark.parametrize("name", PARTS_FIELDS)
+@pytest.mark.parametrize("parts", NO_MATH)
+def test_a_dollar_on_one_side_of_a_value_is_allowed(name, parts):
+    assert getattr(_finding(**{name: parts}), name) == parts
+
+
+def test_a_dollar_in_the_path_and_one_in_the_reason_are_not_two_sides_of_a_value():
+    """Each is a table cell of its own, and GitHub joins no two cells."""
+    assert _finding(path_parts=(Words("x$"), "5"), why_parts=("5", Words("$ more")))
 
 
 def test_say_marks_the_template_as_words_and_each_value_as_read_text():
@@ -1324,27 +1435,84 @@ def test_say_never_formats_a_value():
     assert policy._say("is {}", "{0} {}") == (Words("is "), "{0} {}")
 
 
-def test_findings_to_dicts_gives_the_seven_keys_by_name_in_the_order_of_the_fields():
-    """why_parts never reaches report.json, and a field added later cannot reach it, or miss it,
-    without this test changing."""
-    finding = Finding("V_OPER", "r1", "p", {"a": [1]}, "down", "is down", "look", (Words("is "), "down"))
+def test_findings_to_dicts_gives_the_seven_keys_and_then_the_reason_in_parts():
+    """A field added later to Finding fails here until someone has decided whether report.json
+    gets it. `path_parts` is one it does not get: `path` holds the path there."""
+    finding = Finding("V_OPER", "r1", (Words("a."), "b"), {"a": [1]}, "down", (Words("is "), "down"), "look")
+    fields = [field.name for field in dataclasses.fields(Finding)]
+    assert fields == ["policy_id", "device", "path_parts", "before", "after", "why_parts", "action"]
     (as_dict,) = policy.findings_to_dicts([finding])
-    fields = [field.name for field in dataclasses.fields(Finding) if field.name != "why_parts"]
-    assert list(as_dict) == list(policy.JSON_FIELDS) == fields
+    assert policy.JSON_FIELDS == ("policy_id", "device", "path", "before", "after", "why", "action")
+    assert list(as_dict) == [*policy.JSON_FIELDS, "why_parts"]
     assert as_dict == {
         "policy_id": "V_OPER",
         "device": "r1",
-        "path": "p",
+        "path": "a.b",
         "before": {"a": [1]},
         "after": "down",
         "why": "is down",
         "action": "look",
+        "why_parts": [{"words": "is "}, {"value": "down"}],
     }
+
+
+@pytest.mark.parametrize(
+    "parts,entries",
+    [
+        pytest.param(
+            ("Eth0/1", Words(" must be "), "up", Words(", is "), "None"),
+            [
+                {"value": "Eth0/1"},
+                {"words": " must be "},
+                {"value": "up"},
+                {"words": ", is "},
+                {"value": "None"},
+            ],
+            id="mixed",
+        ),
+        pytest.param((Words("no value"),), [{"words": "no value"}], id="words-only"),
+        pytest.param(("read",), [{"value": "read"}], id="a-value-only"),
+        pytest.param(("",), [{"value": ""}], id="an-empty-value-keeps-its-place"),
+        pytest.param(
+            (Words("a "), "1", Words(" b"), Words(" c"), Words(" d "), "2"),
+            [{"words": "a "}, {"value": "1"}, {"words": " b c d "}, {"value": "2"}],
+            id="words-side-by-side-are-one-entry",
+        ),
+    ],
+)
+def test_why_parts_in_the_json_tell_ncvs_words_from_the_values(parts, entries):
+    (as_dict,) = policy.findings_to_dicts([_finding(why_parts=parts)])
+    assert as_dict["why_parts"] == entries
+
+
+def _text(entry):
+    (text,) = entry.values()
+    return text
+
+
+@pytest.mark.parametrize("value", HOSTILE_VALUES)
+def test_why_parts_in_the_json_spell_every_why_and_take_turns(value):
+    """For every wording evaluate gives, with hostile text in each value: one key to an entry,
+    `words` or `value`, never the same one twice in a row, and together they spell `why`. The
+    values are the ones the finding holds, exactly, whatever report.md does with them."""
+    intent, post = every_wording(value)
+    findings = evaluate(intent, post, post)
+    for finding, as_dict in zip(findings, policy.findings_to_dicts(findings), strict=True):
+        entries = as_dict["why_parts"]
+        kinds = [list(entry) for entry in entries]
+        assert all(kind in (["words"], ["value"]) for kind in kinds)
+        assert all(kind != after for kind, after in zip(kinds, kinds[1:], strict=False))
+        assert "".join(_text(entry) for entry in entries) == as_dict["why"] == finding.why
+        read = [part for part in finding.why_parts if isinstance(part, str)]
+        assert [entry["value"] for entry in entries if "value" in entry] == read
+        assert json.loads(json.dumps(as_dict["why_parts"])) == entries
 
 
 def test_findings_to_dicts_copies_the_evidence():
     before = {"a": [1]}
-    finding = Finding("V_OPER", "r1", "p", before, None, "w", "look")
+    finding = _finding(before=before)
     (as_dict,) = policy.findings_to_dicts([finding])
     as_dict["before"]["a"].append(2)
+    as_dict["why_parts"].append({"words": "x"})
     assert finding.before == {"a": [1]} and before == {"a": [1]}
+    assert policy.findings_to_dicts([finding])[0]["why_parts"] == [{"words": "why"}]

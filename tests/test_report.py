@@ -1,4 +1,4 @@
-"""Reports keep JSON evidence verbatim, and report.md writes every value ncv read as a code span."""
+"""Reports keep JSON evidence verbatim, and report.md writes every value ncv read as code."""
 
 from __future__ import annotations
 
@@ -54,12 +54,13 @@ ETH_UP_DOWN = "    - `Ethernet0/3`: was `up`, is `down`"
 
 
 def test_report_quotes_what_it_read_as_code_spans_and_keeps_json_evidence(tmp_path):
-    finding = Finding("V_DRIFT", "r|1", "config", None, "<tag>", "line\nbreak | <script>", "review")
+    why = (Words("line present: "), "line\nbreak | <script>")
+    finding = Finding("V_DRIFT", "r|1", (Words("config."), "a|b"), None, "<tag>", why, "review")
     path = write_report(tmp_path, "demo\n# injected", [finding], NOTHING)
     assert json.loads(path.read_text())["findings"][0]["after"] == "<tag>"
     md = (tmp_path / "report.md").read_text(encoding="utf-8").split("\n")
     assert md[0] == "# Change validation — `demo # injected`"
-    assert "| V\\_DRIFT | `r\\|1` | `config` | `line break \\| <script>` |" in md
+    assert "| `V_DRIFT` | `r\\|1` | config.`a\\|b` | line present: `line break \\| <script>` |" in md
     assert [line for line in md if line.lstrip().startswith("#")] == [md[0]]
 
 
@@ -158,7 +159,7 @@ def test_the_markdown_says_none_three_times_when_there_is_nothing_to_list(tmp_pa
 
 
 def test_the_section_follows_the_findings_table_and_precedes_the_footer(tmp_path):
-    finding = Finding("V_ADJ", "R1", "ospf", None, None, "down", "look")
+    finding = Finding("V_ADJ", "R1", (Words("ospf"),), None, None, (Words("down"),), "look")
     write_report(tmp_path, "demo", [finding], SOME)
     md = (tmp_path / "report.md").read_text(encoding="utf-8").split("\n")
     table_end = max(n for n, line in enumerate(md) if line.startswith("| "))
@@ -299,6 +300,7 @@ def test_a_lone_surrogate_in_a_device_name_becomes_a_space_and_the_report_is_wri
         pytest.param("\n\t", "(blank name)", id="control characters only"),
         pytest.param("\u00a0", "(blank name)", id="no-break space only"),
         pytest.param("\u2003 \u3000", "(blank name)", id="wide spaces only"),
+        pytest.param("\u3164", "(blank name)", id="hangul filler only"),
         pytest.param("R1; R2", "`R1; R2`", id="semicolon"),
         pytest.param("R1, R2", "`R1, R2`", id="comma"),
     ],
@@ -533,7 +535,7 @@ def test_a_status_stays_inside_its_interfaces_list_item(tmp_path, status, shown)
     ]
 
 
-@pytest.mark.parametrize("status", ["\u200b", "\u202e\u2066", "\x00", " \t "])
+@pytest.mark.parametrize("status", ["\u200b", "\u202e\u2066", "\x00", " \t ", "\u2800", "\u3164 \u3164"])
 def test_a_status_with_nothing_visible_reads_blank(tmp_path, status):
     """Without a word there the line would read `was , is down`."""
     assert _status_lines(tmp_path, StatusChange(ETH, status, "down")) == [
@@ -779,12 +781,11 @@ def test_a_tilde_is_written_as_it_is_in_a_code_span_in_a_name_a_status_and_a_fin
     finding = Finding(
         "V_OPER",
         text,
-        f"interface.{text}.oper_status",
+        (Words("interface."), text, Words(".oper_status")),
         "up",
         text,
-        f"{text} must be up",
+        (text, Words(" must be up")),
         "look",
-        why_parts=(text, Words(" must be up")),
     )
     not_checked = NotChecked(
         devices=(text,),
@@ -795,7 +796,7 @@ def test_a_tilde_is_written_as_it_is_in_a_code_span_in_a_name_a_status_and_a_fin
     assert section[3] == f"  - `{text}`"
     assert section[6:] == ["  - `R1`: 1", f"    - `{text}`: was `up`, is `{text}`"]
     md = (tmp_path / "report.md").read_text(encoding="utf-8")
-    assert f"| V\\_OPER | `{text}` | `interface.{text}.oper_status` | `{text}` must be up |" in md.split("\n")
+    assert f"| `V_OPER` | `{text}` | interface.`{text}`.oper_status | `{text}` must be up |" in md.split("\n")
 
 
 @pytest.mark.parametrize("text", ["O'Brien", 'say "up"', "'\"'"], ids=["apostrophe", "double quotes", "both"])
@@ -804,12 +805,11 @@ def test_quotes_are_written_as_they_are_typed_in_a_name_a_status_and_a_findings_
     finding = Finding(
         "V_OPER",
         text,
-        f"interface.{text}.oper_status",
+        (Words("interface."), text, Words(".oper_status")),
         "up",
         text,
-        f"{text} must be up",
+        (text, Words(" must be up")),
         "look",
-        why_parts=(text, Words(" must be up")),
     )
     not_checked = NotChecked(
         devices=(text,),
@@ -820,7 +820,7 @@ def test_quotes_are_written_as_they_are_typed_in_a_name_a_status_and_a_findings_
     assert section[3] == f"  - `{text}`"
     assert section[6:] == [f"  - `{text}`: 1", f"    - `{text}`: was `up`, is `{text}`"]
     md = (tmp_path / "report.md").read_text(encoding="utf-8")
-    assert f"| V\\_OPER | `{text}` | `interface.{text}.oper_status` | `{text}` must be up |" in md.split("\n")
+    assert f"| `V_OPER` | `{text}` | interface.`{text}`.oper_status | `{text}` must be up |" in md.split("\n")
     assert "&#x27;" not in md and "&quot;" not in md
 
 
@@ -846,6 +846,13 @@ CODE_SPANS = [
     pytest.param("@octocat #1 [ ] x", "`@octocat #1 [ ] x`", "`@octocat #1 [ ] x`", id="mention"),
     pytest.param("~~x~~ *y* _z_", "`~~x~~ *y* _z_`", "`~~x~~ *y* _z_`", id="emphasis marks"),
     pytest.param(" `|` ", "`` `|` ``", "`` `\\|` ``", id="pipe between backticks"),
+    # Characters that show nothing, beside one that shows: the value is written as it is.
+    pytest.param("a\u3164", "`a\u3164`", "`a\u3164`", id="a filler beside a letter"),
+    pytest.param("\u2800-\u2800", "`\u2800-\u2800`", "`\u2800-\u2800`", id="a dash between fillers"),
+    # Some fonts draw these alone, so they are not taken for nothing.
+    pytest.param("\u0301", "`\u0301`", "`\u0301`", id="a combining mark alone"),
+    pytest.param("\ue000", "`\ue000`", "`\ue000`", id="a private use character"),
+    pytest.param("\U0001d159", "`\U0001d159`", "`\U0001d159`", id="the null notehead"),
 ]
 
 
@@ -856,7 +863,17 @@ def test_a_value_is_written_as_one_code_span(value, listed, cell):
 
 
 @pytest.mark.parametrize(
-    "value", ["", " ", "\t\n", "\x00", "\u200b", "\u202e\u2066", "\u00a0\u3000", "\ud800"]
+    "value",
+    [
+        *("", " ", "\t\n", "\x00", "\u200b", "\u202e\u2066", "\u00a0\u3000", "\ud800"),
+        pytest.param("\u3164", id="hangul filler"),
+        pytest.param("\u115f\u1160\uffa0", id="the other hangul fillers"),
+        pytest.param("\u2800", id="blank braille pattern"),
+        pytest.param("\ufe0f", id="variation selector"),
+        pytest.param("\U000e0100", id="supplementary variation selector"),
+        pytest.param("\u034f", id="grapheme joiner"),
+        pytest.param(" \u3164 \u2800\n\ufe0f ", id="a mix with spaces"),
+    ],
 )
 @pytest.mark.parametrize("cell", [False, True])
 def test_a_value_with_nothing_visible_is_its_placeholder_and_no_code_span(value, cell):
@@ -864,19 +881,47 @@ def test_a_value_with_nothing_visible_is_its_placeholder_and_no_code_span(value,
     assert ncv_report._code(value, blank="(blank)", cell=cell) == "(blank)"
 
 
-@pytest.mark.parametrize(
-    "run,kept",
-    [(1, 1), (31, 31), (32, 32), (33, 32), (79, 32), (80, 32), (81, 32), (1000, 32)],
-)
-def test_a_run_of_backticks_longer_than_the_limit_is_cut_to_it(run, kept):
-    """GitHub reads no fence longer than 80 backticks, so a long run is cut before the fence is
-    measured, alone and inside a name. The fence is then one longer than the run kept."""
+def _long(run):
+    """A run of more than MAX_BACKTICK_RUN backticks as report.md writes it."""
+    return f"<code>{'&#96;' * run}</code>"
+
+
+@pytest.mark.parametrize("run", [1, 31, 32])
+def test_a_run_of_up_to_32_backticks_is_written_in_a_code_span_with_a_fence_one_longer(run):
     assert MAX_BACKTICK_RUN == 32
-    fence = "`" * (kept + 1)
-    assert ncv_report._code("`" * run, blank="(blank)") == f"{fence} {'`' * kept} {fence}"
-    assert ncv_report._code(f"R{'`' * run}1", blank="(blank)") == f"{fence}R{'`' * kept}1{fence}"
-    two = ncv_report._code(f"{'`' * run}a{'`' * run}", blank="(blank)", cell=True)
-    assert two == f"{fence} {'`' * kept}a{'`' * kept} {fence}"
+    ticks, fence = "`" * run, "`" * (run + 1)
+    assert ncv_report._code(ticks, blank="(blank)") == f"{fence} {ticks} {fence}"
+    assert ncv_report._code(f"R{ticks}1", blank="(blank)") == f"{fence}R{ticks}1{fence}"
+    two = ncv_report._code(f"{ticks}a{ticks}", blank="(blank)", cell=True)
+    assert two == f"{fence} {ticks}a{ticks} {fence}"
+
+
+@pytest.mark.parametrize("run", [33, 79, 80, 81, 1000])
+def test_a_longer_run_of_backticks_is_written_exactly_in_an_html_element(run):
+    """GitHub reads no fence longer than 80 backticks, so a long run goes in a <code> element as
+    entities, and the text on each side of it stays in code spans. A space next to the run needs a
+    space of padding on each side of its span, since Markdown drops one from each end. A span that
+    holds only spaces needs none, since Markdown keeps those."""
+    ticks, long = "`" * run, _long(run)
+    written = {
+        ticks: long,
+        f"R{ticks}1": f"`R`{long}`1`",
+        f"{ticks}a{ticks}": f"{long}`a`{long}",
+        f"{ticks} {ticks}": f"{long}` `{long}",
+        f"{ticks}  {ticks}": f"{long}`  `{long}",
+        f"{ticks}\u200b{ticks}": f"{long}` `{long}",
+        f"a {ticks} b": f"` a  `{long}`  b `",
+        f"`a`{ticks[1:]}b": f"`` `a ``{long}`b`",
+        f"`x` {ticks}": f"`` `x`  ``{long}",
+        f" {ticks} ": long,
+        f"\u3164{ticks}": f"`\u3164`{long}",
+        f"<b>{ticks}&amp;": f"`<b>`{long}`&amp;`",
+    }
+    for value, shown in written.items():
+        assert ncv_report._code(value, blank="(blank)") == shown
+        assert ncv_report._code(value, blank="(blank)", cell=True) == shown
+    assert ncv_report._code(f"a|{ticks}|", blank="(blank)") == f"`a|`{long}`|`"
+    assert ncv_report._code(f"a|{ticks}|", blank="(blank)", cell=True) == f"`a\\|`{long}`\\|`"
 
 
 LONG_RUNS = [f"{'`' * run}" for run in (31, 32, 33, 79, 80, 81, 1000)]
@@ -885,12 +930,12 @@ LONG_RUNS += [f"R{'`' * run}1 @octocat #1" for run in (31, 32, 33, 79, 80, 81, 1
 
 def test_no_line_of_a_report_holds_a_run_of_backticks_longer_than_the_limit_and_its_fence():
     """No parser here sees GitHub's limit of 80, so the text is pinned instead: with long runs in
-    every place a report quotes a value, no run in any line is longer than the cut plus one."""
+    every place a report quotes a value, no run in any line is longer than the longest one a code
+    span holds, plus one for its fence."""
     findings = [
-        Finding("V_OPER", text, text, None, None, f"{text} is {text}", "look", (text, Words(" is "), text))
+        Finding("V_OPER", text, (Words("a."), text), None, None, (text, Words(" is "), text), "look")
         for text in LONG_RUNS
     ]
-    findings.append(Finding("V_OPER", "R1", "p", None, None, LONG_RUNS[-1], "look"))
     note = NotChecked(
         devices=tuple(LONG_RUNS),
         config=tuple(ConfigChange(text, 1, 0) for text in LONG_RUNS),
@@ -902,40 +947,56 @@ def test_no_line_of_a_report_holds_a_run_of_backticks_longer_than_the_limit_and_
         assert max(runs) == MAX_BACKTICK_RUN + 1
 
 
-def test_a_finding_with_no_parts_has_its_whole_reason_in_one_code_span():
-    """Nothing in a reason with no parts is known to be ncv's words, so none of it is written as
-    text."""
-    finding = Finding("V_OPER", "R1", "p", None, None, "Eth0/1 must be up, is @octocat", "look")
+def _row(finding):
+    """The one row of the findings table in a report of this finding."""
     _, markdown = ncv_report.report_texts("demo", [finding], NOTHING)
-    assert "| V\\_OPER | `R1` | `p` | `Eth0/1 must be up, is @octocat` |" in markdown.split("\n")
+    lines = markdown.split("\n")
+    return lines[lines.index("|---|---|---|---|") + 1]
 
 
-def test_a_reasons_words_are_text_and_its_values_are_code_spans_in_a_table_cell():
-    parts = ("a|b", Words(" must be up | now, is "), "`x`", Words(" [y]"))
-    finding = Finding("V_OPER", "R|1", "p|q", None, None, "a|b must be up | now, is `x` [y]", "look", parts)
-    _, markdown = ncv_report.report_texts("demo", [finding], NOTHING)
-    row = "| V\\_OPER | `R\\|1` | `p\\|q` | `a\\|b` must be up \\| now, is `` `x` `` \\[y\\] |"
-    assert row in markdown.split("\n")
+def test_a_path_and_a_reason_of_one_value_are_one_code_span_each():
+    """A part nobody marked as ncv's words is quoted whole, so nothing it holds is taken for them."""
+    finding = Finding("V_OPER", "R1", ("a.b_c",), None, None, ("Eth0/1 is @octocat",), "look")
+    assert _row(finding) == "| `V_OPER` | `R1` | `a.b_c` | `Eth0/1 is @octocat` |"
 
 
-def test_a_blank_device_path_value_or_intent_id_reads_as_its_placeholder():
+def test_the_words_of_a_path_and_a_reason_are_text_and_their_values_are_code_spans_in_a_table_cell():
+    path = (Words("x|"), "p|q", Words(".*.oper_status"))
+    why = ("a|b", Words(" must be up | now, is "), "`x`", Words(" [y]"))
+    finding = Finding("V_OPER", "R|1", path, None, None, why, "look")
+    assert _row(finding) == (
+        "| `V_OPER` | `R\\|1` | x\\|`p\\|q`.\\*.oper_status "
+        "| `a\\|b` must be up \\| now, is `` `x` `` \\[y\\] |"
+    )
+
+
+def test_a_dot_beside_a_name_in_a_path_is_text_whatever_the_name_holds():
+    """The dots are ncv's, and a name can hold dots, backticks, and pipes of its own."""
+    path = (Words("ospf.interfaces."), "Gi0/1.100", Words(".neighbors."), "`a|.b`")
+    finding = Finding("V_ADJ", "R1", path, None, None, (Words("w"),), "look")
+    assert _row(finding) == "| `V_ADJ` | `R1` | ospf.interfaces.`Gi0/1.100`.neighbors.`` `a\\|.b` `` | w |"
+
+
+def test_a_blank_device_name_in_a_path_value_or_intent_id_reads_as_its_placeholder():
     """The title and the table trim each value they read and give a value with nothing visible a
-    placeholder in place of an empty code span."""
-    finding = Finding("V_OPER", " ", "\u200b", None, None, " must be up", "look", ("", Words(" must be up")))
+    placeholder in place of an empty code span. A blank name inside a path keeps its place."""
+    path = (Words("interface."), "\u200b", Words(".oper_status"))
+    finding = Finding("V_OPER", " ", path, None, None, ("", Words(" must be up")), "look")
     _, markdown = ncv_report.report_texts("\t", [finding], NOTHING)
     lines = markdown.split("\n")
     assert lines[0] == "# Change validation — (blank)"
-    assert "| V\\_OPER | (blank name) | (blank) | (blank) must be up |" in lines
+    assert "| `V_OPER` | (blank name) | interface.(blank).oper_status | (blank) must be up |" in lines
+    unseen = Finding("V_OPER", "\u3164", (Words("a."), "\u2800"), None, None, ("\ufe0f",), "look")
+    assert _row(unseen) == "| `V_OPER` | (blank name) | a.(blank) | (blank) |"
 
 
 def test_ncvs_own_words_get_a_backslash_or_an_entity_for_each_markup_character():
-    """No value ncv read reaches `_escape` any more, and none of ncv's wordings holds most of these
+    """No value ncv read reaches `_escape`, and none of ncv's wordings holds most of these
     characters. So each character it escapes is pinned here as exact text, one at a time."""
     escaped = {
         "\\": "\\\\",
         "`": "\\`",
         "*": "\\*",
-        "_": "\\_",
         "[": "\\[",
         "]": "\\]",
         "|": "\\|",
@@ -956,13 +1017,42 @@ def test_ncvs_own_words_get_a_backslash_or_an_entity_for_each_markup_character()
     assert ncv_report._escape("&#x41; <b>\\|</b>") == "&amp;\\#x41; &lt;b&gt;\\\\\\|&lt;/b&gt;"
 
 
+@pytest.mark.parametrize(
+    "words,written",
+    [
+        ("a_b", "a_b"),
+        (" errors in_errors=", " errors in_errors="),
+        (".oper_status", ".oper_status"),
+        ("1_2_Z", "1_2_Z"),
+        ("_", "\\_"),
+        ("_a", "\\_a"),
+        ("a_", "a\\_"),
+        ("a _b", "a \\_b"),
+        ("a_ b", "a\\_ b"),
+        ("a__b", "a\\_\\_b"),
+        ("._a", ".\\_a"),
+        ("a_.", "a\\_."),
+        ("\u00e9_b", "\u00e9\\_b"),
+        ("a_\u00e9", "a\\_\u00e9"),
+        ("a\n_b", "a \\_b"),
+        ("&_b", "&amp;\\_b"),
+    ],
+)
+def test_an_underscore_in_ncvs_words_gets_a_backslash_unless_a_letter_or_a_digit_is_on_each_side(
+    words, written
+):
+    """Between two ASCII letters or digits an underscore cannot open or close emphasis, so
+    `oper_status` stays as it is. Anywhere else it can, also where ncv's words end at a code span."""
+    assert ncv_report._escape(words) == written
+
+
 def test_a_pipe_gets_a_backslash_only_inside_a_table_cell():
-    finding = Finding("V_OPER", "a|b", "p", None, None, "w", "look")
+    finding = Finding("V_OPER", "a|b", (Words("p"),), None, None, (Words("w"),), "look")
     note = NotChecked(devices=("a|b",), config=(), interfaces=())
     _, markdown = ncv_report.report_texts("a|b", [finding], note)
     lines = markdown.split("\n")
     assert lines[0] == "# Change validation — `a|b`"
-    assert "| V\\_OPER | `a\\|b` | `p` | `w` |" in lines
+    assert "| `V_OPER` | `a\\|b` | p | w |" in lines
     assert "  - `a|b`" in lines
 
 
@@ -971,7 +1061,13 @@ def test_a_pipe_gets_a_backslash_only_inside_a_table_cell():
 # report.json into place. When the second rename fails with a file error, it puts the previous
 # report.md back, or removes the new one when there was none, before that error is raised.
 FINDING = Finding(
-    "V_OPER", "R1", "interface.Ethernet0/3.oper_status", "up", "down", "Ethernet0/3 is down", "look"
+    "V_OPER",
+    "R1",
+    (Words("interface."), ETH, Words(".oper_status")),
+    "up",
+    "down",
+    (ETH, Words(" is "), "down"),
+    "look",
 )
 OLD = {"report.json": b'{"old": true}\n', "report.md": b"# old\n"}
 

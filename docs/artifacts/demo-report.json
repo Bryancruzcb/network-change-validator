@@ -46,7 +46,21 @@
       },
       "after": null,
       "why": "required OSPF neighbor 10.0.12.2 must be FULL on GigabitEthernet0/1",
-      "action": "inspect peer state and interface configuration in the lab"
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "10.0.12.2"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "GigabitEthernet0/1"
+        }
+      ]
     },
     {
       "policy_id": "V_ADJ",
@@ -61,7 +75,21 @@
         "interface": "GigabitEthernet0/1"
       },
       "why": "required OSPF neighbor 10.0.12.1 must be FULL on GigabitEthernet0/1",
-      "action": "inspect peer state and interface configuration in the lab"
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "10.0.12.1"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "GigabitEthernet0/1"
+        }
+      ]
     },
     {
       "policy_id": "V_ADJ",
@@ -78,7 +106,27 @@
         "remote_as": 65100
       },
       "why": "required BGP neighbor 203.0.113.1 must be Established in vrf default with remote AS 65100",
-      "action": "inspect the peer session, its vrf, and its remote AS in the lab"
+      "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+      "why_parts": [
+        {
+          "words": "required BGP neighbor "
+        },
+        {
+          "value": "203.0.113.1"
+        },
+        {
+          "words": " must be Established in vrf "
+        },
+        {
+          "value": "default"
+        },
+        {
+          "words": " with remote AS "
+        },
+        {
+          "value": "65100"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -87,7 +135,27 @@
       "before": "ospf",
       "after": null,
       "why": "required prefix 10.20.0.0/24 missing from r1 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "10.20.0.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "r1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     },
     {
       "policy_id": "V_ROUTE",
@@ -96,7 +164,27 @@
       "before": "ospf",
       "after": null,
       "why": "required prefix 10.10.0.0/24 missing from r2 vrf default",
-      "action": "in lab, restore the originating advertisement and re-learn routing"
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "10.10.0.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "r2"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
     },
     {
       "policy_id": "V_ERR",
@@ -111,7 +199,39 @@
         "crc": 9
       },
       "why": "GigabitEthernet0/1 errors in_errors=42 (max 10), crc=9 (max 5)",
-      "action": "inspect interface counters and cabling in the lab"
+      "action": "inspect interface counters and cabling in the lab",
+      "why_parts": [
+        {
+          "value": "GigabitEthernet0/1"
+        },
+        {
+          "words": " errors in_errors="
+        },
+        {
+          "value": "42"
+        },
+        {
+          "words": " (max "
+        },
+        {
+          "value": "10"
+        },
+        {
+          "words": "), crc="
+        },
+        {
+          "value": "9"
+        },
+        {
+          "words": " (max "
+        },
+        {
+          "value": "5"
+        },
+        {
+          "words": ")"
+        }
+      ]
     },
     {
       "policy_id": "V_OPER",
@@ -120,7 +240,24 @@
       "before": "up",
       "after": "down",
       "why": "GigabitEthernet0/1 must be up, is down",
-      "action": "inspect the interface and its configuration in the lab"
+      "action": "inspect the interface and its configuration in the lab",
+      "why_parts": [
+        {
+          "value": "GigabitEthernet0/1"
+        },
+        {
+          "words": " must be "
+        },
+        {
+          "value": "up"
+        },
+        {
+          "words": ", is "
+        },
+        {
+          "value": "down"
+        }
+      ]
     },
     {
       "policy_id": "V_DRIFT",
@@ -129,7 +266,15 @@
       "before": true,
       "after": false,
       "why": "required line missing: ntp server 192.0.2.1",
-      "action": "review the intended configuration in the lab"
+      "action": "review the intended configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required line missing: "
+        },
+        {
+          "value": "ntp server 192.0.2.1"
+        }
+      ]
     },
     {
       "policy_id": "V_DRIFT",
@@ -138,7 +283,15 @@
       "before": false,
       "after": true,
       "why": "forbidden line present: username leftover privilege 15",
-      "action": "review the intended configuration in the lab"
+      "action": "review the intended configuration in the lab",
+      "why_parts": [
+        {
+          "words": "forbidden line present: "
+        },
+        {
+          "value": "username leftover privilege 15"
+        }
+      ]
     }
   ]
 }

@@ -137,13 +137,6 @@ def test_every_fixture_day_and_rendered_run_is_named_where_the_docs_list_them(ro
         assert f"| `{case.name}.*` |" in artifacts, case.name
 
 
-# What ncv.report._escape adds to ncv's own words, undone. The README shows the demo report without
-# those backslashes, so it reads `V_ADJ` and `in_errors=` where docs/artifacts/demo-report.md has
-# `V\_ADJ` and `in\_errors=`. It keeps the backticks of every code span. No code span in the demo
-# holds a backslash, so undoing the escapes changes no value.
-MARKDOWN_ESCAPE = re.compile(r"\\([\\`*_\[\]|#~])")
-
-
 def _demo_report(root):
     art = root / "docs" / "artifacts"
     report = json.loads((art / "demo-report.json").read_text(encoding="utf-8"))
@@ -151,16 +144,31 @@ def _demo_report(root):
 
 
 def test_the_readme_shows_the_demo_report_ncv_wrote(root):
-    """The README's demo report block is docs/artifacts/demo-report.md without its Markdown
-    escapes, and the sentence above the chart gives that report's count and its count per policy."""
+    """The README's demo report block is docs/artifacts/demo-report.md, byte for byte, and the
+    sentence above the chart gives that report's count and its count per policy. No backslash is in
+    the file, so it reads the same as it is and as a renderer shows it."""
     report, markdown = _demo_report(root)
-    spans = re.findall(r"`([^`\n]+)`", markdown)
-    assert len(spans) > 40 and not [span for span in spans if "\\" in span]
+    assert "| `V_ADJ` | `r1` | ospf.neighbors.`10.0.12.2` |" in markdown and "\\" not in markdown
     readme = (root / "README.md").read_text(encoding="utf-8")
     shown = re.search(r"```markdown\n(.*?)```", readme, re.S)
-    assert shown and shown.group(1) == MARKDOWN_ESCAPE.sub(r"\1", markdown)
+    assert shown and shown.group(1) == markdown
     counts = ", ".join(f"`{policy}` {count}" for policy, count in report["by_policy"].items())
     assert f"That run produced **{report['finding_count']} findings** —\n{counts}:" in readme
+
+
+def test_the_readme_shows_one_finding_of_the_demo_json_and_names_the_keys_of_its_parts(root):
+    """The README's JSON excerpt is one finding of docs/artifacts/demo-report.json, with every key
+    in the same order. The text after it names `why_parts` and the two keys its entries have."""
+    report, _ = _demo_report(root)
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    link = "From [docs/artifacts/demo-report.json](docs/artifacts/demo-report.json):"
+    shown = re.search(r"```json\n(.*?)```\n\n(.*?)\n\n", readme[readme.index(link) :], re.S)
+    assert shown
+    findings = [json.dumps(finding) for finding in report["findings"]]
+    assert json.dumps(json.loads(shown.group(1))) in findings
+    keys = {key for finding in report["findings"] for entry in finding["why_parts"] for key in entry}
+    assert keys == {"words", "value"}
+    assert [key for key in ("why_parts", "why", *keys) if f"`{key}`" not in shown.group(2)] == []
 
 
 def test_every_policy_has_a_readme_row_and_a_chip_color_and_the_demo_fires_each_one(root):

@@ -11,6 +11,7 @@ capture it was read from.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import itertools
 import json
@@ -624,6 +625,23 @@ def test_the_2026_12_20_captures_hold_the_2026_12_19_data_but_for_each_configs_s
 def _note_1220(root):
     """fixtures/lab-2026-12-20/SOURCE.md as one line, so a sentence is found however it wraps."""
     return " ".join((root / "fixtures" / LAB_1220 / "SOURCE.md").read_text(encoding="utf-8").split())
+
+
+# SHA-256 of the report.json the 2026-12-20 run wrote on the collector. The file is not published.
+RUN_REPORT_1220 = "62c202ad863c6858fa5a7e96e963240590719b2780794edcb5d7508ec2fa4b23"
+
+
+def test_the_published_2026_12_20_json_without_why_parts_is_the_one_the_run_wrote(root):
+    """fixtures/lab-2026-12-20/SOURCE.md says so. The hash covers every other key, `ncv_version`
+    among them, so a new version, another added key, or a changed wording fails here. The run's own
+    file cannot change, so do not put a new hash here. Change the sentence in SOURCE.md to name the
+    last commit at which the two were the same, and then take this test out."""
+    published = root / "docs" / "artifacts" / f"{LAB_1220}-{RUN_1219}-post.json"
+    payload = json.loads(published.read_text(encoding="utf-8"))
+    assert [finding.pop("why_parts") != [] for finding in payload["findings"]] == [True] * 10
+    text = json.dumps(payload, indent=2) + "\n"  # as ncv.report.report_texts writes it
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == RUN_REPORT_1220
+    assert "`why_parts`; without it the two are still byte for byte the same" in _note_1220(root)
 
 
 def test_the_2026_12_20_note_gives_the_stamp_each_config_holds(root):

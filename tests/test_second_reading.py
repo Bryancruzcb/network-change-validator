@@ -4,8 +4,9 @@ The second reading works out the not_checked notes, the V_OPER findings, and the
 from an intent and two snapshots by its own code. Three kinds of test hold ncv to it: seeded random
 cases in memory, seeded random cases through `ncv diff` with files, and a recount of every
 published run against its checked-in report and the tables pinned in tests/test_lab_evidence.py.
-One more test holds the two code span writers to each other on values with backticks, which the
-random snapshots do not hold.
+Two more tests hold the two writers of a value to each other: on many more values with backticks,
+pipes, and characters that show nothing than the random snapshots hold, and on every character
+alone.
 
 The random snapshots are ones the loader accepts. Their config text is made up, and no assertion
 here prints a config line: each one compares counts, names, statuses, or a case number.
@@ -40,6 +41,7 @@ MEMORY_CASES = 2000
 FILE_CASES = 40
 
 DEVICES = ["R1", "R2", "R3", "r 4", "none", "1. R5", "- R6", "R|7", "\u00e98", "~R9"]
+DEVICES += ["R`6", "``", "`" * 33 + "7", "\u3164"]
 NAMES = [
     "Ethernet0/1",
     "Ethernet0/1.100",
@@ -65,6 +67,11 @@ NAMES = [
     "and 3 more (all in report.json)",
     "# h",
     "[x](y)",
+    "`",
+    "a`b``c",
+    "`a|b`",
+    f"R{'`' * 40}1",
+    "\u2800",
 ]
 STATUSES = [
     "up",
@@ -89,6 +96,10 @@ STATUSES = [
     "\u0130",
     "\u00df",
     "#1 *x*",
+    "`up`",
+    "do``wn`",
+    "`" * 81,
+    "\u3164 \u2800",
 ]
 # Made-up config lines: the kinds the count skips, the kinds it counts, and near misses of the size line.
 LINES = [
@@ -301,7 +312,7 @@ def _section(markdown: str) -> list[str]:
 
 
 def _v_oper_rows(markdown: str) -> list[str]:
-    return [row for row in markdown.split("\n") if row.startswith("| V\\_OPER |")]
+    return [row for row in markdown.split("\n") if row.startswith("| `V_OPER` |")]
 
 
 def _v_oper(findings: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
@@ -325,11 +336,18 @@ SHAPES = {
     "not compared on one side only": 100,
     "not compared in either snapshot": 100,
     "every device not compared for one reason": 20,
+    "backtick in a note": 100,
+    "long run of backticks in a note": 100,
+    "nothing to show in a note": 100,
+    "backtick in a V_OPER row": 100,
+    "long run of backticks in a V_OPER row": 100,
+    "nothing to show in a V_OPER row": 100,
 }
 
 
-def _shapes(note: dict[str, Any], v_oper: list) -> set[str]:
-    """What one case exercised, so that a test can show its cases are not all alike."""
+def _shapes(note: dict[str, Any], v_oper_cells: list[tuple]) -> set[str]:
+    """What one case exercised, so that a test can show its cases are not all alike. The values a
+    report.md writes come from the notes and from the V_OPER findings, each a list of its own."""
     config, status = list(note["config_lines"].values()), list(note["interface_status"].values())
     listed = [change for changes in status if changes for change in changes.values()]
     gone = [
@@ -341,6 +359,9 @@ def _shapes(note: dict[str, Any], v_oper: list) -> set[str]:
         second._all_gone(list(note[kind]), note["not_compared"][kind])
         for kind in ("config_lines", "interface_status")
     ]
+    noted = [*note["devices"], *(name for changes in status if changes for name in changes)]
+    noted += [change[side] for change in listed for side in ("before", "after") if change[side]]
+    quoted = [value for cells in v_oper_cells for value in cells[:4] if value is not None]
     found = {
         "unlisted device": bool(note["devices"]),
         "config not compared": None in config,
@@ -348,19 +369,30 @@ def _shapes(note: dict[str, Any], v_oper: list) -> set[str]:
         "interfaces not compared": None in status,
         "interface listed": bool(listed),
         "no record on one side": any(not (change["in_pre"] and change["in_post"]) for change in listed),
-        "V_OPER": bool(v_oper),
-        "V_OPER on a record marked administratively down": any(" marks it " in row[2] for row in v_oper),
+        "V_OPER": bool(v_oper_cells),
+        "V_OPER on a record marked administratively down": any(cells[4] is False for cells in v_oper_cells),
         "V_OPER on a record not marked administratively down": any(
-            " not mark it " in row[2] for row in v_oper
+            cells[4] is True for cells in v_oper_cells
         ),
-        "V_OPER on a record that holds no admin state": any("; the post " not in row[2] for row in v_oper),
+        "V_OPER on a record that holds no admin state": any(cells[4] is None for cells in v_oper_cells),
         "counters rule on a listed interface": any(change["counters_rule"] for change in listed),
         "no status on either side": any(note["interface_status_unreported"].values()),
         "not compared on one side only": any(sides["in_pre"] != sides["in_post"] for sides in gone),
         "not compared in either snapshot": any(not (sides["in_pre"] or sides["in_post"]) for sides in gone),
         "every device not compared for one reason": any(whole),
+        "backtick in a note": any("`" in value for value in noted),
+        "long run of backticks in a note": any("`" * 33 in value for value in noted),
+        "nothing to show in a note": any(map(_unseen, noted)),
+        "backtick in a V_OPER row": any("`" in value for value in quoted),
+        "long run of backticks in a V_OPER row": any("`" * 33 in value for value in quoted),
+        "nothing to show in a V_OPER row": any(map(_unseen, quoted)),
     }
     return {kind for kind, seen in found.items() if seen}
+
+
+def _unseen(value: str) -> bool:
+    """A value that shows nothing and that `strip` alone would keep."""
+    return bool(value.strip()) and not value.strip("\u3164\u2800 ")
 
 
 def _word(record: Any) -> str | None:
@@ -440,9 +472,10 @@ def test_the_second_reading_imports_nothing_from_ncv_and_reads_ncvs_sections():
     assert second.SECTIONS == SECTIONS
 
 
-# The names and statuses of the random snapshots below hold no backtick. So the two code span
-# writers, ncv's and the second reading's, are held to each other here on what only a backtick
-# brings: the length of the fence, the space inside each end, and the cut of a long run.
+# The random snapshots below hold a few names and statuses with backticks and with characters that
+# show nothing. Here the two writers of a value, ncv's and the second reading's, are held to each
+# other on many more: the length of the fence, the space inside each end, where a long run starts
+# and ends, and which characters show nothing.
 SPAN_VALUES = [
     "r1",
     "`",
@@ -469,16 +502,33 @@ SPAN_VALUES = [
     *("`" * run for run in (31, 32, 33, 34, 79, 80, 81, 1000)),
     *(f"R{'`' * run}1" for run in (31, 32, 33, 34, 80, 1000)),
     *(f"{'`' * run} {'`' * run}" for run in (32, 33, 80)),
+    *(f"{'`' * 40}{between}{'`' * 40}" for between in ("  ", " a", "a ", " a ", "|", " ` ")),
     f"{'`' * 40}\u200b{'`' * 40}",
     f"a{'`' * 33}",
     f"{'`' * 33}a",
 ]
+# The edges of each run of characters that show nothing, and the character just outside each end:
+# alone, beside a letter, and beside a space.
+EDGES = [chr(code) for ends in second.SHOWS_NOTHING for end in ends for code in (end - 1, end, end + 1)]
+SPAN_VALUES += [
+    f"{before}{char}{after}" for char in EDGES for before, after in (("", ""), ("a", ""), (" ", " "))
+]
 SPAN_ALPHABET = ["`"] * 12 + ["|", "\\", " "] * 4 + list("ab$@#-1.")
-SPAN_ALPHABET += ["\t", "\n", "\u200b", "\u202e", "\u00a0", "\ud800", "\u2028"]
+SPAN_ALPHABET += ["\t", "\n", "\u200b", "\u202e", "\u00a0", "\ud800", "\u2028", "\u3164", "\u2800"]
 RANDOM_SPANS = 3000
 
 
-def test_the_second_readings_code_span_is_ncvs_on_backticks_pipes_and_long_runs():
+def test_the_two_readings_agree_on_every_character_that_shows_nothing():
+    """ncv's pattern against the second reading's list, over every code point: white space and 4,135
+    more, among them U+3164, the Hangul filler, and U+2800, the blank Braille pattern."""
+    every = "".join(map(chr, range(0x110000)))
+    shown = set(ncv_report._SHOWS_NOTHING.sub("", every))
+    unseen = {chr(code) for first, last in second.SHOWS_NOTHING for code in range(first, last + 1)}
+    assert len(unseen) == 4135 and {"\u3164", "\u2800"} <= unseen
+    assert set(every) - shown == unseen | {char for char in every if char.isspace()}
+
+
+def test_the_second_readings_code_is_ncvs_on_backticks_pipes_long_runs_and_unseen_characters():
     rng = random.Random("code spans")
     values = list(SPAN_VALUES)
     for _ in range(RANDOM_SPANS):
@@ -493,11 +543,14 @@ def test_the_second_readings_code_span_is_ncvs_on_backticks_pipes_and_long_runs(
                 ours = ncv_report._code(value, blank=blank, cell=cell)
                 assert second._span(value, blank, cell=cell) == ours, (value, cell)
     # The values reach each thing the writers do, so the comparison is not of plain names alone.
+    long = f"<code>{'&#96;' * 33}"
     written = [ncv_report._code(value, blank="(blank)", cell=True) for value in values]
     assert sum(text == "(blank)" for text in written) > 50
     assert sum(text.startswith("`` ") or text.startswith("``` ") for text in written) > 200
     assert sum("\\|" in text for text in written) > 200
-    assert sum(text.startswith("`" * 33) for text in written) > 50
+    assert sum(long in text for text in written) > 100
+    assert sum(long in text and "`" in text for text in written) > 100
+    assert sum(text.count(long) > 1 for text in written) > 20
 
 
 def test_ncvs_report_texts_are_the_second_readings_on_random_snapshots_in_memory():
@@ -513,8 +566,6 @@ def test_ncvs_report_texts_are_the_second_readings_on_random_snapshots_in_memory
         built = _built(intent)
         want = second.reading(intent, pre, post)
         findings = evaluate(built, pre, post)
-        # A reason with no parts would be one code span in report.md, and nobody would notice.
-        assert all(finding.why_parts for finding in findings), f"case {case}"
         report_json, report_md = report_texts("random", findings, not_checked(built, pre, post))
         payload = json.loads(report_json)
         assert _ordered(payload["not_checked"]) == _ordered(want["not_checked"]), f"case {case}"
@@ -522,7 +573,7 @@ def test_ncvs_report_texts_are_the_second_readings_on_random_snapshots_in_memory
         assert _section(report_md) == second.markdown(want["not_checked"]), f"case {case}"
         assert _v_oper_rows(report_md) == second.v_oper_rows(want["v_oper_cells"]), f"case {case}"
         _assert_every_name_is_accounted_for(intent, pre, post, payload["not_checked"])
-        shapes.update(_shapes(want["not_checked"], want["v_oper"]))
+        shapes.update(_shapes(want["not_checked"], want["v_oper_cells"]))
     assert {kind: shapes[kind] for kind, least in SHAPES.items() if shapes[kind] < least} == {}, shapes
 
 

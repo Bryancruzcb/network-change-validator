@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from .evidence import interface_records, marked_enabled, reported_status, running_lines
@@ -14,71 +14,93 @@ POLICY_IDS: tuple[str, ...] = get_args(PolicyId)
 
 @dataclass(frozen=True)
 class Words:
-    """ncv's own wording inside a reason. Any other part is text ncv read."""
+    """ncv's own wording inside a path or a reason. Any other part is text ncv read."""
 
     text: str
 
 
-# One piece of a finding's reason. A bare str is text ncv read from an intent or a snapshot, and
-# report.md writes it as a code span. Words is ncv's own wording, and report.md writes it as text.
-# So a part nobody marked is quoted as a value, never written as ncv's words.
+# One piece of a finding's path or of its reason. A bare str is text ncv read from an intent or a
+# snapshot, and report.md quotes it as code. Words is ncv's own wording, and report.md writes it as
+# text. So a part nobody marked is quoted as a value, never written as ncv's words.
 Part = str | Words
 
 
 @dataclass(frozen=True)
 class Finding:
-    """One finding. `why` is the reason as one string, as report.json holds it. `why_parts` is the
-    same reason in pieces, so report.md can tell ncv's words from the values they quote. A finding
-    built with no parts has its whole reason in one code span there. Equality and repr leave the
-    parts out."""
+    """One finding. Its path and its reason are held in parts, so a report can tell ncv's words from
+    the values they quote, and a finding without them cannot be built. `path` and `why` are the same
+    two as plain strings, as report.json holds them."""
 
     policy_id: PolicyId
     device: str
-    path: str
+    path_parts: tuple[Part, ...]
     before: Any
     after: Any
-    why: str
+    why_parts: tuple[Part, ...]
     action: str
-    why_parts: tuple[Part, ...] = field(default=(), compare=False, repr=False)
 
     def __post_init__(self) -> None:
-        # The annotation checks nothing at run time, so a policy id is checked here.
+        # The annotations check nothing at run time, so a policy id and the parts are checked here.
         if self.policy_id not in POLICY_IDS:
             raise ValueError(f"unknown policy id: {self.policy_id!r}")
-        _check_parts(self.why, self.why_parts)
+        _check_parts("path_parts", self.path_parts)
+        _check_parts("why_parts", self.why_parts)
+
+    @property
+    def path(self) -> str:
+        return _join(self.path_parts)
+
+    @property
+    def why(self) -> str:
+        return _join(self.why_parts)
 
 
 def _join(parts: tuple[Part, ...]) -> str:
-    """The reason the parts spell, as one string."""
+    """The text the parts spell, as one string."""
     return "".join(part.text if isinstance(part, Words) else part for part in parts)
 
 
-def _check_parts(why: str, parts: tuple[Part, ...]) -> None:
-    """Refuse parts that do not spell `why`, or that report.md could not write safely. Two values
-    side by side would be two code spans with nothing between them, which merge. A `$` in ncv's
-    words next to a value's code span can make GitHub read the two as math."""
-    if not isinstance(parts, tuple):
-        raise ValueError(f"why_parts must be a tuple, not {type(parts).__name__}")
+def _check_parts(name: str, parts: tuple[Part, ...]) -> None:
+    """Refuse a path or a reason that is not in parts, or that report.md could not write safely.
+    A bare string is refused too: it would be read letter by letter. Two values side by side would
+    be two code spans with nothing between them, which merge."""
+    if not isinstance(parts, tuple) or not parts:
+        raise ValueError(f"{name} must be a tuple of parts with at least one, not {parts!r}")
     for part in parts:
         if isinstance(part, Words):
             if not isinstance(part.text, str) or not part.text:
                 raise ValueError(f"a Words part must hold text: {part!r}")
         elif not isinstance(part, str):
-            raise ValueError(f"a reason part must be a str or Words, not {type(part).__name__}")
+            raise ValueError(f"a part must be a str or Words, not {type(part).__name__}")
     for left, right in zip(parts, parts[1:], strict=False):
         if isinstance(left, str) and isinstance(right, str):
-            raise ValueError(f"two values side by side in a reason: {left!r}, {right!r}")
-        if isinstance(left, Words) and isinstance(right, str) and left.text.endswith("$"):
-            raise ValueError(f"ncv's words end with $ before a value: {left.text!r}")
-        if isinstance(left, str) and isinstance(right, Words) and right.text.startswith("$"):
-            raise ValueError(f"ncv's words start with $ after a value: {right.text!r}")
-    if parts and _join(parts) != why:
-        raise ValueError(f"why_parts spell {_join(parts)!r}, not the why {why!r}")
+            raise ValueError(f"two values side by side: {left!r}, {right!r}")
+    if _reads_as_math(parts):
+        raise ValueError(f"ncv's words put a $ on both sides of a value: {_join(parts)!r}")
+
+
+def _reads_as_math(parts: tuple[Part, ...]) -> bool:
+    """Whether GitHub would read math over a value: a `$` in ncv's words right before one, and a
+    `$` in ncv's words right after that value or a later one. A `$` on one side only is not math,
+    and neither is a `$` inside a value.
+
+    This looks at the parts, not at what the values hold, and at one path or one reason at a time,
+    since no two cells of a table row join. Math that covers no value is not refused: `$x$` in
+    ncv's words alone, or `$(blank) or 5$`, where a blank value's placeholder is plain text. No
+    wording holds a `$` today."""
+    opened = False
+    for left, right in zip(parts, parts[1:], strict=False):
+        if isinstance(left, Words) and isinstance(right, str):
+            opened = opened or left.text.endswith("$")
+        elif opened and isinstance(left, str) and isinstance(right, Words) and right.text.startswith("$"):
+            return True
+    return False
 
 
 def _say(template: str, *values: Any) -> tuple[Part, ...]:
-    """A reason's parts: the template's text is ncv's words, and each `{}` in it is one value, in
-    order, as `str(value)`. Empty word pieces are dropped. Two results join with `+`."""
+    """The parts of a path or a reason: the template's text is ncv's words, and each `{}` in it is
+    one value, in order, as `str(value)`. Empty word pieces are dropped. Two results join with
+    `+`."""
     pieces = template.split("{}")
     if len(pieces) != len(values) + 1:
         raise ValueError(f"{template!r} has {len(pieces) - 1} holes for {len(values)} values")
@@ -116,12 +138,11 @@ def _devices(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[
                 Finding(
                     policy_id="V_DRIFT",
                     device=dev,
-                    path="devices",
+                    path_parts=_say("devices"),
                     before=dev in present_pre,
                     after=False,
-                    why=_join(parts),
-                    action="confirm the device is in the testbed and reachable in lab",
                     why_parts=parts,
+                    action="confirm the device is in the testbed and reachable in lab",
                 )
             )
     return out
@@ -166,8 +187,9 @@ def _link_neighbors(links: dict[str, Any], link: str) -> dict[str, Any]:
     return (links.get(link) or {}).get("neighbors") or {}
 
 
-def _ospf_evidence(snap: dict[str, Any], adj: Adjacency) -> tuple[Any, str, OspfReading]:
-    """What one snapshot holds for an OSPF adjacency rule: (evidence, path, how it was read).
+def _ospf_evidence(snap: dict[str, Any], adj: Adjacency) -> tuple[Any, tuple[Part, ...], OspfReading]:
+    """What one snapshot holds for an OSPF adjacency rule: (evidence, path in parts, how it was
+    read).
 
     By interface, a rule that names an interface reads only that link's record, so a record for
     the same router id on another link never changes its outcome. A rule that names none reads
@@ -176,18 +198,20 @@ def _ospf_evidence(snap: dict[str, Any], adj: Adjacency) -> tuple[Any, str, Ospf
     """
     node = _ospf_node(snap, adj.device)
     if not _ospf_keyed_by_interface(node):
-        return (node.get("neighbors") or {}).get(adj.neighbor), f"ospf.neighbors.{adj.neighbor}", "flat"
+        record = (node.get("neighbors") or {}).get(adj.neighbor)
+        return record, _say("ospf.neighbors.{}", adj.neighbor), "flat"
     links = node.get("interfaces") or {}
     if adj.interface:
         record = _link_neighbors(links, adj.interface).get(adj.neighbor)
-        return record, f"ospf.interfaces.{adj.interface}.neighbors.{adj.neighbor}", "named_link"
+        path = _say("ospf.interfaces.{}.neighbors.{}", adj.interface, adj.neighbor)
+        return record, path, "named_link"
     listed = {
         link: _link_neighbors(links, link)[adj.neighbor]
         for link in links
         if adj.neighbor in _link_neighbors(links, link)
     }
     evidence = {"interfaces": listed} if listed else None
-    return evidence, f"ospf.interfaces.*.neighbors.{adj.neighbor}", "every_link"
+    return evidence, _say("ospf.interfaces.*.neighbors.{}", adj.neighbor), "every_link"
 
 
 def _ospf_rule_compliant(adj: Adjacency, after: Any, reading: OspfReading) -> bool:
@@ -241,8 +265,9 @@ def _vrf_neighbors(vrfs: dict[str, Any], vrf: str) -> dict[str, Any]:
     return (vrfs.get(vrf) or {}).get("neighbors") or {}
 
 
-def _bgp_evidence(snap: dict[str, Any], adj: Adjacency) -> tuple[Any, str, str | None]:
-    """What one snapshot holds for a BGP adjacency rule: (record or None, path, vrf checked).
+def _bgp_evidence(snap: dict[str, Any], adj: Adjacency) -> tuple[Any, tuple[Part, ...], str | None]:
+    """What one snapshot holds for a BGP adjacency rule: (record or None, path in parts, vrf
+    checked).
 
     By VRF, an adjacency that names no vrf is checked in the default VRF, as routes are, so the
     record and the path never depend on which other VRFs hold the address. A flat record carries
@@ -250,10 +275,11 @@ def _bgp_evidence(snap: dict[str, Any], adj: Adjacency) -> tuple[Any, str, str |
     """
     node = _bgp_node(snap, adj.device)
     if not _bgp_keyed_by_vrf(node):
-        return (node.get("neighbors") or {}).get(adj.neighbor), f"bgp.neighbors.{adj.neighbor}", None
+        record = (node.get("neighbors") or {}).get(adj.neighbor)
+        return record, _say("bgp.neighbors.{}", adj.neighbor), None
     vrf = adj.vrf or "default"
     record = _vrf_neighbors(node.get("vrfs") or {}, vrf).get(adj.neighbor)
-    return record, f"bgp.vrfs.{vrf}.neighbors.{adj.neighbor}", vrf
+    return record, _say("bgp.vrfs.{}.neighbors.{}", vrf, adj.neighbor), vrf
 
 
 def _bgp_rule_compliant(adj: Adjacency, after: Any, vrf: str | None) -> bool:
@@ -293,12 +319,11 @@ def _adjacencies(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
             Finding(
                 policy_id="V_ADJ",
                 device=adj.device,
-                path=path,
+                path_parts=path,
                 before=before,
                 after=after,
-                why=_join(parts),
-                action=action,
                 why_parts=parts,
+                action=action,
             )
         )
     return out
@@ -323,12 +348,11 @@ def _routes(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
                 Finding(
                     policy_id="V_ROUTE",
                     device=rt.device,
-                    path=f"routing.vrfs.{rt.vrf}.routes.{rt.prefix}",
+                    path_parts=_say("routing.vrfs.{}.routes.{}", rt.vrf, rt.prefix),
                     before=None if before is None else before.get("protocol"),
                     after=None,
-                    why=_join(parts),
-                    action="in lab, restore the originating advertisement and re-learn routing",
                     why_parts=parts,
+                    action="in lab, restore the originating advertisement and re-learn routing",
                 )
             )
             continue
@@ -343,12 +367,11 @@ def _routes(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
                 Finding(
                     policy_id="V_ROUTE",
                     device=rt.device,
-                    path=f"routing.vrfs.{rt.vrf}.routes.{rt.prefix}.protocol",
+                    path_parts=_say("routing.vrfs.{}.routes.{}.protocol", rt.vrf, rt.prefix),
                     before=None if before is None else before.get("protocol"),
                     after=after.get("protocol"),
-                    why=_join(parts),
-                    action="check redistribution / protocol source in lab only",
                     why_parts=parts,
+                    action="check redistribution / protocol source in lab only",
                 )
             )
     return out
@@ -387,12 +410,11 @@ def _errors(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
                 Finding(
                     policy_id="V_ERR",
                     device=lim.device,
-                    path=f"interface.{lim.name}.counters",
+                    path_parts=_say("interface.{}.counters", lim.name),
                     before=before,
                     after=after,
-                    why=_join(parts),
-                    action="inspect interface counters and cabling in the lab",
                     why_parts=parts,
+                    action="inspect interface counters and cabling in the lab",
                 )
             )
     return out
@@ -433,12 +455,11 @@ def _oper_status(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
             Finding(
                 policy_id="V_OPER",
                 device=rule.device,
-                path=f"interface.{rule.name}.oper_status",
+                path_parts=_say("interface.{}.oper_status", rule.name),
                 before=before,
                 after=after,
-                why=_join(parts),
-                action="inspect the interface and its configuration in the lab",
                 why_parts=parts,
+                action="inspect the interface and its configuration in the lab",
             )
         )
     return out
@@ -476,12 +497,11 @@ def _drift(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Fi
                         Finding(
                             "V_DRIFT",
                             rule.device,
-                            "config.running",
+                            _say("config.running"),
                             before is not None,
                             None,
-                            _join(parts),
+                            parts,
                             "capture running-config from the lab device and retry",
-                            why_parts=parts,
                         )
                     )
                     missing_devices.add(rule.device)
@@ -499,22 +519,43 @@ def _drift(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Fi
                     Finding(
                         "V_DRIFT",
                         rule.device,
-                        f"config.running.{kind}",
+                        _say(f"config.running.{kind}"),
                         None if before is None else line in before,
                         present,
-                        _join(parts),
+                        parts,
                         "review the intended configuration in the lab",
-                        why_parts=parts,
                     )
                 )
     return out
 
 
-# The keys of one finding in report.json, in order. why_parts is not one: `why` holds the reason.
+# The keys of one finding in report.json that hold a field or a property as it is, in order.
+# `why_parts` comes after them, written by `_parts_json`.
 JSON_FIELDS = ("policy_id", "device", "path", "before", "after", "why", "action")
 
 
 def findings_to_dicts(findings: list[Finding]) -> list[dict[str, Any]]:
     """Each finding as report.json holds it. The evidence is copied, so a caller that changes a
     returned dict cannot reach into a finding."""
-    return [{key: copy.deepcopy(getattr(f, key)) for key in JSON_FIELDS} for f in findings]
+    return [
+        {
+            **{key: copy.deepcopy(getattr(f, key)) for key in JSON_FIELDS},
+            "why_parts": _parts_json(f.why_parts),
+        }
+        for f in findings
+    ]
+
+
+def _parts_json(parts: tuple[Part, ...]) -> list[dict[str, str]]:
+    """The parts in order, one key to each: `words` for ncv's own wording and `value` for text it
+    read. Joined, they spell the reason. Two pieces of wording side by side are one entry, so the
+    two keys take turns and how the code split a wording does not show."""
+    entries: list[dict[str, str]] = []
+    for part in parts:
+        if not isinstance(part, Words):
+            entries.append({"value": part})
+        elif entries and "words" in entries[-1]:
+            entries[-1]["words"] += part.text
+        else:
+            entries.append({"words": part.text})
+    return entries

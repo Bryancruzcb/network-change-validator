@@ -3,8 +3,8 @@
 It imports nothing from ncv. From an intent and two snapshots it works out four things by its
 own code: the dict report.json must hold under `not_checked`, the V_OPER findings as (device,
 path, why), the rows report.md gives those findings, and the lines of the report.md section headed
-"Not checked by this intent". In report.md each value read is a code span, written here by a
-writer of its own.
+"Not checked by this intent". In report.md each value read is code: a code span, with a longer run
+of backticks than one holds in an HTML element beside it. It is written here by a writer of its own.
 
 Tests hold ncv's reports to it: random cases in tests/test_second_reading.py, and a recount of
 the published runs. It returns names, counts, and status words. It never returns a config line.
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,12 @@ STATUS = (
     " and that no status rule names:"
 )
 SHOWN = 20  # report.md lists this many unlisted devices, and this many interfaces per device
-LONGEST_RUN = 32  # report.md cuts a longer run of backticks to this many, since GitHub reads no long fence
+LONGEST_RUN = 32  # backticks in a row a code span holds, since GitHub reads no long fence
+# First and last code point of each run of characters that show nothing. Unicode lists them all as
+# Default_Ignorable_Code_Point but one: U+2800, the Braille pattern with no dots.
+SHOWS_NOTHING = [(0x34F, 0x34F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x2065, 0x2065)]
+SHOWS_NOTHING += [(0x2800, 0x2800), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8)]
+SHOWS_NOTHING += [(0xE0000, 0xE0FFF)]
 
 
 def read(intent_path: str | Path, pre_dir: str | Path, post_dir: str | Path) -> dict[str, Any]:
@@ -344,36 +350,47 @@ def v_oper_rows(v_oper_cells: list[tuple]) -> list[str]:
             why = f"{_span(name, '(blank)', cell=True)} must be {_span(wanted, '(blank)', cell=True)}, is "
             why += _span(status, "(blank)", cell=True)
         why += _cell(ADMIN_STATE[enabled])
-        path = _span(f"interface.{name}.oper_status", "(blank)", cell=True)
-        rows.append(f"| {_cell('V_OPER')} | {_span(device, '(blank name)', cell=True)} | {path} | {why} |")
+        path = _cell("interface.") + _span(name, "(blank)", cell=True) + _cell(".oper_status")
+        rows.append(f"| `V_OPER` | {_span(device, '(blank name)', cell=True)} | {path} | {why} |")
     return rows
 
 
 def _span(text: str, blank: str, *, cell: bool = False) -> str:
-    """A value as report.md writes it: one code span, or `blank` when nothing is left. Written
-    apart from ncv's writer. Each character that would break the line is a space, a run of
-    backticks keeps its first LONGEST_RUN, and spaces around the value are dropped. The fence is one
-    backtick longer than the longest run left, with a space inside each end when the value starts
-    or ends with a backtick. In a table cell a `|` gets a backslash."""
-    kept, run = [], 0
-    for char in text:
-        if _breaks_the_line(char):
-            char = " "
-        run = run + 1 if char == "`" else 0
-        if run <= LONGEST_RUN:
-            kept.append(char)
-    value = "".join(kept).strip()
-    if not value:
+    """A value as report.md writes it, or `blank` when it shows nothing. Written apart from ncv's
+    writer. Each character that would break the line is a space, and spaces around the value are
+    dropped. The value is one code span, but a run of more than LONGEST_RUN backticks is an HTML
+    <code> element, and what comes before and after it are code spans of their own."""
+    value = "".join(" " if _breaks_the_line(char) else char for char in text).strip()
+    if all(_shows_nothing(char) for char in value):
         return blank
+    written, waiting = "", ""
+    for is_tick, group in groupby(value, key=lambda char: char == "`"):
+        run = "".join(group)
+        if is_tick and len(run) > LONGEST_RUN:
+            written += _fenced(waiting, cell) + "<code>" + "&#96;" * len(run) + "</code>"
+            waiting = ""
+        else:
+            waiting += run
+    return written + _fenced(waiting, cell)
+
+
+def _fenced(text: str, cell: bool) -> str:
+    """One code span, or nothing for no text. The fence is one backtick longer than the longest run
+    in the text, with a space inside each end when the text starts or ends with a backtick or a
+    space and is more than spaces. In a table cell a `|` gets a backslash."""
+    if not text:
+        return ""
     longest = run = 0
-    for char in value:
+    for char in text:
         run = run + 1 if char == "`" else 0
         longest = max(longest, run)
     fence = "`" * (longest + 1)
-    pad = " " if "`" in (value[0], value[-1]) else ""
-    if cell:
-        value = value.replace("|", "\\|")
-    return fence + pad + value + pad + fence
+    pad = " " if {text[0], text[-1]} & {"`", " "} and set(text) != {" "} else ""
+    return fence + pad + (text.replace("|", "\\|") if cell else text) + pad + fence
+
+
+def _shows_nothing(char: str) -> bool:
+    return char.isspace() or any(first <= ord(char) <= last for first, last in SHOWS_NOTHING)
 
 
 def _breaks_the_line(char: str) -> bool:
@@ -383,7 +400,8 @@ def _breaks_the_line(char: str) -> bool:
 
 # What report.md writes for a character of ncv's own words. A character that would break the line
 # becomes a space. HTML's `&`, `<`, and `>` become entities, and Markdown's markup characters get a
-# backslash. Quotes stay as they are. A value ncv read is a code span instead: see `_span`.
+# backslash, but not a `_` with an ASCII letter or digit on each side. Quotes stay as they are. A
+# value ncv read is code instead: see `_span`.
 _ENTITIES = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
 _MARKUP = "\\`*_[]|#~"
 
@@ -397,4 +415,9 @@ def _character(char: str) -> str:
 
 
 def _cell(text: str) -> str:
-    return "".join(_character(char) for char in text)
+    written = []
+    for index, char in enumerate(text):
+        around = text[index - 1] + text[index + 1] if 0 < index < len(text) - 1 else ""
+        inside_a_word = char == "_" and around.isascii() and around.isalnum()
+        written.append(char if inside_a_word else _character(char))
+    return "".join(written)

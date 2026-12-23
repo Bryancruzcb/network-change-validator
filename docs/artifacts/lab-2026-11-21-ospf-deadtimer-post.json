@@ -42,7 +42,21 @@
       },
       "after": null,
       "why": "required OSPF neighbor 2.2.2.2 must be FULL on Ethernet0/1",
-      "action": "inspect peer state and interface configuration in the lab"
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "2.2.2.2"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "Ethernet0/1"
+        }
+      ]
     },
     {
       "policy_id": "V_ADJ",
@@ -57,7 +71,21 @@
         "interface": "Ethernet0/1"
       },
       "why": "required OSPF neighbor 1.1.1.1 must be FULL on Ethernet0/1",
-      "action": "inspect peer state and interface configuration in the lab"
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "1.1.1.1"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "Ethernet0/1"
+        }
+      ]
     }
   ]
 }

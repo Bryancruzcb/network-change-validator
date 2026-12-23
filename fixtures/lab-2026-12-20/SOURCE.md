@@ -142,11 +142,13 @@ GigabitEthernet1 stayed up, and R3 kept 10.1.3.0/24 as a connected route, as on 
 
 The change report the run wrote on the collector, at `8827097`, from the captures before
 sanitizing, is not published. Its `report.json` is byte for byte the JSON that
-`scripts/render_artifacts.py` builds from these copies,
-`docs/artifacts/lab-2026-12-20-second-platform-cat8000v-post.json`. So sanitizing changed
-nothing in that report. Its `report.md` was written before reports gave each value as a code
-span, so the published Markdown, built by the current code, differs from it in code spans
-only. The run's own no-change and restored reports each hold no findings.
+`scripts/render_artifacts.py` built from these copies when they were published, at `a53c7bc`. So
+sanitizing changed nothing in that report. Each finding in
+`docs/artifacts/lab-2026-12-20-second-platform-cat8000v-post.json` has since gained one key,
+`why_parts`; without it the two are still byte for byte the same. The run's `report.md` was
+written before reports gave each value as a code span, so the published Markdown, built by the
+current code, differs from it in markup only: code spans and backslashes. The text a renderer
+shows is the same. The run's own no-change and restored reports each hold no findings.
 `tests/test_lab_evidence.py` replays these comparisons on every commit.
 
 ## What gave no finding, and the notes
