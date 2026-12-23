@@ -112,5 +112,10 @@ The repository is public, so a pull request can come from a stranger.
 - The workflow's last step by hand on Linux, with its exact command line and an installed copy of
   ncv, on the change that added this check as a pull request of its own. It passed the example, and
   it refused the same checkout when the event was a push.
-- Not tried: the workflow on GitHub, its install step as written, a call from another repository,
-  and a pull request from a fork.
+- The workflow on GitHub, first on 2026-12-22, on this repository's own pull requests. On the one
+  that added this check (#42), both checkouts took the pull request's merge commit, the install step
+  worked as written, and the last step passed the example. On a later one that touches no change
+  folder (#47), it passed and said it had nothing to check. That was read in the runs' logs; how
+  GitHub shows the summary was not looked at.
+- Not tried: a run on GitHub that fails, a call from another repository, and a pull request from a
+  fork.

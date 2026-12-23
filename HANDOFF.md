@@ -33,7 +33,32 @@ the enable password in three starts, the first refusal `enable-check` has met on
 routers (PR #39). The ideas that were left are triaged at the end of "Open". What is left is under
 "Open", and most of it waits for a lab.
 
-**Where things stand.** `main` holds PRs #25 to #40 (2026-12-19 to 2026-12-22): OSPF neighbors
+**Step 14 so far (2026-12-22, evening).** Merged, each after the three CI jobs passed on the exact
+commit and both suites passed: the 2026-12-19 console extracts and three comments (PR #41), the
+change-check workflow (PR #42), the pcap items (PR #43), predictions that cover the notes and the
+checks before a login (PR #44), the admin state and capture times (PR #45), report values in parts
+(PR #46), and the lab helpers (PR #47). List 2 is done. List 4 is done but for the guard's
+sentences for the 2026-12-20 connects, dropped because that session's transcripts are gone (looked
+for twice on 2026-12-22). There are 3658 tests. The commit hashes inside the notes of PRs #42 and
+#44 to #47 are those of the branch before its last rebase, so most are not on `main`; the merged
+heads are `5ac82aa` (#42), `2b6db91` (#43), `db3b8a7` (#44), `60b8bf4` (#45), `d582da9` (#46), and
+`1f2c613` (#47).
+
+Being built on local branches, each with a worktree in `%USERPROFILE%\git\ncv-worktrees\<name>`
+and a test clone in WSL at `~/ncv-wt/<name>`: `wip/lab-runs` (the next session's runs:
+`admin-state`, `r3-ssh`, `link-stop`), `wip/readme` (items (a), (b), and (g)), `wip/srlinux`
+(item (c), Nokia SR Linux), and `wip/guard-load` (why a mock device under load gets one return at
+a refused prompt). Not started: the always-on sandbox run of item (f). Cisco counts an always-on
+sandbox as a reservation and allows one at a time, so it waits until the CML reservation is over.
+
+The lab: Bryan reserved the "Cisco Modeling Labs" sandbox on 2026-12-22. It ends on 2026-12-24 at
+19:11 PT. That evening he ran `run-session.sh probe` three times. At 19:37 R1 and R2 refused the
+enable password he typed. At 19:39 the CML login was not accepted (HTTP 403). At 19:40 both
+routers accepted the password, filled in from the saved capture without being shown, and the probe
+exited 0: port 22 refused on both management addresses, R1 `Ethernet0/3` free, and the three R3
+images present. He runs the session once `wip/lab-runs` is merged and the lab clone is pulled.
+
+**Where things stood before step 14.** `main` held PRs #25 to #40 (2026-12-19 to 2026-12-22): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
 script fixes, the interface status rule (`V_OPER`), and the report's "Not checked by this
 intent" section with its three notes, the next lab run's prediction of a `V_OPER` finding,
@@ -206,6 +231,14 @@ records it.
 - When a session's own folder is not this repo, the first Bash call that commits or pushes
   here is refused once with "Repeat the identical Bash call once now". Send the same call
   again.
+- While the lab's VPN is open in WSL, its name server does not answer, and every test that uses
+  Unicon's mock devices waits on it: on 2026-12-22 `tests/test_live_unicon.py` timed out on every
+  branch for that hour. Close the VPN before a WSL suite, or run it with
+  `RES_OPTIONS="timeout:1 attempts:1"`. Unicon's mock devices also write transcripts named like the
+  lab's (`R1-cli-*`) into the same `/tmp`.
+- `tests/test_live_unicon.py` takes about 140 s in one process. Its tests are independent, so split
+  them into eight shards by test id and run those together: about 35 s. A shell that starts pytest
+  in the background needs `set -m`, or two Ctrl-C tests in `tests/test_lab_lib.py` fail.
 - Parallel builders work in git worktrees outside the repo, and run the tests with the main
   clone's Python and `PYTHONPATH=src`. Merge one branch at a time: rebase the next one onto the
   new `main`, run the tests again, then push. PRs #37 and #38 went in this way.
@@ -221,7 +254,9 @@ environment made before PR #34, run `pip install -e ".[dev]"` again, or the test
 merged and he is told "lab ready": reserve the DevNet CML sandbox for the longest time
 offered, connect its VPN, and run the sessions, three or four of about 15 minutes each.
 Optional: a free Arista account and the cEOS image, if he wants Arista as the second brand.
-Any lab session needs him to type the logins.
+Any lab session needs him to type the logins. On 2026-12-22 the reservation was made (it ends
+2026-12-24 at 19:11) and Docker answered inside WSL, so neither is left. For the enable password he
+sets `NCV_LAB_PASS` from the saved capture in his own terminal, so nothing is typed or shown.
 
 **Model plan.** For step 14 Bryan asked for a swarm: builders on Opus at extra-high effort
 (`model: 'opus'`, `effort: 'xhigh'`; he named Opus 5.6, and `opus` picks the newest Opus the
@@ -2662,6 +2697,306 @@ sent anything after the third `Password:`.
 Model mix for this step: 1 opus (the record), 1 fable (the review of its wording against the
 facts). No plan review: the change is sentences, and the facts file was the plan.
 
+### PR #41, the 2026-12-19 console extracts and three recorded comments
+
+Bryan decided on 2026-12-22 to publish the console extracts of the 2026-12-19 session and to correct three comments in recorded files. No lab was used. No script and nothing under `src/` changed: this is evidence, docs, comments, and tests. The branch is PR #41's branch, three commits, head `ff4fb20`.
+
+What was published. `fixtures/lab-2026-12-19/console-extracts` holds 29 text files, 1392 lines: one for each of the session's 23 router connects, and one for each of the six connects of the three starts that stopped at the probe. They are the files that were in the WSL clone, unchanged. That run's `SOURCE.md` has a new section, "The console extracts". It lists each file by the step that made it, and says how the files were made from Unicon's transcripts and what was left out. It also says one thing the files' own headers do not: in the 20 files from R1 and R2, the 13 lines kept after `show install summary` run on into the next command.
+
+How they were checked before publishing. The planner, the plan's reviewer, the builder, and the code reviewer each read every line. All password prompts are masked, and nothing typed at a prompt is in the files. `sanitize_capture.py` changes nothing in them, and the count-only password check finds nothing in the files, the 1768 added lines, or the commit messages. Every address and the login name `developer` were in the repo already. Nothing was masked or left out for publishing, and nothing needs Bryan.
+
+Line endings. Git would have written CR LF into these files on a Windows checkout. `.gitattributes` now stops that for `fixtures/lab-*/console-extracts/*.txt`. A fresh clone with `core.autocrlf=true` passes the byte test, so CI's Windows job checks it too.
+
+What the extracts now support, held by `tests/test_console_extracts.py` (11 tests):
+
+- None of ncv's nine connects ran `show version | include operating mode`, and each of the 14 `labctl.py` connects ran it first.
+- Each ncv connect typed `enable` twice, then `show install summary`. Each console was at a plain user or enable prompt, and none asked for a password.
+- 21 of the session's 23 connects found enable mode, and one was asked for the password.
+- `labctl.py` reads the five refused connects as a refused enable password, and no other file.
+- After the shutdown, ncv read R1's OSPF and BGP at 55 and 59 s, and R3's at 129 and 132 s. That is `SOURCE.md`'s "about a minute" and "about two minutes".
+- Each row of the table in `SOURCE.md` is named for what its files show the step sent, and the rows are in the order the steps ran.
+- One checksum covers the 29 files: `6faf628f5d9a272162e3959e17c76c686b9a093d75d9888f6f5f3ca9f8e95095`, what `LC_ALL=C sha256sum *.txt | sha256sum` prints in the folder on Linux. It was computed on the WSL source and on the committed files.
+
+What the code review found and fixed. The builder's tests counted files, lines, and bytes, so a change that kept every length passed: one digit of a time, a neighbor's state, two lines swapped. The checksum closes that. Two rows of the table could also swap their names with every test passing. A new test closes that. The fixture sorted paths, which Windows orders differently from Linux. It now sorts names.
+
+Two sentences turned out wrong and were corrected. `scripts/lab/README.md` said both retries of 2026-12-19 found `R1>` and `R2>`. The second one found R1 already at `R1#`. A comment in `tests/test_labctl_commands.py` said its times and path were made up. They are those of R1's 18:16 connect, and a test now holds that.
+
+The three comments. Two recorded intents said they differ from the NX-OS draft "only in those two strings", and the 2026-12-19 prediction said the next one "today holds the same findings". PR #32 made both false. Each comment now says what was so when its run was recorded and what PR #32 added, and points at the next run's file for the rest. So a later change to that file does not make the comment false again. No rule and no finding changed: the parsed files and every non-comment line are the same as before. `scripts/lab/README.md` now says that a recorded file's header comment may be corrected later.
+
+Dropped: sentences about what ncv's 2026-12-20 connects showed. They need that session's transcripts, which were in `/tmp` in WSL. They were looked for twice on 2026-12-22 and are gone. `fixtures/lab-2026-12-20/SOURCE.md` says so and claims nothing more.
+
+How it was tested. The new tests failed before the change. Eleven broken copies made by the builder, and thirteen more made in the review, were each caught. Among them: CR LF endings, an unmasked prompt, a missing file, two files swapped, one changed digit, and table rows swapped. On Windows 2735 passed and 241 skipped. In WSL 2976 passed, on `ff4fb20`. CI has not run on this branch.
+
+Still open:
+
+- A session step that keeps masked extracts of Unicon's transcripts. It was not built here. Until it exists, copy the transcripts out of `/tmp` before WSL restarts. The full 2026-12-19 transcripts are gone too, so those extracts cannot be made again.
+- `~/network-change-validator/output/lab/raw-unicon-20261222` in WSL holds 18 raw transcripts of today's session. They are not masked. Nothing from there was read or published here. Mask and read them before any of it is published.
+- Capture times in `SOURCE.json`. For the 2026-12-19 run the extracts now show when ncv read each router. Other runs still have no such evidence.
+
+Lines elsewhere in these notes to bring up to date (numbers as at `556cc10`):
+
+- 183-186 and 3406-3407 say the extracts are not published.
+- 3408-3415 list the three comments as open.
+- 3481-3482 list the 2026-12-20 guard sentences as open.
+- 3404-3405 ask for capture times. The 2026-12-19 case is now covered by the extracts.
+- 1833 says both 2026-12-19 retries found `R1>` and `R2>`.
+
+### PR #42, change folders checked in a pull request
+
+Step 14, list 1, item (e). `ci.yml` tests ncv. Nothing showed a team how to use ncv on its own network changes. The new workflow `.github/workflows/change-check.yml` does. A pull request that adds or edits `changes/<name>`, holding `intent.yaml`, `pre/`, and `post/`, gets `ncv diff` run on that folder. Each report goes to the run's summary. The run passes with no finding, fails with exit 1 on a broken rule and exit 2 on a folder that could not be read, and names the folder and which of the two it was. With no change folder touched it passes and says so. It reads saved snapshots only and contacts no device.
+
+The logic is in `scripts/check_changes.py` (standard library plus ncv), and the YAML only calls it. `changes/example-synthetic` is a made-up example that passes: r1 gains a log server line, and without that line one rule fails. `docs/CHANGE-CHECK.md` holds the layout, the results, use from another repository, the limits, and what was tried.
+
+Branch PR #42's branch, two commits: `a0e53dd` (the builder) and `b2e31a5` (the review's fixes).
+
+Decisions, with their reasons:
+
+- What the pull request changes is GitHub's merge commit against its first parent. So the workflow needs no branch name, title, or hash from the pull request.
+- The script refuses every event but `pull_request`. A push of a merge commit looks the same to git, and the script would then check the change that was merged before. A merge queue (`merge_group`) is refused too, so merge queues are not supported.
+- The script calls `ncv.cli.main` in its own process. A crash in a child process would exit 1, the code for a broken rule.
+- Any symbolic link in the folder, or on the way to it, is refused, so nothing outside the folder is read.
+- Names and reasons are code spans in the summary, through `ncv.report._code`, a private name. In the job log they are JSON strings with `#` escaped, because the runner takes `##[command]` anywhere in a line.
+- There is no `paths:` filter, because a required check that a filter skipped stays pending. It is not a required check here, and the three required names are unchanged.
+- (review) When the summary file cannot be written, the script prints one line and exits 2. Before, it stopped with a traceback and exit 1, the code for a broken rule.
+- (review) The bare name `changes` among the changed paths is skipped, unless it is a link, which is refused. A pull request that turns a plain file named `changes` into the folder changes that name too. Before, the script ran ncv on it and failed the run.
+- (review) The workflow's only two `${{ }}` expressions are `job.workflow_repository` and `job.workflow_sha`, and a test holds that. Any other expression fails the test, also a harmless one in `env:`. Change the test on purpose if one is ever needed.
+
+GitHub's contexts page was read again on 2026-12-22. It lists `job.workflow_ref`, `job.workflow_sha`, `job.workflow_repository`, and `job.workflow_file_path`, says they are not on GitHub Enterprise Server, and shows this same checkout as its example.
+
+Changed from the plan: a snapshot that lacks one of its five files is not "could not be checked". ncv compares it, and a rule that needs the missing data gives a finding. The doc says that. The doc also warns that `.gitignore` here skips a change folder named `build`, `dist`, `output`, or `captures`.
+
+How it was checked. There are 97 new tests. Windows: 2818 passed, 243 skipped. WSL: 3061 passed, on the first run. Both on `b2e31a5`, with ruff clean. The tests run the workflow's own command line on made-up pull requests with a depth-2 clone. The builder reported 36 planted breaks, on copies, that each made a test fail. The review planted 7 others that the builder's 88 tests let through: `size +=` dropped in `summary`, `CalledProcessError` or `OSError` dropped in `main`, the summary opened with "w", the second checkout's `ref` set to the pull request's head, an `env:` expression with the pull request's title, and a changed hostname in the example. Each now fails a test. 10 breaks on copies of the final tree each failed exactly one test. In WSL the last step was run by hand on `b2e31a5` with this branch as a pull request of its own and an installed copy of ncv: it passed the example, and refused the same checkout as a push. The new tests also pass on Windows against the `src`, `fixtures`, and `intents` of `wip/report` at `2af086c`, `wip/checks` at `2fed8f5`, and `wip/snapshot` at `b8b8f11`. `README.md` and `docs/EXPLAIN.md` are the files another branch also edits.
+
+Tried and dropped: a second workflow file that calls the first inside this repository. It would try a local call only, not a call from another repository.
+
+What stays open:
+
+- The workflow first ran on GitHub on 2026-12-22, on PR #42 (run 51249615824): both checkouts took the pull request's merge commit, `pip install ./tool` worked as written, and the example passed. On PR #47, which touches no change folder, it said it had nothing to check. The logs were read, the summary page was not.
+- Not tried: a call from another repository, a pull request from a fork, a red run on GitHub, activity types other than the default (such as `closed`), and how GitHub shows a hostile folder name in a summary. Nothing here checks GitHub's own workflow schema, because `actionlint` is not on this PC.
+- A bug in ncv, left alone here because PR #44's branch is changing `intent.py`: `version: !!int ""` in an intent makes `ncv diff` stop with `IndexError` and exit 1, where the README promises exit 2. This workflow reports such a folder as could not be checked either way.
+- On Windows an `OSError` shows its path with each backslash doubled. A script that cuts a path out of an error message has to cut both forms.
+- Any other crash inside the script itself would still exit 1 with a traceback. Only the summary write is guarded. The log would then hold no `failed` line, so a reader can tell.
+- Some test ids hold `##[error]`. If one of those tests fails in CI, the runner shows a stray error annotation. It changes no result.
+- The Unicon mock-device tests can fail at random in WSL when the PC is busy. The builder's first full WSL run had 22 failures, and the ones read were in those tests. The review's full WSL run passed all 3061 on the first try.
+- The new tests start git often. Alone on Windows the file takes about 12 to 20 s, and about a minute when other suites run.
+
+### PR #43, pcap fragment frames, FIN marks, and floors that hold
+
+Six small items for the packet decoder, all built, none dropped. `bgp_pcap.py` and `link_pcap.py` changed, with their tests and `scripts/lab/README.md`. No published `summary.txt` changed, and nothing under `fixtures/` did. Branch PR #43's branch, four commits, head 3d4a4a5. A review on Fable read the whole diff, ran every measurement below again, and added the last commit.
+
+What changed in the tools:
+
+- The fragment line says what it counted and where: `IPv4 fragments of TCP, whatever their ports, left out because this tool does not put fragments together: 3 (frames 2, 3, 7)`. The numbers count every record of the file from 1, as Wireshark does. The line names the first ten and then says how many more there are. The OSPF line is the same without the words about ports.
+- A FIN on a segment with payload has a mark of its own, after the payload's: `(FIN seen before)`, or `(new FIN)` when the payload has a mark and the FIN was not seen. The payload's mark did not change, so `(retransmission)` still means payload bytes only. With no mark, the payload and the FIN are both new.
+- Four places said a later fragment holds no TCP or OSPF header. With a first fragment of 8 bytes, the second one holds the rest of the header. They now say it does not begin with one.
+
+What changed in the tests:
+
+- The seeded generator draws segments with both a SYN and a FIN, with and without payload. Seven new kinds of case are counted.
+- A seeded run has 1200 cases, up from 400, and each floor is half the lowest count that seeds 0 to 999 gave, or a little less. On main, 4 of those 1000 seeds were under a floor (the review measured this again). Now none is. The loop is `_model_run(bgp_pcap, seed)`, and the comment above `MODEL_FLOORS` says how to measure again. The test takes about a second. Any change to `_model_case` means measuring again.
+- Two tests in `tests/test_lab_evidence.py` pin that no published line carries a FIN mark or a fragment line. A later capture that holds one will fail there, and then the "no published capture" sentences need a change.
+- `test_a_fragment_in_a_tunnel_or_under_two_vlan_tags_is_not_counted` holds that the tools read only the outer IPv4 header under one VLAN tag at most. The review added it.
+
+How it was checked. The two pcap test files hold 128 tests, 19 more than before. They also pass on Python 3.10.21, CI's lowest version, and the seeded counts are the same on 3.10.21, 3.11.9, and 3.12.14 for three seeds. The floors were measured on this branch over 1000 seeds: the tool and the model agreed on all 1,200,000 cases, and every lowest count was at least 2.0 times its floor. On 24,000 random cases, main's tool and the new one differ only in the FIN endings. On a wider generator than the test's, the tool and the model agreed on 2,967,668 lines. 35 planted bugs in copies of the tools were all caught, each by at least one hand test. The full suites on 3d4a4a5 gave 2742 passed and 241 skipped on Windows, and 2983 passed in WSL.
+
+The builder's first WSL run failed 8 tests, all `test_the_capture_refuses_a_guarded_prompt_and_sends_nothing` in `tests/test_live_unicon.py`. Unicon had typed a return at the mock device. That module's docstring names the cause: a mock device that takes about ten seconds to start on a busy machine. Run alone, the test then passed 29 of 29 on the base commit and failed 2 of 29 on this branch. The next full run on the same commit passed. This branch touches nothing that test reads. Load is the likely cause, and it was not proven. The review ran the WSL suite twice more, on 5fe012f and on 3d4a4a5, with other suites waiting on the lock: both passed at the first try.
+
+What the review found and fixed (all low):
+
+- The README gave the display filter and said it matched the tools on two built captures. It did not say where the two differ. With TShark 5.0.0 on a third built capture, the filter also lists a TCP fragment carried inside another IPv4 packet (IP in IP, and GRE) and one under two VLAN tags. The tools count none of them. The README now says so, and the new test holds the tools' side. Four planted bugs that read through a tunnel or a second tag passed all 504 tests of the four files that load the tools before, and fail the new test now.
+- "The exit code stays 0" had moved to after the TShark sentences, where it read as TShark's. It is back with the sentences about the count.
+
+What was tried and dropped:
+
+- Counting only fragments that could be BGP. A later fragment shows no ports, so the count would drop the first fragment of an SSH packet and keep its second.
+- Naming every frame number. A capture full of fragments would end in one huge line. The README gives a Wireshark display filter that lists them all.
+- A display filter without `!icmp`. It also lists ICMP errors, because Wireshark reads the header they quote. The plan's review found this, and the code review measured it again: frames 2, 3, 4 without it, frame 2 with it.
+- The first set of tests for frame numbers. Two planted bugs passed it: numbers that ran on from the first one, and numbers that counted only IPv4 frames. The plan's review found this too, and a test now holds both.
+
+What stays open:
+
+- None of the new output has met a capture. The four published captures hold 2065 frames, no fragment, and no SYN or FIN with payload. The marks and the fragment line are checked on frames built in the tests. The display filter was checked with TShark 5.0.0 on three built captures only.
+- A SYN sent again with bytes the capture had not shown gets no mark. The docstring says so and a test holds it.
+- The tools do not read a frame under two VLAN tags or a packet inside a tunnel at all, so a BGP segment there is left out without a line. That was so before this PR. Only the fragment side is now stated and tested.
+- `scripts/lab/README.md` and `tests/test_lab_evidence.py` may also be changed by other branches of this job. Main was still at 556cc10 during the review, so no conflict has been seen or ruled out.
+
+For the lists above: the six pcap items under "Small and still open" are done. Under "What a pcap summary's retransmission mark cannot say", the sentence that a segment with payload and a resent FIN gets the mark of its payload only is no longer true, and the fragment sentence can add that the line gives frame numbers.
+
+### PR #44, predictions that cover the notes, and checks before a login
+
+Paradigm: FP. The new code is calculations over data, and only the `main` functions and `problems` read files and print.
+
+**What changed**
+
+- An expect file can now predict the report's "Not checked by this intent" notes, with lines such as `NOTE R1 config +1 -0`. `check_findings.py` lists the six forms and reads the notes from `not_checked` in `report.json`. A file with one `NOTE` line predicts every note, so an extra note is unexpected. A file with none works as before.
+- The next cat8000v, iosv, dead-timer, and iBGP expect files predict their notes. The nxosv9000 file does not, because no NX-OS capture exists.
+- `check_inputs.py` now also refuses a second-platform pair, before any login, when an OSPF line of the expect file names an interface path that no OSPF rule of the intent gives. It prints the line number and quotes neither file.
+- `ncv.intent` raises `IntentError`, a `ValueError` with `field`, `words`, and `value`. `check_inputs.py` prints the field and the words and no longer matches message texts.
+- A YAML error with no mark, such as a control character, now gives its line and column.
+- `run-bgp-holdtimer.sh` is run from start to end under test with only the lab replaced. The test that held three of its lines by their text is gone.
+- The reader of a refused enable password has a test with CR LF and LF in one transcript, as the real ones of 2026-12-21 had.
+
+**Why**
+
+- A config line or an interface could change in a way nobody expected and the run still exited 0, because the notes were only printed.
+- An R3 interface corrected in the intent alone gave a run that went to its end and then exited 3.
+
+**How it was checked**
+
+- Both suites pass on `d10322b`: 2859 passed and 249 skipped on Windows, 3108 passed in WSL.
+- The predicted notes are what replays of the published captures give. The dead-timer, iBGP, and 2026-12-20 Catalyst 8000V published reports hold the same notes. Every note in every published report can be written as a `NOTE` line.
+- The loader's messages were compared with the old loader's, by the builder before the change and by the review after it on 62 intent texts. None changed.
+- The builder broke scratch copies in 19 ways, and the tests caught 18. The other one, dropping the rule that skips `NOTE` lines in the pair check, changes nothing that can be seen, because a note's third field is always one of four fixed words. A copy of the hold-timer script that loses the tool's exit is caught too.
+- The review broke scratch copies in 13 ways, four of them the builder's again. Two were not caught: the pair check taking a path from a BGP rule, and the pair check skipped for an intent with no OSPF rule. `d10322b` adds a test for each. `check_inputs.py` itself was right and did not change.
+- No lab was contacted. No run has been checked against a `NOTE` line.
+
+**What to know before the next run**
+
+- The next run of the four files with `NOTE` lines is stricter. One extra note gives exit 3 where it gave 0 before.
+- The iosv notes rest on one replay only. The published report of that run was made with an older intent, so it also lists R1 Ethernet0/3.
+- Each of the four files says that it has not run with its `NOTE` lines, and `scripts/lab/README.md` says so as well. `sweep.sh` finds these sentences, and the first published run with `NOTE` lines makes them false.
+
+**Tried and dropped**
+
+- No `NOTE` line was added to the recorded expect files. They stay as made.
+- The pair check was not added to the other runs in `run-session.sh`. These notes already list that as dropped, with the reason.
+
+**Still open**
+
+- `run-bgp-vrf.sh` still reads its recorded expect file. So the one published run whose report lists an interface that no rule names (R1 Ethernet0/1.100, up to down) has no note prediction.
+- No expect file can say that a report must have no notes at all.
+- A path in the older flat form, `ospf.neighbors.<router id>`, names no interface and is not checked against the intent.
+- An intent that holds `version: !!int ""` makes `load_intent` stop with an uncaught `IndexError`. It did so before this change.
+- `check_findings.py` still stops with a traceback on a finding whose policy, device, or path is a number, with or without `NOTE` lines. It did so before this change. `report_notes` checks each value it reads, and `report_findings` does not.
+- An expect file that starts with a byte order mark is read wrongly, as before this change: a first line `NOTE R2 unlisted` passes for a finding, and a comment first line is refused as a bad finding line.
+- An `IntentError` and a `BadLine` cannot be pickled. Nothing in ncv pickles one.
+- On the first WSL run of `d10322b`, 4 cases of `test_the_capture_refuses_a_guarded_prompt_and_sends_nothing` in `tests/test_live_unicon.py` failed with one return typed at a ROMMON or loader prompt of the mock device. WSL was overloaded by other suites at that time, and the rerun passed. This change does not touch those tests or `src/ncv/live.py`. The test's own comment says a slow start of the mock device makes Unicon's prompt recovery press return.
+
+**Out of date in this file** (line numbers as of `556cc10`)
+
+- 1574 to 1576: the rerun is now refused before any login. It no longer exits 3.
+- 2513 to 2516: `check_inputs.py` reads the parts of `IntentError`, and an error of any other kind gives its type alone.
+- 3248 and 3249, 3402 and 3403: an expect file can now predict the notes.
+- 3429 to 3433: the check of the OSPF lines before any login is built.
+- 3494 to 3500: the structured error, the position in "not valid YAML", and the stand-in hold-timer run are built.
+- 3503 and 3504: the test with mixed line endings is built.
+
+### PR #45, admin state and capture times
+
+A snapshot holds two new facts. An interface record stores Genie's `enabled` beside `oper_status`, as `true`, `false`, or `null`. A live capture's `SOURCE.json` stores when each device was read, under `captured`. The branch is PR #45's branch at `f44ffca`, two commits on `556cc10`.
+
+**The admin state.** When the post record holds `enabled`, a `V_OPER` reason ends with what it says. For `false` that is `; the post snapshot marks it administratively down or deleted`. For `true` it is `; the post snapshot does not mark it administratively down`. The path, `before`, `after`, action, and which rules fire are as before. No rule reads the field. A snapshot without it, or with `null`, gives the same words as before. The loader refuses any other value, and so does a capture, since `normalize_learn` validates what it returns.
+
+The words follow what Genie 26.8 does, read in its source and run on made-up status lines. On IOS XE and IOS, which share one parser, `false` means the status line says administratively down or deleted, and what the learn returns does not tell the two apart. On NX-OS, `true` does not prove that nobody shut the port: `Ethernet1/3 is down (XCVR not inserted)` gives `true` even when `admin state is down` follows. So the words claim no more than the field shows.
+
+**The capture times.** `start` is read just before ncv connects and `end` when the running config is back, so every answer ncv stored for that device came between the two. Both are UTC to the whole second, with the fraction cut off, so an answer can have come up to a second after the written `end`. They are the collector's clock, not the router's. `snapshot_live` takes the clock as an argument. `copy_snapshot` and `sanitize_capture.py` already copied `SOURCE.json` byte for byte, and tests now hold them to it.
+
+**How it was checked.** Both suites pass on `f44ffca`: 2803 passed and 253 skipped on Windows, 3056 passed in WSL with Genie and Unicon. Twelve made-up status lines go through Genie's own parsers there. The second reading has its own copy of the rule. `docs/artifacts` and the fixtures did not change.
+
+Broken copies were tried in the scratch folder, never in the real files. The builder tried thirteen and each failed at least one test. The review tried nine more. Five failed a test at once. Two passed every test on Windows: `enabled` written last in a record, and `enabled` dropped from a record that has no status. Only the Genie parser test caught the second, and that test is skipped where Genie is not installed, as in CI. The second commit adds tests for both, a test that a learn with an `enabled` that is not true, false, or null fails, and a test that holds the `captured` example in `docs/LIVE.md` to what a capture writes. It also makes two README sentences exact: a `null` leaves the reason as it was, and the demo fixtures hold no `enabled` either.
+
+**The WSL suite and load.** The full WSL suite failed in four of five runs during the review: 9 and 3 tests on `b8b8f11`, then 4 and 12 on `f44ffca`. Every failure was in `tests/test_live_unicon.py`, in the tests that a capture is refused and nothing is typed. Each time the refusal was the right one and one return had been typed at the mock device. The branch changes neither that file nor the connect path. The failed tests passed when run alone. The whole file passed in eight parts side by side, on `main` at `2b6db91` and on `f44ffca`. In the failing runs the slow parts took 85 to 108 s and the load was 8 to 17. During the last one, `docker ps` showed the SR Linux branch's SR Linux containers in the same WSL, with about 1.7 GB of memory available. What else ran during the first three was not looked at. The passing run came after the containers were gone, and its slow parts took 33 to 49 s. Why Unicon typed the return was not examined.
+
+**Tried and dropped.** Saying the admin state in the report's note on changed interfaces. It would need a new key in `report.json`, so published reports would change or the shape would differ from report to report. The next second-platform intents name the status of the interface that changes, so the finding says it there. The planner's prototype of the second reading took `0` and `1` for false and true and stopped with an error on text or a list. It was rewritten.
+
+**Not shown.** No lab session has shown either ending or written the times, and the docs say so. Four sentences with the words "No lab session" are held by `NOT_YET_CAPTURED` in `tests/test_lab_scripts.py`, so `sweep.sh` finds them. The next capture of any run makes the two in `docs/LIVE.md` false. The ones in `README.md` and `docs/EXPLAIN.md` wait for a `V_OPER` from a capture that holds the field. When a sentence is rewritten, its entry goes with it.
+
+**For the next lab session.**
+- The lab clone must be on code that holds this change before the first capture, or the captures lack both facts. Right after the first capture, look for `captured` in `pre/SOURCE.json` and `enabled` in `pre/interface.json`. Neither file holds a secret. If either is missing, stop before the change step and update the clone.
+- The times are the WSL clock, which is known to fall behind after the PC sleeps (not measured here). Compare `date -u` in WSL with the Windows clock before the session.
+- The next second-platform run can show the "marks it" ending only. The other needs a link that is down without being shut.
+- A test that compares a new run's `SOURCE.json` with an older run's, as `tests/test_lab_evidence.py` does for 2026-12-19 and 2026-12-20, must leave `captured` out.
+
+**Open.**
+- "Each device's capture start and end in `SOURCE.json`" is built, and waits for a first capture that writes it. "The admin state" stays under "Waits for a lab" until a run shows it.
+- `report.finding_identity` includes the reason, so a `V_OPER` from a capture with `enabled` and the same one without it are two identities. Only the demo lock in CI uses it, and the demo fixtures hold no `enabled`. A later tool that matches findings across captures should use policy, device, and path, as `check_findings.py` does.
+- By its plan, the SR Linux branch's collector writes neither fact. If it later fills `enabled`, reread the `false` ending: "or deleted" comes from Genie's IOS and IOS XE parser.
+- On NX-OS, Genie also sets `enabled` true from a later `admin state is up` line. The made-up pair `Ethernet1/3 is down (Administratively down)` and `admin state is up` gives true (run in WSL). So the docstring of `evidence.marked_enabled`, "True when it does not", is not exact for that pair. `docs/LIVE.md` claims only what false means on NX-OS, which holds. Left as it is: no test line covers the pair.
+- Idea, not built: the admin state in the report's note on changed interfaces, once PR #46's branch has landed.
+
+Paradigm: FP. The reader, the ending, and the time format are calculations. The clock is an action passed in at the edge (FP-01, FP-02, FP-03, FP-11).
+
+### PR #46, report values in parts
+
+`report.md` now shows a finding's policy id as a code span, so the file reads `V_ADJ` where it read `V\_ADJ`. A finding's path is written in parts, as its reason already was: ncv's own words are plain text, and only the names it read are code. The README's demo block is `docs/artifacts/demo-report.md` byte for byte, and a test holds that.
+
+`Finding` holds `path_parts` and `why_parts`, and both are required. `path` and `why` are read from them and are the same strings as before. A bare string for either is refused, as are two values side by side. ncv's words may now hold a `$` on one side of a value. They are refused only with one on both sides, which is where GitHub reads math. No wording holds a `$` today.
+
+`report.json` gains one key in each finding, `why_parts`: the reason in order, with `words` for ncv's wording and `value` for text it read, always as a string. The format stays 1. A `value` can also be a default ncv used where the intent names nothing: the VRF `default`, or a counter limit of `0`. These were already code in a reason since PR #35. The README says so now, and a test holds it. The 11 published JSON reports and their 11 Markdown files were rebuilt. The JSON files grew by about 37 to 77 percent (the demo from 3,908 to 6,636 bytes). The 2026-12-20 run's own `report.json` is no longer the published file byte for byte. It is still the same once `why_parts` is taken out. `SOURCE.md` says so and names `a53c7bc` as the commit where the two were the same. A test holds it by checksum. On a version bump or a changed wording that test fails: change the sentence in `SOURCE.md` first, and do not paste a new checksum.
+
+A run of more than 32 backticks is written exactly, in an HTML `<code>` element with one `&#96;` per backtick, where it was cut to 32. A value made only of characters that show nothing reads `(blank name)` or `(blank)`. The set is Unicode's Default_Ignorable_Code_Point property plus U+2800. It is not every character that can look blank: a combining mark alone, a private use character, and U+1D159 are left out, because some fonts draw them. The writer lists only the members of the property that are not format characters. It takes the other 138 from Python's own tables, so a test now tries all 4,174 members on whatever Python runs it.
+
+How it was checked. The second reading has its own version of each rule, and its random names and statuses now hold backticks, long runs, and characters that show nothing, so all its seeded cases shifted. The builder ran 21 broken copies of the source, one change each, and all failed the tests. The review ran 25 more. Two passed: a code span of mixed white space beside a long run that lost its padding, and a format character of the property left as it is. Tests were added for both, and each copy now fails. On 2026-12-22 the builder sent six reports holding 41 made-up values through GitHub's Markdown API in both modes. The review then sent 54 whole reports that `evaluate` wrote, each with one made-up value in every place its 17 wordings quote one: 4,408 code values in the titles and tables in each mode, every one exact, with no link, no math, no mention, and no checkbox. It also sent 12 values with white space beside a long run, and each read exactly. The README records the builder's run only. The API is not a page GitHub serves, so a file view and a job summary are still untried with such values. Nothing here was tested on a device.
+
+One renderer differs. markdown-it-py 4.2.0, which the WSL lab environment has, takes any white space for a space when it drops one from each end of a code span. CommonMark says U+0020 alone, and markdown-it-py 4.4.0 and GitHub read it so. The writer follows CommonMark. So 4.2.0 reads a padded span that holds only white space, not all of it U+0020, with the two padding spaces still in it. Only a value with a run of more than 32 backticks beside such white space meets this. `tests/test_code_spans.py` asks the installed parser which rule it has and holds what it reads. The seeded random reports there pass on both versions today. A new seed or alphabet could meet the difference in WSL only.
+
+Both suites pass on the last commit, `cb2a724`: 2930 passed and 241 skipped on Windows, 3171 passed in WSL. The first WSL run of the review failed 49 tests, all in `tests/test_live_unicon.py`, where Unicon typed one Enter at a mock device that answered late, with each slow part taking about five minutes in place of one. The builder saw the same on the commit before this change. After the shared suite script got a resolver timeout, three runs had no failure in that file.
+
+What other code should know. `ncv.report._code` keeps its name and signature, but it can now return `<code>` markup, and a placeholder for a name that shows nothing. `scripts/check_changes.py` on the change-check branch writes its result into a job summary. Any branch that builds a `Finding` with bare strings fails loudly after the merge. This branch merges with `main` at `2b6db91` without a conflict, and the Windows suite passes on that merged tree. The change-check, checks, lab-helpers, and srlinux branches also merge without a conflict as text; their suites were not run on the merged result. The snapshot branch conflicts in four test files: `tests/second_reading.py`, `tests/test_code_spans.py`, `tests/test_policy.py`, and `tests/test_second_reading.py`. Its change to `policy.py` merges and fits: it adds words after a V_OPER reason with `+`, and two wordings side by side become one entry in `why_parts`. If the 2026-12-20 captures hold the admin state, that branch changes the published `why`, and the checksum test fails, as it is meant to.
+
+Tried and dropped: `path_parts` in `report.json`. Nobody asked for it, and `path` is enough to find a record. The comment in `scripts/lab/_lib.sh` was left alone. The terminal section it prints would show the `<code>` tags of a long run as they are.
+
+Lines in these notes this makes old, with a few of their words, since the line numbers move: 28 and 41 ("every value ncv read is now a code span": now code, with one exception), 150 ("adding `why_parts`" is done), 359-365 (the cut to 32, and `Finding.why_parts` as the only parts), 2243-2346 (the PR #35 section: add "as of PR #35"), 2388-2390 ("byte for byte the one rebuilt": add "as of PR #36"), 3251-3262 (the cut, U+3164 or U+2800 looking empty, and "No renderer but markdown-it-py 4.4.0": 4.2.0 is now known to differ), 3396-3400, 3458, and 3472-3480 (these ideas are built).
+
+Paradigm: FP. `policy.py` and `report.py` stay calculations over frozen data, and `write_report` stays the one action (FP-01, FP-02, FP-04, FP-10, FP-11, FP-12).
+
+### PR #47, lab helpers for the next session
+
+Four helpers for the lab scripts, built and reviewed offline on 2026-12-22 so that one start with one login can settle what the last sessions left open. None of them has met a router or a CML server yet. The full account is in `scripts/lab/README.md`, under "A whole session with one login", "What a retry soon after a refusal meets", and "The console transcripts a session keeps".
+
+What changed.
+
+- `labctl.py` has a line of its own for a console that was still at a password prompt when a connect opened it. Before, that printed Unicon's generic error. The line says that this connect does not show whether the enable password is right. It is chosen only from the text the failed connect added to the transcript.
+- `run-session.sh enable-retry` (`labctl.py enable-retry`) gives R2 two made-up enable passwords on purpose, three times, and tries the right one 0, 20, and 40 s after a refusal, at once again if that fails, and last at 60 s. It prints one line for each try, sends no configuration, and prints no password. No default and no other run calls it. It takes about 2 minutes, usually at most about 4, and longer if a connect hangs. It gives R2 six made-up answers and up to nine wrong ones in all; it was eight on the stand-in.
+- `run-session.sh` has an exit trap. It runs the new `keep_transcripts.py`, which keeps masked extracts of the session's Unicon transcripts in `output/lab/session-<stamp>-unicon`, and then scans the session log for a password. So a refused CML login and a Ctrl-C during the two checks are now scanned too. The session's exit does not change.
+- `cml_lab.py add-r3` reads CML's `simulation_stats` once the R1-R3 link is started and says in one line how many packets CML counts from R3 and from R1. It waits at most 60 s for a first packet and never refuses.
+
+Why. On 2026-12-22 the transcripts of a refused start had to be copied out of `/tmp` by hand, and two questions were still open: whether a right enable password is accepted right after a refused one, and what a start sooner than 46 s after a refusal meets. The stuck NX-OS R3 of 2026-11-21 had sent no packet on its link, and nothing in the run looked at that.
+
+What the review changed (commits `c8c0afe`, `bae79b1`, `601e3e7`).
+
+- `keep_transcripts.py` closes the kept part of an extract at any service marker. Unicon 26.8 writes that line with a via, with an alias, with both, or with neither, and the tool knew the first form only. The lab's transcripts hold that form only, so no real extract was affected.
+- Unicon's report of an `expect` that timed out is read as Unicon's own. Its `Command sent` and `Got` read `<hidden>`.
+- ssh's own prompt is shown whole when it follows a prompt that was left open, which is how `enable-retry`'s one transcript reads.
+- A test runs the start below, with `enable-retry` named last, on the stand-in lab.
+
+How it was checked. Both suites pass on `601e3e7`: 2831 passed and 256 skipped on Windows, 3087 passed in WSL. The console line and `enable-retry` ran with the real Unicon 26.8 against `tests/ios_console.py`, a stand-in console made up from what IOS documents. A whole `run-session.sh enable-retry` ran offline with the real `labctl.py`, Unicon, and exit trap, on stand-in consoles behind a made-up `ssh` in a private `/tmp`: 109 s, exit 0, three extracts kept, no login value in any output file. With a made-up answer taken it stopped, got back in, and the session exited 3. A start with a wrong enable password and then one at once with the right one printed the refusal line and then the waiting-console line for R1 and R2. `keep_transcripts.py` ran on made-up transcripts, on one that Unicon wrote behind a made-up `ssh`, and on copies of the 2026-12-22 transcripts, where it kept the six of that day's starts. The packet check ran on made-up replies and on the numbers of CML 2.7.2's own reply of 2026-11-21. Thirty-three breaks, each made in a scratch copy of the scripts, were each caught by a test.
+
+New facts.
+
+- On 2026-12-22 R1 and R2 refused the enable password in the start of 19:37:55 and accepted it in the start of 19:40:04, about two minutes after R1's refusal. R1's refused transcript shows three `Password:` prompts after `enable` and nothing after them, so Unicon answered twice and left the third open. That is the state `enable-retry` leaves.
+- Unicon's transcript folder is fixed at `/tmp`. Only `connect(logfile=)` moves a transcript.
+- One device object writes all its connects into one transcript, so a reader must look only at what a connect added.
+- When an `expect` times out, Unicon writes a report into the transcript: a `Timeout occurred` marker line, then plain lines ` Target:`, ` Command sent:`, ` Pattern:`, ` Got:`. `Command sent` is the last text it sent. A connect and the enable service that time out write no such report, and their error text did not hold the password (measured with a console that goes silent after the password).
+- A connect that fails leaves no console process behind: 0 children, and `is_connected` is False.
+- On the stand-in, an `expect` that timed out raised `SubCommandFailure`, not `TimeoutError`.
+- Unicon's mock devices leave transcripts named like the lab's in the same folder, so a name and a time do not tell which are a session's. The extracts take only consoles that Unicon spawned with ssh to an address a testbed names. A transcript that something else wrote through ssh to a lab address during the session cannot be told apart.
+- `output/lab/raw-unicon-20261222` in the lab clone holds 18 files, and only six are that day's starts'. Nothing was removed from it.
+
+Tried and dropped.
+
+- A refusal in `add-r3` when R3 has sent no packet. Which of CML's two names counts R3's packets rests on one sample, and a wrong refusal would cost the session.
+- Waiting for R3's name alone. If the reading is the wrong way round, that waits the whole minute beside a count that shows packets. Either name now ends the wait.
+- Checking an extract together with its header. A password that is a word of the header would then stop every session from keeping anything.
+
+Still open until a session runs them.
+
+- What a real console does at a third password prompt that was left open, and which error a connect that meets it raises.
+- Whether the right password is accepted right after a refusal, and what a retry sooner than 46 s meets.
+- Whether CML's console server accepts a reconnect with no wait after a disconnect.
+- How soon a new packet shows in CML's statistics, and which way `readpackets` points.
+- The exit trap on a real session.
+
+"Open" items to close or reword in HANDOFF: the waiting-console line, the transcript extracts step, and `add-r3`'s packet check are built. The item on a start accepted right after a refusal stays open until `enable-retry` runs.
+
+One start for all of it, with the lab clone on the new `main` first, about 16 minutes:
+
+    bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3 enable-retry
+
+Then read the lines of `enable-retry`, the packet line of `add-r3`, and the session's last lines, which say how many transcripts were kept and left out. If that count is not what the session did, copy `/tmp/R*-cli-*.log` aside before WSL restarts. A `<hidden>` alone on a line can be a console message the filter does not know; the transcript in `/tmp` still has it.
+
+Paradigm: FP for `scripts/lab`, with calculations apart from the actions.
+
 ## Test count
 
 **1800 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
@@ -3015,14 +3350,16 @@ error, and the dangling link. In `tests/test_second_reading.py` and `tests/test_
 `tests/test_lab_evidence.py`, 1: the usage examples held to the run count, the tables from 2
 to 20, and the scripts' new lines by their text. That made 2964.
 
+PRs #41 to #47 add 694, which makes 3658. Each PR's note above says which tests it brought.
+
 ## Verify
 
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # 2864 passed, 100 skipped (on Windows: 2723 passed, 241 skipped;
-                                       # with the lab extra installed: 2964 passed)
+python3 -m pytest                      # on Windows: 3380 passed, 278 skipped;
+                                       # with the lab extra installed, in WSL: 3658 passed
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
