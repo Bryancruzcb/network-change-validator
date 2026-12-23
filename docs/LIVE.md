@@ -365,10 +365,13 @@ and looks for the node definition's boot lines (the `boot` section of `/node_def
   that is known, and goes on. An HTTP 404, which CML's API description gives for a console with
   no log, is one of these, so a node that printed nothing at all may pass.
 
-It does not make the statistics call, and it does not wait for a boot line. A new R3 that passes
-ends with `R3 is BOOTED and linked to R1 Ethernet0/3`, BOOTED being CML's state.
-`scripts/lab/README.md` has its exact messages. On 2026-12-19 `add-r3` made the call once, on
-CML 2.7.2, and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's
+It does not wait for a boot line. Once the link is STARTED it also makes the statistics call,
+again every 15 s until a packet is counted and for at most 60 s, and prints one line with the
+link's packet counts. That line never stops it: that `readpackets` counts what R1 sent and
+`writepackets` what R3 sent is inferred from the stuck NX-OS R3 above alone, and `add-r3` has not
+made that call to a real CML yet. A new R3 that passes ends with `R3 is BOOTED and linked to R1 Ethernet0/3`, BOOTED being CML's state.
+`scripts/lab/README.md` has its exact messages. On 2026-12-19 `add-r3` made the console log call
+once, on CML 2.7.2, and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's
 console log. It printed no character count beside a boot line then. On 2026-12-20 it printed
 one: a Catalyst 8000V R3's console log held 11670 characters besides whitespace when CML said
 BOOTED, the boot line among them. That is one count from one boot. Still UNVERIFIED on a real

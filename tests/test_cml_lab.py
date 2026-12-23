@@ -364,6 +364,8 @@ R3_START = f"/labs/{LAB}/nodes/n3/state/start"
 READBACK = f"/labs/{LAB}/nodes/n3?exclude_configurations=false"
 # R3's console log once CML says BOOTED: console 0, its first serial line.
 CONSOLE_LOG = f"/labs/{LAB}/nodes/n3/consoles/0/log"
+# CML's statistics, which hold the packet counts of each link.
+STATS = f"/labs/{LAB}/simulation_stats"
 # The boot lines of three node definitions, as the sandbox's CML 2.7.2 lists them in each node
 # definition's boot section at /node_definitions/; no test here reads a real listing.
 BOOT_LINES = {
@@ -402,6 +404,22 @@ TIMEOUT_SAID = (
 LINKED = "R3 is BOOTED and linked to R1 Ethernet0/3; cml_lab.py remove-r3 takes it out\n"
 
 
+# add-r3's line for the counts FakeCML gives unless a test asks for others.
+SENT = (
+    "R3 has sent 12 packets on its link to R1, as CML counts them "
+    "(writepackets 12 from R3, the link's end B; readpackets 0 from R1)"
+)
+
+
+def _stats(read, write):
+    """CML's statistics for a link l3, in the shape CML 2.7.2 gave on 2026-11-21."""
+    counts = {"drops": 0, "readbytes": 0, "readpackets": read, "writebytes": 0, "writepackets": write}
+    return {"nodes": {}, "links": {"l3": counts}}
+
+
+R3_SENDS = (_stats(0, 12),)
+
+
 def _unread(reason):
     return (
         f"R3's console log could not be read (GET {CONSOLE_LOG}: {reason}); "
@@ -432,7 +450,8 @@ class FakeCML:
     `errors` maps (method, path) to the HTTP status to fail with, or to an exception. With
     `as_files`, the node keeps its configuration as a list of named files, the other form CML may
     store it in. R3's console log is `console`, a healthy one unless a test gives another; bytes
-    are sent as they are, for a reply that is not JSON."""
+    are sent as they are, for a reply that is not JSON. The statistics come from `stats` in turn;
+    by default R3, the link's end B, has sent 12 packets."""
 
     def __init__(
         self,
@@ -443,19 +462,22 @@ class FakeCML:
         keeps=True,
         as_files=False,
         console=HEALTHY_LOG,
+        stats=R3_SENDS,
     ):
         self.table = inventory or _r3_inventory()
         self.states, self.link_states = list(states), list(link_states)
         self.errors, self.keeps, self.as_files = errors or {}, keeps, as_files
         self.console = console
+        self.stats = list(stats)
         self.sent = []
 
     @property
     def topology(self):
         return self.table[TOPOLOGY]
 
-    def add_r3_node(self, definition="nxosv9000", first="Ethernet1/1", linked=True):
-        """An R3 already in the lab, as an earlier add-r3 would have left it."""
+    def add_r3_node(self, definition="nxosv9000", first="Ethernet1/1", linked=True, r3_is_a=False):
+        """An R3 already in the lab, as an earlier add-r3 would have left it. add-r3 makes the link
+        from R1, so R3 is its end B; with `r3_is_a`, a link someone drew from R3."""
         self.topology["nodes"].append(
             {
                 "id": "n3",
@@ -465,7 +487,8 @@ class FakeCML:
             }
         )
         if linked:
-            self.topology["links"].append({"id": "l3", "interface_a": "i1-3", "interface_b": "i3-1"})
+            a, b = ("i3-1", "i1-3") if r3_is_a else ("i1-3", "i3-1")
+            self.topology["links"].append({"id": "l3", "interface_a": a, "interface_b": b})
 
     def _next(self, answers):
         return answers.pop(0) if len(answers) > 1 else answers[0]
@@ -502,6 +525,8 @@ class FakeCML:
             return {"id": "l3", "state": self._next(self.link_states)}
         if method == "GET" and path == CONSOLE_LOG:
             return self.console
+        if method == "GET" and path == STATS:
+            return self._next(self.stats)
         if method == "GET":
             if path not in self.table:
                 raise urllib.error.URLError("timed out")
@@ -630,6 +655,7 @@ def test_add_r3_issues_the_calls_in_order_with_the_right_bodies(r3_env, capsys):
         ("GET", R3_STATE),
         ("GET", CONSOLE_LOG),
         ("GET", f"/labs/{LAB}/links/l3"),
+        ("GET", STATS),
     ]
     bodies = {path: body for method, path, body in fake.sent if method == "POST" and path != "/authenticate"}
     assert bodies[NODES] == {
@@ -646,7 +672,9 @@ def test_add_r3_issues_the_calls_in_order_with_the_right_bodies(r3_env, capsys):
     assert "  username admin password <removed> role network-admin\n" in out
     assert "controller memory free: 24576 MiB; the nxosv9000 node definition asks for 10240 MiB\n" in out
     assert "R3 DEFINED_ON_CORE after 0 s\nR3 STARTED after 15 s\nR3 BOOTED after 30 s\n" in out
-    assert out.endswith(f"R3 BOOTED after 30 s\n{BOOT_LINE_SAID}\nthe R1-R3 link is STARTED\n{LINKED}")
+    assert out.endswith(
+        f"R3 BOOTED after 30 s\n{BOOT_LINE_SAID}\nthe R1-R3 link is STARTED\n{SENT}\n{LINKED}"
+    )
 
 
 def _no_image(fake):
@@ -1098,6 +1126,7 @@ EXISTING_CALLS = [
     ("GET", R3_STATE),
     ("GET", CONSOLE_LOG),
     ("GET", f"/labs/{LAB}/links/l3"),
+    ("GET", STATS),
 ]
 
 
@@ -1111,7 +1140,7 @@ def test_an_existing_booted_r3_gets_its_console_read_before_its_link(r3_env, cap
     assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 0
     assert _calls(fake) == EXISTING_CALLS
     assert capsys.readouterr().out.endswith(
-        f"R3 (nxosv9000) is already BOOTED\n{said}\nthe R1-R3 link is STARTED\n"
+        f"R3 (nxosv9000) is already BOOTED\n{said}\nthe R1-R3 link is STARTED\n{SENT}\n"
     )
 
 
@@ -1119,7 +1148,7 @@ def test_an_existing_booted_r3_whose_console_is_silent_is_refused_naming_remove_
     fake = FakeCML(states=("BOOTED",), console=STUCK_LOG, link_states=("STOPPED",))
     fake.add_r3_node()
     assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 1
-    assert _calls(fake) == EXISTING_CALLS[:-1]
+    assert _calls(fake) == EXISTING_CALLS[:-2]
     assert _writes(fake) == []
     out = capsys.readouterr().out
     assert out.splitlines()[-1] == f"{SILENT}; cml_lab.py remove-r3 removes it"
@@ -1159,6 +1188,157 @@ def test_nothing_the_console_log_says_reaches_the_output(r3_env, capsys, console
     assert len(_console_lines(out)) == 1
     assert MARKER not in out
     assert "invented boot output" not in out
+
+
+def test_packets_sent_reads_each_ends_count_and_gives_none_for_anything_it_cannot_read(cml_lab):
+    """The numbers are CML 2.7.2's own on 2026-11-21, for the link of the NX-OS R3 that never
+    loaded its system. R1 was the link's end A. That readpackets is what end A sent is inferred
+    from that one sample, in which R1 had sent hellos and R3 had not booted."""
+    counts = {"drops": 0, "readbytes": 83117, "readpackets": 760, "writebytes": 0, "writepackets": 0}
+    stats = {"links": {"l3": counts}}
+    assert cml_lab.packets_sent(stats, "l3", False) == (0, 760)
+    assert cml_lab.packets_sent(stats, "l3", True) == (760, 0)
+    assert cml_lab.packets_sent(stats, "l9", False) is None
+    assert cml_lab.packets_sent({"links": {"l3": {"readpackets": 760}}}, "l3", False) is None
+    for bad in (None, True, "760", [760]):
+        reply = {"links": {"l3": {**counts, "writepackets": bad}}}
+        assert cml_lab.packets_sent(reply, "l3", False) is None, bad
+    for reply in (None, [], "text", {}, {"links": None}, {"links": []}, {"links": {"l3": None}}):
+        assert cml_lab.packets_sent(reply, "l3", False) is None, reply
+
+
+@pytest.mark.parametrize(
+    ("counts", "r3_is_a", "line"),
+    [
+        ((12, 0), False, SENT),
+        (
+            (1, 8),
+            True,
+            "R3 has sent 1 packet on its link to R1, as CML counts them "
+            "(readpackets 1 from R3, the link's end A; writepackets 8 from R1)",
+        ),
+        (
+            (0, 37),
+            False,
+            "CML counts no packet under writepackets, which this script reads as R3's, and 37 under "
+            "readpackets, which it reads as R1's: R3 has sent nothing, or the two names are the other "
+            "way round (that reading rests on one sample); going on",
+        ),
+        (
+            (0, 37),
+            True,
+            "CML counts no packet under readpackets, which this script reads as R3's, and 37 under "
+            "writepackets, which it reads as R1's: R3 has sent nothing, or the two names are the other "
+            "way round (that reading rests on one sample); going on",
+        ),
+        (
+            (0, 0),
+            False,
+            "CML counts no packet on the R1-R3 link after 60 s (readpackets 0, writepackets 0): "
+            "R3 may not be up yet, whatever BOOTED says; going on",
+        ),
+        (
+            (0, 0),
+            True,
+            "CML counts no packet on the R1-R3 link after 60 s (readpackets 0, writepackets 0): "
+            "R3 may not be up yet, whatever BOOTED says; going on",
+        ),
+    ],
+)
+def test_the_packet_line_prints_both_of_cmls_names_and_never_says_more_than_the_counts(
+    cml_lab, counts, r3_is_a, line
+):
+    assert cml_lab.packet_line(counts, r3_is_a, 60) == line
+
+
+def test_the_readme_gives_the_packet_lines_as_add_r3_prints_them(cml_lab, root):
+    readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
+    printed = {line.strip() for line in readme.splitlines() if line.startswith("    ")}
+    assert {cml_lab.packet_line(c, False, 60) for c in ((12, 0), (0, 37), (0, 0))} | {
+        NO_COUNT,
+        "CML's statistics could not be read (GET <path>: <reason>); going on without them",
+    } <= printed
+    assert f"for at most {cml_lab.PACKET_SECONDS} s" in " ".join(readme.split())
+
+
+def _packet_lines(out):
+    return [line for line in out.splitlines() if "packet" in line or line.startswith("CML's statistics")]
+
+
+NO_COUNT = "CML's statistics hold no packet count for the R1-R3 link; going on without one"
+
+
+@pytest.mark.parametrize(
+    ("stats", "sleeps", "line"),
+    [
+        (
+            (_stats(0, 0), _stats(0, 0), _stats(0, 5)),
+            [15, 15],
+            SENT.replace("12", "5"),
+        ),
+        (
+            (_stats(0, 0),),
+            [15, 15, 15, 15],
+            "CML counts no packet on the R1-R3 link after 60 s (readpackets 0, writepackets 0): "
+            "R3 may not be up yet, whatever BOOTED says; going on",
+        ),
+        (
+            (_stats(37, 0),),  # either name ends the wait: the two may be the other way round
+            [],
+            "CML counts no packet under writepackets, which this script reads as R3's, and 37 under "
+            "readpackets, which it reads as R1's: R3 has sent nothing, or the two names are the other "
+            "way round (that reading rests on one sample); going on",
+        ),
+        (({"links": {}}, _stats(0, 12)), [15], SENT),  # a new link may have no count yet
+        (({"links": {}},), [15, 15, 15, 15], NO_COUNT),
+        ((["not", "an", "object"],), [15, 15, 15, 15], NO_COUNT),
+    ],
+)
+def test_add_r3_waits_for_a_packet_on_the_link_for_at_most_a_minute_and_never_refuses(
+    r3_env, capsys, stats, sleeps, line
+):
+    fake = FakeCML(stats=stats)
+    code, clock = _r3(r3_env, fake, "add-r3", "nxosv9000")
+    out = capsys.readouterr().out
+    assert code == 0 and clock.sleeps == sleeps
+    assert _packet_lines(out) == [line]
+    assert out.endswith(f"the R1-R3 link is STARTED\n{line}\n{LINKED}")
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ({"errors": {("GET", STATS): 404}}, "HTTP 404"),
+        ({"errors": {("GET", STATS): urllib.error.URLError("timed out")}}, "<urlopen error timed out>"),
+        ({"errors": {("GET", STATS): http.client.IncompleteRead(b"x", 9)}}, "IncompleteRead"),
+        ({"stats": (b'{"links": ',)}, "the reply is not JSON"),
+    ],
+)
+def test_statistics_that_cannot_be_read_are_said_once_and_add_r3_goes_on(r3_env, capsys, failure, reason):
+    fake = FakeCML(**failure)
+    code, clock = _r3(r3_env, fake, "add-r3", "nxosv9000")
+    out = capsys.readouterr().out
+    assert code == 0 and clock.sleeps == []
+    assert _calls(fake).count(("GET", STATS)) == 1
+    line = f"CML's statistics could not be read (GET {STATS}: {reason}); going on without them"
+    assert out.endswith(f"the R1-R3 link is STARTED\n{line}\n{LINKED}")
+
+
+def test_a_resumed_r3_at_the_links_end_a_is_read_under_the_other_name(r3_env, capsys):
+    fake = FakeCML(stats=(_stats(12, 0),))
+    fake.add_r3_node(r3_is_a=True)
+    assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 0
+    assert _packet_lines(capsys.readouterr().out) == [
+        "R3 has sent 12 packets on its link to R1, as CML counts them "
+        "(readpackets 12 from R3, the link's end A; writepackets 0 from R1)"
+    ]
+
+
+def test_a_refused_link_or_console_reads_no_statistics(r3_env):
+    for options in ({"console": STUCK_LOG}, {"link_states": ("STOPPED",)}):
+        fake = FakeCML(**options)
+        assert _r3(r3_env, fake, "add-r3", "nxosv9000")[0] == 1
+        assert ("GET", STATS) not in _calls(fake)
 
 
 @pytest.mark.parametrize("state", ["BOOTED", "STARTED"])  # booted, and still booting

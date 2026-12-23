@@ -38,7 +38,7 @@ the second-platform run, and `cml_lab.py remove-r3` takes them out again.
 | `link_pcap.py` | One timeline of the OSPF packets and BGP segments in a pcap of the lab link: each OSPF packet by type (a hello's timers, DR, BDR, and neighbor list; a database description's flags; an update's LSA count) and each BGP segment as `bgp_pcap.py` shows it, tagged with its VLAN when it has one. It reads no IPv4 fragment and ends with a line for each of TCP and OSPF that counts its fragments and gives their frame numbers, when there are any. |
 | `regen_summaries.py` | Checks or rewrites every published `summary.txt` with the tool that wrote it. Its table lists each `fixtures/lab-*/<run>-pcap` directory with that tool. `--check` exits 0 when each summary is what its tool reads from its `link.pcap`, and 1 naming each one that is not; without `--check` it rewrites only those. It exits 2, writing nothing, when a tool refuses a capture, a directory in the table has no `link.pcap`, or a `fixtures/lab-*/*-pcap` directory that holds a `link.pcap` is not in the table. |
 | `cml_capture.py` | Starts and saves a packet capture of the R1-R2 link through the CML API (`start [--filter "<bpf expression>"]`, default `tcp port 179`, and `stop <file.pcap>`), with the CML login the run scripts already hold. |
-| `cml_lab.py` | The CML side of the lab. `inspect [<output dir>]` and `check-login` only read: the inventory gives the controller's version, node and image definitions (with each node definition's boot timeout and boot lines), memory and CPU in use, and default-lab's nodes, interfaces, and links, ending with whether R1 Ethernet0/3 is free and which of `nxosv9000`, `cat8000v`, and `iosv` are available; after the login (a POST to `/authenticate`), every call is a GET, and configurations, notes, descriptions, canvas annotations, and VNC keys are dropped before anything is printed or saved. `check-login` exits 0 when CML accepts the login and 1 when it does not. `add-r3 <platform>` and `remove-r3` change the lab's topology: they add R3 with its day-0 configuration, link it to R1 Ethernet0/3, and boot it (`add-r3` then reads R3's console log once CML says it is `BOOTED`, and stops if that console is silent), or stop, wipe, and delete it and its link. `platform-os <platform>` prints the pyATS `os` R3's testbed entry needs, with no login and no call. |
+| `cml_lab.py` | The CML side of the lab. `inspect [<output dir>]` and `check-login` only read: the inventory gives the controller's version, node and image definitions (with each node definition's boot timeout and boot lines), memory and CPU in use, and default-lab's nodes, interfaces, and links, ending with whether R1 Ethernet0/3 is free and which of `nxosv9000`, `cat8000v`, and `iosv` are available; after the login (a POST to `/authenticate`), every call is a GET, and configurations, notes, descriptions, canvas annotations, and VNC keys are dropped before anything is printed or saved. `check-login` exits 0 when CML accepts the login and 1 when it does not. `add-r3 <platform>` and `remove-r3` change the lab's topology: they add R3 with its day-0 configuration, link it to R1 Ethernet0/3, and boot it (`add-r3` then reads R3's console log once CML says it is `BOOTED`, and stops if that console is silent; last it says in one line how many packets CML counts from R3 on the link, which never stops it), or stop, wipe, and delete it and its link. `platform-os <platform>` prints the pyATS `os` R3's testbed entry needs, with no login and no call. |
 
 Every recorded run keeps its intent beside its evidence
 (`fixtures/lab-2026-09-12/intent-routes.yaml` and `intent-ospf.yaml`,
@@ -640,10 +640,29 @@ cases it met:
 Whatever the case, a new R3 that passes ends with `R3 is BOOTED and linked to R1 Ethernet0/3;
 cml_lab.py remove-r3 takes it out`: `BOOTED` there is CML's state, not a boot the console showed.
 
+Before that last line, once the link is `STARTED`, `add-r3` asks CML for its statistics
+(`GET /labs/{id}/simulation_stats`) and says in one line what they count on the R1-R3 link. It
+does the same for an R3 that already existed. It reads them every 15 s until a packet is counted,
+for at most 60 s. The line is one of these:
+
+    R3 has sent 12 packets on its link to R1, as CML counts them (writepackets 12 from R3, the link's end B; readpackets 0 from R1)
+    CML counts no packet under writepackets, which this script reads as R3's, and 37 under readpackets, which it reads as R1's: R3 has sent nothing, or the two names are the other way round (that reading rests on one sample); going on
+    CML counts no packet on the R1-R3 link after 60 s (readpackets 0, writepackets 0): R3 may not be up yet, whatever BOOTED says; going on
+    CML's statistics hold no packet count for the R1-R3 link; going on without one
+    CML's statistics could not be read (GET <path>: <reason>); going on without them
+
+It never stops `add-r3`. Which of CML's two names counts R3's packets rests on one sample, taken
+on 2026-11-21: R1 was the link's end A and had sent hellos, the NX-OS R3 had not loaded its
+system, and CML gave `readpackets` 760 and `writepackets` 0, the same again 32 s later. So
+`readpackets` is read as what end A sent. A refusal built on a wrong reading would cost the
+session, and going on costs at most the 600 s wait for R1 to see R3. The next run with a working
+R3 should settle it: R1 Ethernet0/3 is still shut when `run-second-platform.sh` calls `add-r3`,
+so on a new link every packet is R3's, whichever name counts it. `add-r3` has not made this call to a real CML: UNVERIFIED there are the
+line, how soon a new packet shows in the statistics, and which way the two names point.
+
 What it still does not do: it reads the log once and does not wait for a boot line, so an R3
-with output but no boot line is left to `wait-r3-up`; and it does not read CML's statistics, so
-the link's packet counters are not checked. On 2026-12-19 `add-r3` made the call once, on CML
-2.7.2, and found the boot line `Press RETURN to get started!` in the Catalyst 8000V R3's console
+with output but no boot line is left to `wait-r3-up`. On 2026-12-19 `add-r3` made the console log
+call once, on CML 2.7.2, and found the boot line `Press RETURN to get started!` in the Catalyst 8000V R3's console
 log. It printed no character count beside a boot line then. On 2026-12-20 it printed one: a
 Catalyst 8000V R3's console log held 11670 characters besides whitespace when CML said BOOTED,
 the boot line among them. That is one count from one boot. Still UNVERIFIED on a real CML: the

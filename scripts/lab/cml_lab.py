@@ -41,8 +41,10 @@ sandbox's CML 2.7.2, and found the boot line `Press RETURN to get started!` in a
 R3's console log. On 2026-12-20 it made the call again, for a new Catalyst 8000V R3, and printed
 the log's count beside that boot line: 11670 characters besides whitespace. The refusal below 100
 characters, the 404 case, and the branches for a log with no boot line or one that cannot be read
-are still UNVERIFIED on a real CML (see SILENT_CHARACTERS). Exit 2 is bad usage or a missing
-login. Standard library only, and outside ncv like the rest of scripts/lab.
+are still UNVERIFIED on a real CML (see SILENT_CHARACTERS). Last, add-r3 reads the link's packet
+counts from CML's statistics and says in one line whether R3 has sent any. That line never stops
+it, and this script has not made that call to a real CML yet (see _check_packets). Exit 2 is bad
+usage or a missing login. Standard library only, and outside ncv like the rest of scripts/lab.
 """
 
 from __future__ import annotations
@@ -440,6 +442,8 @@ SILENT_CHARACTERS = 100
 # Still QUEUED, DEFINED_ON_CORE, or STOPPED this long after the start: R3 will not boot.
 NOT_STARTED_SECONDS = 3 * 60
 STOP_SECONDS = 3 * 60
+# How long add-r3 waits for a first packet on the R1-R3 link before it says that it saw none.
+PACKET_SECONDS = 60
 NOT_STARTED = ("QUEUED", "DEFINED_ON_CORE")
 # A node that never started goes back to DEFINED_ON_CORE when it is stopped, not to STOPPED.
 AT_REST = ("STOPPED", "DEFINED_ON_CORE")
@@ -674,6 +678,43 @@ def console_report(reading: ConsoleReading, lines: tuple[str, ...] | None) -> tu
     ), False
 
 
+def packets_sent(stats, link_id, r3_is_a: bool) -> tuple[int, int] | None:
+    """(packets R3 has sent, packets R1 has sent) on their link, from CML's /simulation_stats
+    reply, or None when it holds no two numbers for that link. CML keeps one readpackets and one
+    writepackets for each link, and Cisco's client (virl2_client 2.7) takes them as its end A's
+    view. That readpackets counts what end A sent is INFERRED from one sample, on 2026-11-21: R1
+    was end A and had sent hellos for about 700 s, R3 had not booted, and CML gave readpackets 760
+    and writepackets 0. No sample with a working R3 exists."""
+    link = _dig(stats, "links", link_id)
+    from_a, from_b = _dig(link, "readpackets"), _dig(link, "writepackets")
+    if not (_is_number(from_a) and _is_number(from_b)):
+        return None
+    return (from_a, from_b) if r3_is_a else (from_b, from_a)
+
+
+def packet_line(counts: tuple[int, int], r3_is_a: bool, waited: float) -> str:
+    """The line to print for the counts packets_sent gave after `waited` seconds. It names both of
+    CML's own names, so that a reader can tell when this script reads them the wrong way round."""
+    by_r3, by_r1 = counts
+    names = ("readpackets", "writepackets") if r3_is_a else ("writepackets", "readpackets")
+    if by_r3 > 0:
+        return (
+            f"{R3} has sent {by_r3} packet{'' if by_r3 == 1 else 's'} on its link to R1, as CML counts "
+            f"them ({names[0]} {by_r3} from {R3}, the link's end {'A' if r3_is_a else 'B'}; "
+            f"{names[1]} {by_r1} from R1)"
+        )
+    if by_r1 > 0:
+        return (
+            f"CML counts no packet under {names[0]}, which this script reads as {R3}'s, and {by_r1} "
+            f"under {names[1]}, which it reads as R1's: {R3} has sent nothing, or the two names are "
+            "the other way round (that reading rests on one sample); going on"
+        )
+    return (
+        f"CML counts no packet on the R1-{R3} link after {waited:.0f} s (readpackets 0, writepackets "
+        f"0): {R3} may not be up yet, whatever BOOTED says; going on"
+    )
+
+
 class Refusal(Exception):
     """add-r3 or remove-r3 met something not as it needs: the message says what, in one line."""
 
@@ -760,13 +801,14 @@ def _first_interface(interfaces: dict, node_id: str, platform: Platform) -> list
 
 
 def _existing_link(nodes, interfaces, links, node_id: str, platform: Platform):
-    """The id of the link from R1 Ethernet0/3 to R3's first data interface, or None."""
+    """(the id of the link from R1 Ethernet0/3 to R3's first data interface, whether R3 is its end
+    A), or None."""
     spare = {iface["id"] for iface in _spare_interfaces(nodes, interfaces)}
     ours = set(_first_interface(interfaces, node_id, platform))
     for link in links or []:
         ends = {link.get("interface_a"), link.get("interface_b")}
         if ends & spare and ends & ours:
-            return link.get("id")
+            return link.get("id"), link.get("interface_a") in ours
     return None
 
 
@@ -839,7 +881,8 @@ def _wait_booted(call, lab_id: str, node_id: str, say, sleep, now) -> None:
     than that is let pass: the start may not have reached the node yet. BOOTED is only CML's
     state, which it also sets at the node definition's boot timeout (see BOOT_SECONDS), so a
     return from here does not prove that R3 booted. This poll reads only R3's state; add-r3 reads
-    R3's console log afterwards, in _check_console, and nothing reads CML's statistics for it."""
+    R3's console log afterwards, in _check_console, and its link's packet counts, in
+    _check_packets."""
     path = f"{_node_path(lab_id, node_id)}/state"
     began = now()
     while True:
@@ -858,6 +901,21 @@ def _wait_booted(call, lab_id: str, node_id: str, say, sleep, now) -> None:
         if elapsed >= BOOT_SECONDS:
             raise Refusal(f"{R3} did not boot within {BOOT_SECONDS // 60} minutes (last state {state})")
         sleep(POLL_SECONDS)
+
+
+def _try_get(call, path: str) -> tuple[object, str | None]:
+    """(the parsed reply, None), or (None, why it could not be read): an HTTP error by its code
+    only, and a reply cut short by its type only, since an IncompleteRead carries the part it read."""
+    try:
+        return call("GET", path), None
+    except urllib.error.HTTPError as err:
+        return None, f"HTTP {err.code}"
+    except OSError as err:
+        return None, str(err)
+    except http.client.HTTPException as err:  # IncompleteRead, BadStatusLine: not OSErrors
+        return None, type(err).__name__
+    except ValueError:
+        return None, "the reply is not JSON"
 
 
 def _console_log_path(lab_id: str, node_id: str) -> str:
@@ -882,23 +940,11 @@ def _check_console(call, lab_id: str, node_id: str, lines: tuple[str, ...] | Non
     UNVERIFIED on a real CML: the 404 case and the branches for a log with no boot line or one
     that cannot be read."""
     path = _console_log_path(lab_id, node_id)
-    try:
-        log = call("GET", path)
-    except urllib.error.HTTPError as err:
-        say(_unread(f"GET {path}: HTTP {err.code}"))
-        return
-    except OSError as err:
-        say(_unread(f"GET {path}: {err}"))
-        return
-    except http.client.HTTPException as err:  # IncompleteRead, BadStatusLine: not OSErrors
-        # The type only: an IncompleteRead carries the part of the log it read.
-        say(_unread(f"GET {path}: {type(err).__name__}"))
-        return
-    except ValueError:
-        say(_unread(f"GET {path}: the reply is not JSON"))
-        return
-    if not isinstance(log, str):
-        say(_unread(f"GET {path}: the reply is not a string"))
+    log, why = _try_get(call, path)
+    if why is None and not isinstance(log, str):
+        why = "the reply is not a string"
+    if why is not None:
+        say(_unread(f"GET {path}: {why}"))
         return
     line, silent = console_report(console_reading(log, lines or ()), lines)
     if silent:
@@ -920,6 +966,33 @@ def _start_link(call, lab_id: str, link_id: str, say) -> None:
     say(f"the R1-{R3} link is STARTED")
 
 
+def _check_packets(call, lab_id: str, link_id: str, r3_is_a: bool, say, sleep, now) -> None:
+    """Once the link is STARTED: say in one line what CML's statistics count on it. It never
+    refuses: which of CML's two names is R3's rests on one sample (packets_sent), and a wrong
+    refusal would cost the session. It reads every POLL_SECONDS until either name counts a packet,
+    for at most PACKET_SECONDS. Either name ends the wait, since on a new link R1 Ethernet0/3 is
+    still shut, so any packet there is R3's under whichever name CML counts it. A link with no
+    count yet is read again, since it may be new; a read that fails is said at once. The call and
+    its reply were read once from CML 2.7.2 on 2026-11-21, outside add-r3. UNVERIFIED on a real
+    CML: this check itself, and how soon a new packet shows in the statistics."""
+    path = f"/labs/{lab_id}/simulation_stats"
+    began = now()
+    while True:
+        stats, why = _try_get(call, path)
+        if why is not None:
+            say(f"CML's statistics could not be read (GET {path}: {why}); going on without them")
+            return
+        counts = packets_sent(stats, link_id, r3_is_a)
+        waited = now() - began
+        if (counts is not None and max(counts) > 0) or waited >= PACKET_SECONDS:
+            break
+        sleep(POLL_SECONDS)
+    if counts is None:
+        say(f"CML's statistics hold no packet count for the R1-{R3} link; going on without one")
+    else:
+        say(packet_line(counts, r3_is_a, waited))
+
+
 def _resume(call, lab_id: str, node_id: str, topology, platform: Platform, lines, say, sleep, now) -> int:
     """An R3 that already exists: done when it is the requested platform and BOOTED, the boot
     poll resumed when it is that platform and still starting, refused otherwise. Its console is
@@ -931,8 +1004,8 @@ def _resume(call, lab_id: str, node_id: str, topology, platform: Platform, lines
         raise Refusal(
             f"{R3} exists with node definition {definition} in state {state}; cml_lab.py remove-r3 removes it"
         )
-    link_id = _existing_link(nodes, interfaces, links, node_id, platform)
-    if link_id is None:
+    link = _existing_link(nodes, interfaces, links, node_id, platform)
+    if link is None:
         raise Refusal(
             f"{R3} exists but no link joins R1 Ethernet0/3 and its {platform.first_interface}; "
             "cml_lab.py remove-r3 removes it"
@@ -946,14 +1019,16 @@ def _resume(call, lab_id: str, node_id: str, topology, platform: Platform, lines
         _check_console(call, lab_id, node_id, lines, say)
     except Refusal as why:
         raise Refusal(f"{why}; cml_lab.py remove-r3 removes it") from None
+    link_id, r3_is_a = link
     _start_link(call, lab_id, link_id, say)
+    _check_packets(call, lab_id, link_id, r3_is_a, say, sleep, now)
     return 0
 
 
 def add_r3(call, title: str, name: str, password: str, say, sleep=time.sleep, now=time.monotonic) -> int:
     """add-r3 <name>: R3 on that platform, linked to R1 Ethernet0/3 and BOOTED by CML's state.
     Exit 0 when R3 is BOOTED, its console not found silent, and its link STARTED, 1 at the first
-    thing that is not as needed."""
+    thing that is not as needed. What CML counts on the link is printed and decides nothing."""
     platform = PLATFORM_TABLE[name]
     definition = platform.node_definition
     created = False
@@ -1002,6 +1077,8 @@ def add_r3(call, title: str, name: str, password: str, say, sleep=time.sleep, no
         _wait_booted(call, lab_id, node_id, say, sleep, now)
         _check_console(call, lab_id, node_id, lines, say)
         _start_link(call, lab_id, link_id, say)
+        # _create_link posts R1's interface as src_int, which CML makes the link's end A.
+        _check_packets(call, lab_id, link_id, False, say, sleep, now)
         say(f"{R3} is BOOTED and linked to {SPARE[0]} {SPARE[1]}; cml_lab.py remove-r3 takes it out")
         return 0
     except Refusal as why:
