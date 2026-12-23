@@ -14,7 +14,8 @@ for real on the copy's intent and expect files). The probe runs from a
 copy with the same interpreter stand-in, and sweep.sh in a new repository of its own. Two tests
 run a whole session, `run-session.sh probe second-platform:cat8000v remove-r3`, with every
 script the real one and only the lab replaced: the tools that reach it log their calls, and
-`ncv snapshot` copies a published capture. The module is skipped on Windows, which has no
+`ncv snapshot` copies a published capture. The same stand-ins run the whole of
+run-bgp-holdtimer.sh, which does not source _lib.sh. The module is skipped on Windows, which has no
 dependable bash on PATH; the Ubuntu CI jobs run it.
 """
 
@@ -1373,11 +1374,12 @@ def test_the_probe_scans_its_log_once_through_its_exit_trap(root, tmp_path, leak
     assert log.count(warning) == (1 if leak else 0)
 
 
-# The interpreter of the session below: the lab replaced, and nothing else. labctl.py and
-# cml_lab.py log the call to $T_CALLS and exit 0, or with the code in $T_CODES/<command>, first
-# printing the enable password when T_LEAK is set, as a tool's error text might. `ncv snapshot`
-# copies that stage of the published 2026-12-19 capture. What needs no lab runs for real:
-# cml_lab.py platform-os, ncv diff, check_findings.py, and check_inputs.py.
+# The interpreter of the session and the hold-timer run below: the lab replaced, and nothing else.
+# labctl.py, cml_lab.py, and cml_capture.py log the call to $T_CALLS and exit 0, or with the code in
+# $T_CODES/<command>, first printing the enable password when T_LEAK is set, as a tool's error text
+# might. `ncv snapshot` copies that stage of the published capture in $T_CAPTURES, and
+# `cml_capture.py stop <file>` copies $T_PCAP to the file. What needs no lab runs for real:
+# cml_lab.py platform-os, ncv diff, check_findings.py, check_inputs.py, and bgp_pcap.py.
 LAB_PYTHON = """#!/usr/bin/env bash
 if [ "$1" = -m ]; then
   [ "$3" = snapshot ] || exec "$T_REAL_PY" "$@"
@@ -1388,7 +1390,8 @@ if [ "$1" = -m ]; then
 fi
 tool=${1##*/}
 case "$tool $2" in
-  "cml_lab.py platform-os" | "check_findings.py "* | "check_inputs.py "*) exec "$T_REAL_PY" "$@" ;;
+  "cml_lab.py platform-os" | "check_findings.py "* | "check_inputs.py "* | "bgp_pcap.py "*)
+    exec "$T_REAL_PY" "$@" ;;
 esac
 shift
 echo "$tool $*" >> "$T_CALLS"
@@ -1397,6 +1400,7 @@ if [ -f "$T_CODES/$1" ]; then
   [ -z "${T_LEAK:-}" ] || echo "R1: could not connect: the console said $NCV_LAB_PASS"
   exit "$(cat "$T_CODES/$1")"
 fi
+[ "$tool $1" != "cml_capture.py stop" ] || exec cp "$T_PCAP" "$2"
 exit 0
 """
 LIVE_NAMES = ["probe", "second-platform:cat8000v", "remove-r3"]
@@ -1424,6 +1428,32 @@ LIVE_CALLS = [
 ]
 
 
+def _without_the_lab(root, tmp_path, stand_ins, codes, **extra):
+    """Put LAB_PYTHON and `stand_ins` (a name on PATH to its text) in tmp_path/bin, and the exit of
+    each command in `codes` in tmp_path/codes. Returns the environment that uses them, with no login
+    set and `extra` added."""
+    bin_dir, code_dir = tmp_path / "bin", tmp_path / "codes"
+    bin_dir.mkdir()
+    code_dir.mkdir()
+    for name, text in {**stand_ins, "python": LAB_PYTHON}.items():
+        (bin_dir / name).write_text(text, encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    for name, code in (codes or {}).items():
+        (code_dir / name).write_text(str(code), encoding="utf-8")
+    unset = (*LOGINS, "NCV_TESTBED", "NCV_PCAP")
+    env = {key: value for key, value in os.environ.items() if key not in unset}
+    env.update(
+        PATH=f"{bin_dir}{os.pathsep}{env['PATH']}",
+        PYTHONPATH=os.pathsep.join(filter(None, [str(root / "src"), env.get("PYTHONPATH")])),
+        NCV_PYTHON=str(bin_dir / "python"),
+        T_CALLS=str(tmp_path / "calls.txt"),
+        T_CODES=str(code_dir),
+        T_REAL_PY=sys.executable,
+        **extra,
+    )
+    return env
+
+
 def _live_session(root, tmp_path, codes=None, leak=False):
     """`bash scripts/lab/run-session.sh probe second-platform:cat8000v remove-r3`, the 2026-12-19
     session's command, from a copy of scripts/lab with the logins typed in. Every script is the
@@ -1436,33 +1466,16 @@ def _live_session(root, tmp_path, codes=None, leak=False):
     testbeds = {**_lab_testbed(root), "lab-r3.yaml": _testbeds(root, r3_os="iosxe")["lab-r3.yaml"]}
     for name, text in testbeds.items():
         (clone / "testbeds" / name).write_text(text, encoding="utf-8")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
     stand_ins = {
         "ip": "#!/bin/sh\nexit 0\n",
         "ping": '#!/bin/sh\necho "ping $*"\n',
         "timeout": "#!/bin/sh\nexit 124\n",
         "sleep": "#!/bin/sh\nexit 0\n",  # step 8's fixed 15 s
-        "python": LAB_PYTHON,
     }
-    for name, text in stand_ins.items():
-        (bin_dir / name).write_text(text, encoding="utf-8")
-        (bin_dir / name).chmod(0o755)
-    (tmp_path / "codes").mkdir()
-    for name, code in (codes or {}).items():
-        (tmp_path / "codes" / name).write_text(str(code), encoding="utf-8")
-    unset = (*LOGINS, "NCV_TESTBED", "NCV_PCAP")
-    env = {key: value for key, value in os.environ.items() if key not in unset}
-    env.update(
-        PATH=f"{bin_dir}{os.pathsep}{env['PATH']}",
-        PYTHONPATH=os.pathsep.join(filter(None, [str(root / "src"), env.get("PYTHONPATH")])),
-        NCV_PYTHON=str(bin_dir / "python"),
-        NCV_STAMP="t",
-        T_CALLS=str(tmp_path / "calls.txt"),
-        T_CODES=str(tmp_path / "codes"),
-        T_REAL_PY=sys.executable,
-        T_CAPTURES=str(root / "fixtures" / "lab-2026-12-19" / "second-platform-cat8000v"),
-        **({"T_LEAK": "1"} if leak else {}),
+    captures = root / "fixtures" / "lab-2026-12-19" / "second-platform-cat8000v"
+    leaking = {"T_LEAK": "1"} if leak else {}
+    env = _without_the_lab(
+        root, tmp_path, stand_ins, codes, NCV_STAMP="t", T_CAPTURES=str(captures), **leaking
     )
     command = ["bash", str(clone / "scripts" / "lab" / "run-session.sh"), *LIVE_NAMES]
     result = subprocess.run(command, input=TYPED, capture_output=True, text=True, env=env, timeout=120)
@@ -1538,6 +1551,103 @@ def test_the_whole_session_minus_the_lab_warns_once_after_a_run_that_finished(ro
     assert result.stdout.count("a password value appears in ") == 1
     assert _row(session_log, "second-platform:cat8000v", 0).endswith(PREDICTED_EXITS_AND_FINDINGS)
     assert "where it stopped" not in session_log
+
+
+# Every call run-bgp-holdtimer.sh makes to the lab, in order.
+HOLDTIMER_CALLS = [
+    "labctl.py setup-bgp-fast",
+    "labctl.py wait-bgp-up 180",
+    "labctl.py check-hold-time",
+    "ncv snapshot captures/bgp-holdtimer-t/pre",
+    "cml_capture.py start",
+    "labctl.py bgp-block",
+    "labctl.py wait-bgp-down 60",
+    "ncv snapshot captures/bgp-holdtimer-t/post",
+    "labctl.py bgp-unblock",
+    "labctl.py wait-bgp-up 240",
+    "ncv snapshot captures/bgp-holdtimer-t/restored",
+    "cml_capture.py stop captures/bgp-holdtimer-t/link.pcap",
+]
+HOLDTIMER_DONE = "== t done: captures in captures/bgp-holdtimer-t, reports and log in output/lab/"
+
+
+def _holdtimer(root, tmp_path, pcap, codes=None, **extra):
+    """run-bgp-holdtimer.sh from start to end, from a copy of scripts/lab, with the logins typed in
+    and only the lab replaced: `ncv snapshot` copies the 2026-11-20 captures, and the packet capture
+    it saves is `pcap`. The script sets its stamp itself and does not read NCV_STAMP, so `date` is a
+    stand-in too and prints `t` everywhere. Returns (process, calls, the log's lines, the path of the
+    packet summary)."""
+    clone, day = tmp_path / "clone", root / "fixtures" / "lab-2026-11-20"
+    shutil.copytree(root / "scripts" / "lab", clone / "scripts" / "lab")
+    (clone / "fixtures" / day.name).mkdir(parents=True)
+    shutil.copy(day / "intent-bgp-holdtimer.yaml", clone / "fixtures" / day.name)
+    stand_ins = {"ip": "#!/bin/sh\nexit 0\n", "date": "#!/bin/sh\necho t\n"}
+    captures = str(day / "bgp-holdtimer")
+    env = _without_the_lab(root, tmp_path, stand_ins, codes, T_CAPTURES=captures, T_PCAP=str(pcap), **extra)
+    command = ["bash", str(clone / "scripts" / "lab" / "run-bgp-holdtimer.sh")]
+    typed = "\nfirst-secret\nenable-secret\n"  # the default CML user, then both passwords
+    result = subprocess.run(command, input=typed, capture_output=True, text=True, env=env, timeout=60)
+    calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
+    logs = clone / "output" / "lab"
+    log = (logs / "bgp-holdtimer-t.log").read_text(encoding="utf-8").splitlines()
+    return result, calls, log, logs / "bgp-holdtimer-t-pcap.txt"
+
+
+def test_the_holdtimer_run_minus_the_lab_ends_with_its_packet_summary(root, tmp_path):
+    """The published 2026-11-20 captures and packet capture give the run's three exits and the
+    published packet summary, in its own file and in the log. No login reaches the output."""
+    published = root / "fixtures" / "lab-2026-11-20" / "bgp-holdtimer-pcap"
+    result, calls, log, summary = _holdtimer(root, tmp_path, published / "link.pcap")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == HOLDTIMER_CALLS
+    assert _in_order(log, ["change compare exit=1", "restored compare exit=0"])
+    text = (published / "summary.txt").read_text(encoding="utf-8")
+    assert summary.read_text(encoding="utf-8") == text
+    at = log.index("== t packet summary of captures/bgp-holdtimer-t/link.pcap")
+    assert log[at - 1] == "== t packet capture: stop and save captures/bgp-holdtimer-t/link.pcap"
+    assert log[at + 1 :] == [*text.splitlines(), HOLDTIMER_DONE]
+    for secret in SECRETS:
+        assert secret not in "\n".join([result.stdout, result.stderr, *log])
+
+
+def test_the_holdtimer_run_says_so_when_its_packet_capture_cannot_be_read(root, tmp_path):
+    """run-bgp-holdtimer.sh keeps its own copy of cap_stop's pipe, and takes the tool's exit on the
+    line right after it. A command in between would lose the exit, and the step with it. The run
+    keeps its exit 0."""
+    not_a_pcap = tmp_path / "bad.pcap"
+    not_a_pcap.write_bytes(b"not a capture")
+    result, calls, log, summary = _holdtimer(root, tmp_path, not_a_pcap)
+    assert (result.returncode, calls) == (0, HOLDTIMER_CALLS)
+    said = summary.read_text(encoding="utf-8").splitlines()
+    assert len(said) == 1
+    assert log[-4:] == [
+        "== t packet summary of captures/bgp-holdtimer-t/link.pcap",
+        *said,
+        "== t no packet summary: bgp_pcap.py exited 2, and output/lab/bgp-holdtimer-t-pcap.txt holds"
+        " what it printed instead",
+        HOLDTIMER_DONE,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("codes", "extra", "step", "not_called"),
+    [
+        ({"start": 1}, {}, "no packet capture; the run goes on without one", ("cml_capture.py stop",)),
+        ({"stop": 1}, {}, "could not save the packet capture", ()),
+        ({}, {"NCV_PCAP": "0"}, None, ("cml_capture.py",)),
+    ],
+    ids=["the capture cannot start", "the capture cannot be saved", "NCV_PCAP=0"],
+)
+def test_the_holdtimer_run_with_no_packet_capture_ends_with_no_summary(
+    root, tmp_path, codes, extra, step, not_called
+):
+    result, calls, log, summary = _holdtimer(root, tmp_path, tmp_path / "never-read", codes, **extra)
+    assert result.returncode == 0
+    assert calls == [call for call in HOLDTIMER_CALLS if not call.startswith(not_called)]
+    assert log[-1] == HOLDTIMER_DONE
+    assert step is None or log.count(f"== t {step}") == 1
+    assert not summary.exists()
+    assert not [line for line in log if "packet summary" in line]
 
 
 def _sweep(root, tmp_path, *words, repo=True, extra=None):

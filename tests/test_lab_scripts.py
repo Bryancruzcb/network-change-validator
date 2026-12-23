@@ -3125,12 +3125,11 @@ def test_the_second_platform_file_check_reads_both_files_with_check_inputs_once_
     )
 
 
-def test_both_pcap_pipes_log_a_step_when_the_tool_exits_with_anything_but_0(root):
-    """cap_stop in _lib.sh, and run-bgp-holdtimer.sh, which keeps its own copy of the pipe, take the
-    tool's exit on the line right after the pipe, so nothing in between can change PIPESTATUS. The
-    holdtimer run cannot run under test, so its lines are held here by their text. Its `rc` holds
-    the no-change check's exit, so the pipe's exit has a name of its own. Step 3 of publishing a
-    run names both steps."""
+def test_cap_stop_logs_a_step_when_link_pcap_py_exits_with_anything_but_0(root):
+    """cap_stop in _lib.sh takes the tool's exit on the line right after the pipe, so nothing in
+    between can change PIPESTATUS. run-bgp-holdtimer.sh keeps its own copy of the pipe, and
+    tests/test_lab_lib.py runs that script whole. Step 3 of publishing a run names the step of
+    each."""
     cap_stop = _lib_function(root, "cap_stop")
     assert cap_stop.startswith("\ncap_stop() {\n  local rc\n")
     assert (
@@ -3139,14 +3138,6 @@ def test_both_pcap_pipes_log_a_step_when_the_tool_exits_with_anything_but_0(root
         '    [ "$rc" -eq 0 ] || step "no packet timeline: link_pcap.py exited $rc, and $out-pcap.txt holds'
         ' what it printed instead"\n'
     ) in cap_stop
-    holdtimer = (root / "scripts" / "lab" / "run-bgp-holdtimer.sh").read_text(encoding="utf-8")
-    assert (
-        '  "$py" "$here/bgp_pcap.py" "$run/link.pcap" 2>&1 | tee "$out-pcap.txt" | tee -a "$log"\n'
-        "  pcap_rc=${PIPESTATUS[0]}\n"
-        '  [ "$pcap_rc" -eq 0 ] || step "no packet summary: bgp_pcap.py exited $pcap_rc, and $out-pcap.txt'
-        ' holds what it printed instead"\n'
-    ) in holdtimer
-    assert holdtimer.count("pcap_rc") == 3
     readme = " ".join((root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8").split())
     publishing = readme[readme.index("## Publishing a run") :]
     step = publishing[publishing.index(" 3. The sanitizer") : publishing.index(" 4. Keep the run's intent")]

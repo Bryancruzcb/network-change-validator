@@ -1443,7 +1443,8 @@ stand-in run scripts, and it drove the three sessions of 2026-11-21 and the sess
 and 2026-12-20. Two tests there also run `probe second-platform:cat8000v remove-r3` with the real
 `probe.sh` and `run-second-platform.sh` and only the lab replaced: the tools that reach it log
 their calls, and `ncv snapshot` copies the 2026-12-19 capture. That is a rehearsal of the scripts,
-not a lab run.
+not a lab run. Other tests there run the whole of `run-bgp-holdtimer.sh` the same way, on the
+2026-11-20 captures.
 
 ## Publishing a run
 
