@@ -14,7 +14,7 @@ a shell. A symbolic link anywhere in a folder is refused, so nothing outside the
 
 Exit 0 when every folder gave no finding, or there was none to check. Exit 1 when ncv found a
 broken rule. Exit 2 when a folder could not be checked, also when another one broke a rule, and
-when this script cannot tell what the pull request changes.
+when this script cannot tell what the pull request changes or cannot write the summary.
 
 Usage:
   check_changes.py <checkout> <summary file> <event name>
@@ -179,12 +179,16 @@ def first_link(checkout: Path, folder: str) -> str | None:
 
 
 def check(checkout: Path, folder: str) -> Result | None:
-    """What `ncv diff` says of one folder, or None when there is no folder of that name: the pull
-    request removed it, or the name is a file's."""
+    """What `ncv diff` says of one folder, or None when there is no change folder of that name: the
+    pull request removed it, the name is a file's, or it is `changes` itself. A pull request that
+    turns a plain file named `changes` into the folder changes that name too, and each folder in it
+    has paths of its own."""
+    top = checkout / folder
+    if folder == CHANGES and not top.is_symlink():
+        return None
     link = first_link(checkout, folder)
     if link is not None:
         return NotRead(folder, f"{link} is a symbolic link, and this check follows none")
-    top = checkout / folder
     if not top.is_dir():
         return None
     said = io.StringIO()
@@ -223,8 +227,12 @@ def main(argv: list[str]) -> int:
     results = [result for folder in folders if (result := check(checkout, folder)) is not None]
     for line in log_lines(results):
         print(line)
-    with open(argv[2], "a", encoding="utf-8") as handle:
-        handle.write(summary(results))
+    try:
+        with open(argv[2], "a", encoding="utf-8") as handle:
+            handle.write(summary(results))
+    except OSError as error:  # a traceback would exit 1, the code for a broken rule
+        print(f"cannot write the summary: {log_text(str(error))}")
+        return 2
     return exit_code(results)
 
 

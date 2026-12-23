@@ -186,6 +186,14 @@ def test_a_report_that_does_not_fit_is_left_out_and_a_later_small_one_is_kept(mo
     assert _bullets(text) == ["- `changes/big`: failed, 9 findings", "- `changes/a`: passed"]
 
 
+def test_reports_that_each_fit_are_counted_together(monkeypatch):
+    monkeypatch.setattr(script, "SUMMARY_LIMIT", 700)
+    text = script.summary([Checked("changes/one", 0, "1" * 300 + "\n"), Checked("changes/two", 0, "2" * 300)])
+    assert len(text.encode()) <= 700
+    assert "1" * 300 in text and "2" * 300 not in text
+    assert text.count("The report is too long for this page.") == 1
+
+
 def test_a_list_of_verdicts_that_does_not_fit_gives_one_line_that_points_at_the_log(monkeypatch):
     results = [NotRead(f"changes/{number}", "w" * 50) for number in range(20)]
     monkeypatch.setattr(script, "SUMMARY_LIMIT", 1000)
@@ -258,6 +266,19 @@ def test_the_committed_example_is_labeled_synthetic_and_passes():
     source = (ROOT / EXAMPLE / "SOURCE.md").read_text(encoding="utf-8")
     assert "synthetic" in source.splitlines()[0]
     assert "not captured from a device" in source
+
+
+def test_the_example_is_the_synthetic_fixture_with_and_without_one_line():
+    """What its SOURCE.md says: `post/` is `fixtures/pre`, and `pre/` is that without r1's log line."""
+    line = "logging host 192.0.2.10\n"
+    fixture = load_snapshot(ROOT / "fixtures" / "pre")
+    assert load_snapshot(ROOT / EXAMPLE / "post") == fixture
+    pre = load_snapshot(ROOT / EXAMPLE / "pre")
+    with_the_line = fixture["config"]["r1"]["running"]
+    assert with_the_line.count(line) == 1
+    assert pre["config"]["r1"]["running"] == with_the_line.replace(line, "")
+    pre["config"]["r1"]["running"] = with_the_line
+    assert pre == fixture
 
 
 def test_the_example_shows_a_rule_its_change_satisfies(tmp_path):
@@ -353,6 +374,14 @@ def test_a_name_with_no_folder_behind_it_is_not_checked(tmp_path):
     assert script.check(tmp_path, "changes/removed") is None
 
 
+def test_the_name_changes_itself_is_no_change_folder(tmp_path):
+    """A pull request that turns a plain file named `changes` into the folder has `changes` among its
+    changed paths. Each folder in it has paths of its own, so the bare name is not checked."""
+    _folder(tmp_path / "changes" / "good")
+    assert script.check(tmp_path, "changes") is None
+    assert script.check(tmp_path, "changes/good").findings == 0
+
+
 def _link(link, target):
     """A symbolic link, or a skip where this account may not make one, as on most Windows setups."""
     try:
@@ -394,6 +423,17 @@ def test_a_link_anywhere_in_a_folder_is_refused_and_not_read(tmp_path, name):
     result = script.check(checkout, "changes/a")
     assert result == NotRead("changes/a", f"{where} is a symbolic link, and this check follows none")
     assert "MARKER" not in script.summary([result])
+
+
+def test_the_name_changes_itself_as_a_link_is_refused(tmp_path):
+    """A link named `changes` is one changed path, and git shows nothing of what it points at."""
+    outside = _folder(tmp_path / "outside" / "a").parent
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    _link(checkout / "changes", outside)
+    assert script.check(checkout, "changes") == NotRead(
+        "changes", "changes is a symbolic link, and this check follows none"
+    )
 
 
 # --- what a pull request changes, read from git
@@ -496,6 +536,48 @@ def test_another_event_is_refused_before_git_is_started(tmp_path, monkeypatch, c
     assert _quoted(out) == [event]
     assert err == ""
     assert not summary.exists()
+
+
+def test_a_checkout_git_cannot_read_is_refused(tmp_path, capsys):
+    summary = tmp_path / "summary.md"
+    assert script.main(["check_changes.py", str(tmp_path / "not-there"), str(summary), "pull_request"]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("cannot tell what the pull request changes: ") and out.count("\n") == 1
+    assert not summary.exists()
+
+
+def test_a_runner_with_no_git_is_refused(tmp_path, monkeypatch, capsys):
+    def no_git(*args):
+        raise FileNotFoundError(2, "No such file or directory", "git")
+
+    monkeypatch.setattr(script, "_git", no_git)
+    summary = tmp_path / "summary.md"
+    assert script.main(["check_changes.py", str(tmp_path), str(summary), "pull_request"]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("cannot tell what the pull request changes: ") and out.count("\n") == 1
+    assert not summary.exists()
+
+
+def test_a_summary_that_cannot_be_written_is_not_a_broken_rule(tmp_path, monkeypatch, capsys):
+    """Without a line of its own the script would stop with a traceback and exit 1, the code for a
+    broken rule. The verdicts are in the log by then."""
+    _folder(tmp_path / "changes" / "bad", post="post")
+    monkeypatch.setattr(script, "changed_paths", lambda checkout: ["changes/bad/intent.yaml"])
+    summary = tmp_path / "no-such-folder" / "summary.md"
+    assert script.main(["check_changes.py", str(tmp_path), str(summary), "pull_request"]) == 2
+    out, err = capsys.readouterr()
+    first, second = out.splitlines()
+    assert first == 'failed, 9 findings: "changes/bad"'
+    assert second.startswith("cannot write the summary: ") and second.isascii()
+    assert err == ""
+
+
+def test_the_summary_is_added_to_what_the_file_already_holds(tmp_path, monkeypatch):
+    monkeypatch.setattr(script, "changed_paths", lambda checkout: [])
+    summary = tmp_path / "summary.md"
+    summary.write_text("kept\n", encoding="utf-8")
+    assert script.main(["check_changes.py", str(tmp_path), str(summary), "pull_request"]) == 0
+    assert summary.read_text(encoding="utf-8").startswith("kept\n# Change check\n")
 
 
 @pytest.mark.parametrize("count", [0, 2, 4])
@@ -671,6 +753,20 @@ def test_no_run_line_holds_an_expression_and_no_checkout_keeps_its_token():
     ]
     assert checkouts[0]["fetch-depth"] == 2
     assert "ref" not in checkouts[0]  # GitHub's own merge commit, not a commit someone names
+    assert "repository" not in checkouts[0]
+
+
+def test_the_only_expressions_name_where_the_workflow_file_came_from():
+    """ncv and the script come from the workflow's own repository and commit. Any other expression
+    could carry text from the pull request, or point the second checkout at its code."""
+    text = (WORKFLOWS / "change-check.yml").read_text(encoding="utf-8")
+    assert re.findall(r"\$\{\{(.*?)\}\}", text) == [" job.workflow_repository ", " job.workflow_sha "]
+    tool = _steps()[1]["with"]
+    assert (tool["repository"], tool["ref"], tool["path"]) == (
+        "${{ job.workflow_repository }}",
+        "${{ job.workflow_sha }}",
+        "tool",
+    )
 
 
 def _uses(name):
