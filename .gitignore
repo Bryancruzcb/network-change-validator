@@ -11,3 +11,5 @@ intents/lab.yaml
 *.egg-info/
 dist/
 build/
+# containerlab's folder for the SR Linux lab; it holds that lab's keys.
+scripts/lab/srlinux/clab-*/

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from importlib.metadata import version
 
 import pytest
+from srlinux_answers import devices_file, replay
 
 from ncv import __version__
 from ncv.cli import main
@@ -365,15 +368,16 @@ def test_features_is_refused_for_a_directory_copy(tmp_path, root, capsys):
         ]
     )
     assert code == 2
-    assert "--features applies to a --testbed capture only" in capsys.readouterr().err
+    assert "--features applies to a --testbed or --srlinux capture only" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
 
 
+@pytest.mark.parametrize("source", ["--testbed", "--srlinux"])
 @pytest.mark.parametrize("value", ["", ",", " , "])
-def test_an_empty_features_list_is_refused(tmp_path, capsys, value):
+def test_an_empty_features_list_is_refused(tmp_path, capsys, value, source):
     out = tmp_path / "out"
     code = main(
-        ["snapshot", "--testbed", "lab.yaml", "--output", str(out), "--features", value, "--i-am-in-a-lab"]
+        ["snapshot", source, "lab.yaml", "--output", str(out), "--features", value, "--i-am-in-a-lab"]
     )
     assert code == 2
     assert "--features needs at least one of ospf, bgp, routing, interface" in capsys.readouterr().err
@@ -399,9 +403,88 @@ def test_a_repeated_feature_is_learned_once(tmp_path, fake_lab):
     assert [call.args[0] for call in device.learn.call_args_list] == ["interface"]
 
 
-@pytest.mark.parametrize("sources", [[], ["--from-dir", "fixtures/pre", "--testbed", "lab.yaml"]])
+def test_a_repeated_feature_is_read_once_from_sr_linux(tmp_path, monkeypatch):
+    asked = []
+    ask = replay("pre", lambda device, question, reply: asked.append(question))
+    monkeypatch.setattr("ncv.srlinux.https_ask", lambda user, password: ask)
+    monkeypatch.setenv("NCV_SRL_USER", "made-up-user")
+    monkeypatch.setenv("NCV_SRL_PASS", "made-up-pass")
+    source = ["--srlinux", str(devices_file(tmp_path, "srl1")), "--features", "interface, interface"]
+    assert main(["snapshot", *source, "--output", str(tmp_path / "out"), "--i-am-in-a-lab"]) == 0
+    assert asked == ["version", "interface", "config"]
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [
+        [],
+        ["--from-dir", "fixtures/pre", "--testbed", "lab.yaml"],
+        ["--from-dir", "fixtures/pre", "--srlinux", "devices.yaml"],
+        ["--testbed", "lab.yaml", "--srlinux", "devices.yaml"],
+    ],
+)
 def test_snapshot_requires_exactly_one_source(tmp_path, sources):
     with pytest.raises(SystemExit) as error:
         main(["snapshot", "--output", str(tmp_path / "out"), *sources])
     assert error.value.code == 2
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("source", ["--from-dir", "--testbed", "--srlinux"])
+@pytest.mark.parametrize("flag", [[], ["--i-am-in-a-lab"]])
+def test_an_empty_source_is_an_error_for_that_source_and_no_traceback(
+    tmp_path, monkeypatch, capsys, source, flag
+):
+    """An empty string is false, so a test of truth sent `--testbed ""` to the directory copy,
+    which ended in a TypeError traceback."""
+    monkeypatch.chdir(tmp_path)
+    assert main(["snapshot", source, "", "--output", "out", *flag]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("ncv: error: ") and "Traceback" not in captured.err
+    refused = {"--testbed": "pointing the testbed at", "--srlinux": "pointing the devices file at"}
+    if source in refused and not flag:
+        assert refused[source] in captured.err
+    if source == "--testbed" and flag:  # pyATS's own words may take a second line
+        assert "pyATS/Genie is not installed" in captured.err or "cannot load lab testbed" in captured.err
+    if source == "--from-dir":
+        assert "no snapshot device data" in captured.err
+    assert not (tmp_path / "out").exists()
+
+
+def test_an_sr_linux_capture_needs_the_lab_flag_before_anything_else(tmp_path, monkeypatch, capsys):
+    """The devices file does not exist and no login is set, and neither is what the refusal says."""
+    monkeypatch.delenv("NCV_SRL_USER", raising=False)
+    monkeypatch.delenv("NCV_SRL_PASS", raising=False)
+    out = tmp_path / "out"
+    assert main(["snapshot", "--srlinux", str(tmp_path / "missing.yaml"), "--output", str(out)]) == 2
+    assert capsys.readouterr().err == (
+        "ncv: error: live snapshot refused: pass --i-am-in-a-lab after pointing the devices file"
+        " at a lab you own\n"
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_each_live_path_works_without_the_other(tmp_path, monkeypatch, root, fake_lab):
+    """None in sys.modules makes an import fail: with ncv.srlinux gone the Genie path and the copy
+    still work, and with ncv.live, genie, and pyats gone the SR Linux path does."""
+    lab = ["--i-am-in-a-lab"]
+    with monkeypatch.context() as without:
+        without.setitem(sys.modules, "ncv.srlinux", None)
+        assert main(["snapshot", "--testbed", "lab.yaml", "--output", str(tmp_path / "genie"), *lab]) == 0
+        copied = ["--from-dir", str(root / "fixtures" / "pre")]
+        assert main(["snapshot", *copied, "--output", str(tmp_path / "copy")]) == 0
+    for name in ("ncv.live", "genie", "genie.testbed", "pyats"):
+        monkeypatch.setitem(sys.modules, name, None)
+    monkeypatch.setattr("ncv.srlinux.https_ask", lambda user, password: replay("pre"))
+    monkeypatch.setenv("NCV_SRL_USER", "made-up-user")
+    monkeypatch.setenv("NCV_SRL_PASS", "made-up-pass")
+    devices = ["--srlinux", str(devices_file(tmp_path, "srl1", "srl2"))]
+    assert main(["snapshot", *devices, "--output", str(tmp_path / "srlinux"), *lab]) == 0
+
+
+def test_the_command_line_loads_neither_live_path_until_one_is_asked_for():
+    """A fresh interpreter: another test may have loaded both in this one."""
+    code = "import sys, ncv.cli; print([name for name in ('ncv.live', 'ncv.srlinux') if name in sys.modules])"
+    loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert (loaded.stdout.strip(), loaded.stderr) == ("[]", "")

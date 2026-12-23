@@ -1,0 +1,165 @@
+set /  !!! ACL rules allowing incoming tcp/57411 for the eda-discovery grpc server
+set / routing-policy prefix-set own-lan prefix 172.16.2.0/24 mask-length-range exact
+set / routing-policy policy accept-all default-action policy-result accept
+set / routing-policy policy send-own-lan default-action policy-result reject
+set / routing-policy policy send-own-lan statement 10 match prefix prefix-set own-lan
+set / routing-policy policy send-own-lan statement 10 action policy-result accept
+set / interface ethernet-1/1 description "link to srl1"
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.1.12.2/24
+set / interface lo0 admin-state enable
+set / interface lo0 subinterface 0 admin-state enable
+set / interface lo0 subinterface 0 ipv4 admin-state enable
+set / interface lo0 subinterface 0 ipv4 address 2.2.2.2/32
+set / interface lo1 admin-state enable
+set / interface lo1 subinterface 0 admin-state enable
+set / interface lo1 subinterface 0 ipv4 admin-state enable
+set / interface lo1 subinterface 0 ipv4 address 172.16.2.1/24
+set / interface mgmt0 admin-state enable
+set / interface mgmt0 subinterface 0 admin-state enable
+set / interface mgmt0 subinterface 0 ipv4 admin-state enable
+set / interface mgmt0 subinterface 0 ipv4 dhcp-client
+set / interface mgmt0 subinterface 0 ipv6 admin-state enable
+set / interface mgmt0 subinterface 0 ipv6 dhcp-client
+set / system management openconfig admin-state enable
+set / system control-plane-traffic input acl acl-filter cpm type ipv4
+set / system control-plane-traffic input acl acl-filter cpm type ipv6
+set / system tls profile clab-profile key <removed>
+set / system tls profile clab-profile certificate "-----BEGIN CERTIFICATE-----
+  <certificate body removed>
+-----END CERTIFICATE-----
+"
+set / system tls profile clab-profile authenticate-client false
+set / system ssh-server mgmt admin-state enable
+set / system ssh-server mgmt network-instance mgmt
+set / system ssh-server mgmt use-credentialz true
+set / system ssh-server mgmt-netconf admin-state enable
+set / system ssh-server mgmt-netconf network-instance mgmt
+set / system ssh-server mgmt-netconf port 830
+set / system ssh-server mgmt-netconf disable-shell true
+set / system aaa authentication idle-timeout 7200
+set / system aaa authentication authentication-method [ local ]
+set / system aaa authentication linuxadmin-user password <removed>
+set / system aaa server-group local type local
+set / system grpc-server eda-discovery admin-state enable
+set / system grpc-server eda-discovery rate-limit 65535
+set / system grpc-server eda-discovery session-limit 1024
+set / system grpc-server eda-discovery metadata-authentication true
+set / system grpc-server eda-discovery default-tls-profile true
+set / system grpc-server eda-discovery network-instance mgmt
+set / system grpc-server eda-discovery port 50052
+set / system grpc-server eda-discovery services [ gnmi gnsi ]
+set / system grpc-server eda-insecure-mgmt admin-state enable
+set / system grpc-server eda-insecure-mgmt rate-limit 65535
+set / system grpc-server eda-insecure-mgmt session-limit 1024
+set / system grpc-server eda-insecure-mgmt metadata-authentication true
+set / system grpc-server eda-insecure-mgmt port 57411
+set / system grpc-server eda-insecure-mgmt services [ gnmi gnoi gnsi ]
+set / system grpc-server eda-mgmt admin-state enable
+set / system grpc-server eda-mgmt rate-limit 65535
+set / system grpc-server eda-mgmt session-limit 1024
+set / system grpc-server eda-mgmt metadata-authentication true
+set / system grpc-server eda-mgmt tls-profile EDA
+set / system grpc-server eda-mgmt network-instance mgmt
+set / system grpc-server eda-mgmt port 57410
+set / system grpc-server eda-mgmt services [ gnmi gnoi gnsi ]
+set / system grpc-server insecure-mgmt admin-state enable
+set / system grpc-server insecure-mgmt rate-limit 65000
+set / system grpc-server insecure-mgmt network-instance mgmt
+set / system grpc-server insecure-mgmt port 57401
+set / system grpc-server insecure-mgmt trace-options [ request response common ]
+set / system grpc-server insecure-mgmt services [ gnmi gnoi gnsi gribi p4rt ]
+set / system grpc-server insecure-mgmt unix-socket admin-state enable
+set / system grpc-server mgmt admin-state enable
+set / system grpc-server mgmt rate-limit 65000
+set / system grpc-server mgmt tls-profile clab-profile
+set / system grpc-server mgmt network-instance mgmt
+set / system grpc-server mgmt trace-options [ request response common ]
+set / system grpc-server mgmt services [ gnmi gnoi gnsi gribi p4rt ]
+set / system grpc-server mgmt unix-socket admin-state enable
+set / system ndk-server admin-state enable
+set / system netconf-server mgmt admin-state enable
+set / system netconf-server mgmt ssh-server mgmt-netconf
+set / system dns-instance clab-default network-instance mgmt
+set / system dns-instance clab-default server-list [ 192.168.65.7 ]
+set / system snmp access-group SNMPv2-RO-Community security-level no-auth-no-priv
+set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community <removed>
+set / system snmp network-instance mgmt admin-state enable
+set / system banner login-banner "................................................................
+:                  Welcome to Nokia SR Linux!                  :
+:              Open Network OS for the NetOps era.             :
+:                                                              :
+:    This is a freely distributed official container image.    :
+:                      Use it - Share it                       :
+:                                                              :
+: Get started: https://learn.srlinux.dev                       :
+: Container:   https://go.srlinux.dev/container-image          :
+: Docs:        https://doc.srlinux.dev/26-7                    :
+: Rel. notes:  https://doc.srlinux.dev/rnn                     :
+: YANG:        https://yang.srlinux.dev/26.7.2                 :
+: Discord:     https://go.srlinux.dev/discord                  :
+: Contact:     https://go.srlinux.dev/contact-sales            :
+................................................................
+"
+set / system lldp admin-state enable
+set / system json-rpc-server admin-state enable
+set / system json-rpc-server network-instance mgmt http admin-state enable
+set / system json-rpc-server network-instance mgmt https admin-state enable
+set / system json-rpc-server network-instance mgmt https tls-profile clab-profile
+set / system logging buffer messages rotate 3
+set / system logging buffer messages size 10000000
+set / system logging buffer messages facility local6 priority match-above informational
+set / system logging buffer system facility auth priority match-above warning
+set / system logging buffer system facility cron priority match-above warning
+set / system logging buffer system facility daemon priority match-above warning
+set / system logging buffer system facility ftp priority match-above warning
+set / system logging buffer system facility kern priority match-above warning
+set / system logging buffer system facility lpr priority match-above warning
+set / system logging buffer system facility mail priority match-above warning
+set / system logging buffer system facility news priority match-above warning
+set / system logging buffer system facility syslog priority match-above warning
+set / system logging buffer system facility user priority match-above warning
+set / system logging buffer system facility uucp priority match-above warning
+set / system logging buffer system facility local0 priority match-above warning
+set / system logging buffer system facility local1 priority match-above warning
+set / system logging buffer system facility local2 priority match-above warning
+set / system logging buffer system facility local3 priority match-above warning
+set / system logging buffer system facility local4 priority match-above warning
+set / system logging buffer system facility local5 priority match-above warning
+set / system logging buffer system facility local7 priority match-above warning
+set / system logging file messages rotate 3
+set / system logging file messages size 10000000
+set / system logging file messages facility local6 priority match-above warning
+set / network-instance default type default
+set / network-instance default admin-state enable
+set / network-instance default router-id 2.2.2.2
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface lo0.0
+set / network-instance default interface lo1.0
+set / network-instance default protocols bgp admin-state enable
+set / network-instance default protocols bgp autonomous-system 65002
+set / network-instance default protocols bgp router-id 2.2.2.2
+set / network-instance default protocols bgp afi-safi ipv4-unicast admin-state enable
+set / network-instance default protocols bgp group ebgp peer-as 65001
+set / network-instance default protocols bgp group ebgp export-policy [ send-own-lan ]
+set / network-instance default protocols bgp group ebgp import-policy [ accept-all ]
+set / network-instance default protocols bgp group ebgp timers connect-retry 5
+set / network-instance default protocols bgp group ebgp timers hold-time 9
+set / network-instance default protocols bgp group ebgp timers keepalive-interval 3
+set / network-instance default protocols bgp neighbor 10.1.12.1 peer-group ebgp
+set / network-instance default protocols ospf instance main admin-state enable
+set / network-instance default protocols ospf instance main version ospf-v2
+set / network-instance default protocols ospf instance main router-id 2.2.2.2
+set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/1.0 interface-type point-to-point
+set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/1.0 hello-interval 1
+set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/1.0 dead-interval 4
+set / network-instance default protocols ospf instance main area 0.0.0.0 interface lo0.0 passive true
+set / network-instance mgmt type ip-vrf
+set / network-instance mgmt admin-state enable
+set / network-instance mgmt description "Management network instance"
+set / network-instance mgmt interface mgmt0.0
+set / network-instance mgmt protocols linux import-routes true
+set / network-instance mgmt protocols linux export-routes true
+set / network-instance mgmt protocols linux export-neighbors true

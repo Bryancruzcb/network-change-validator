@@ -1,0 +1,44 @@
+# The rules for the SR Linux lab in this folder, read by run-srlinux.sh. The names and words are
+# SR Linux's own where ncv keeps them: a neighbor is seen on a subinterface (ethernet-1/1.0), and
+# a counter or status rule names the port (ethernet-1/1). docs/LIVE.md, "Nokia SR Linux", has the
+# list. It may be corrected before a recorded run, never after one.
+intent_id: srlinux-two-node-lab
+version: 1
+
+devices:
+  - srl1
+  - srl2
+
+adjacencies:
+  - {device: srl1, protocol: ospf, neighbor: 2.2.2.2, interface: ethernet-1/1.0}
+  - {device: srl2, protocol: ospf, neighbor: 1.1.1.1, interface: ethernet-1/1.0}
+  - {device: srl1, protocol: bgp, neighbor: 10.1.12.2, vrf: default, remote_as: 65002}
+  - {device: srl2, protocol: bgp, neighbor: 10.1.12.1, vrf: default, remote_as: 65001}
+
+routes:
+  - {device: srl1, vrf: default, prefix: 10.1.12.0/24, protocol: connected}
+  - {device: srl1, vrf: default, prefix: 2.2.2.2/32, protocol: ospf}
+  - {device: srl1, vrf: default, prefix: 172.16.2.0/24, protocol: bgp}
+  - {device: srl2, vrf: default, prefix: 10.1.12.0/24, protocol: connected}
+  - {device: srl2, vrf: default, prefix: 1.1.1.1/32, protocol: ospf}
+  - {device: srl2, vrf: default, prefix: 172.16.1.0/24, protocol: bgp}
+
+# max_in_errors was 0 until the first rehearsal of the finished script, on 2026-12-22. There srl2
+# counted one received packet with an error after the port was enabled again, so the restored
+# comparison gave a V_ERR finding. README.md, "The error counter", has what was measured. A few
+# such packets are not the failing link this rule is for. CRC errors stay at 0.
+interfaces:
+  - {device: srl1, name: ethernet-1/1, max_in_errors: 10, max_crc: 0, oper_status: up}
+  - {device: srl2, name: ethernet-1/1, max_in_errors: 10, max_crc: 0, oper_status: up}
+
+config:
+  must_include:
+    - device: srl1
+      lines:
+        - "set / interface ethernet-1/1 admin-state enable"
+        - "set / interface ethernet-1/1 subinterface 0 ipv4 address 10.1.12.1/24"
+        - "set / network-instance default protocols bgp group ebgp peer-as 65002"
+    - device: srl2
+      lines:
+        - "set / interface ethernet-1/1 subinterface 0 ipv4 address 10.1.12.2/24"
+        - "set / network-instance default protocols bgp group ebgp peer-as 65001"

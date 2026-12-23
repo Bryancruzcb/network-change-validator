@@ -37,6 +37,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 LOGINS = ("NCV_CML_USER", "NCV_CML_PASS", "NCV_LAB_PASS", "NCV_SSH_USER", "NCV_SSH_PASS")
+LOGINS += ("NCV_SRL_USER", "NCV_SRL_PASS")
 # The step lab_warn_if_log_holds_a_password logs, for the log it names.
 WARNING = (
     "a password value appears in {}; do not publish it"
@@ -262,12 +263,13 @@ def test_lab_finish_exits_0_only_when_every_check_passed_and_3_otherwise(root, t
     assert (UNPREDICTED in result.stdout) is (code == 3)
 
 
-def test_lab_finish_warns_when_a_password_appears_in_the_log_and_never_prints_it(root, tmp_path):
+@pytest.mark.parametrize("name", ["NCV_CML_PASS", "NCV_LAB_PASS", "NCV_SSH_PASS", "NCV_SRL_PASS"])
+def test_lab_finish_warns_when_a_password_appears_in_the_log_and_never_prints_it(root, tmp_path, name):
     """lab_init installs `trap lab_cleanup EXIT`, and the exit trap scans the log, once, after
     lab_finish's last line."""
     secret = "s3cr*t[x]?"  # glob characters must match only themselves
     (tmp_path / "run.log").write_text(f"login as developer with {secret}\n", encoding="utf-8")
-    env = {"NCV_CML_PASS": secret, "NCV_LAB_PASS": ""}  # an empty password matches nothing
+    env = {"NCV_CML_PASS": "", "NCV_LAB_PASS": "", name: secret}  # an empty password matches nothing
     result = _bash(root, tmp_path, "trap lab_cleanup EXIT; lab_finish", env, trace=True)
     assert result.returncode == 0
     warning = WARNING.format(tmp_path / "run.log")

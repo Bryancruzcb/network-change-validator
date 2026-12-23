@@ -1,0 +1,20 @@
+[
+ {
+  "srl_nokia-network-instance:network-instance": [
+   {
+    "name": "default",
+    "protocols": {
+     "srl_nokia-ospf:ospf": {
+      "instance": [
+       {
+        "name": "main",
+        "version": "srl_nokia-ospf-types:ospf-v2"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {}
+]

@@ -14,6 +14,8 @@
 # intent from here too, because that intent names a status rule the recorded ones do not. The
 # four runs recorded before this file existed (run-lab.sh, run-ospf.sh, run-bgp.sh,
 # run-bgp-holdtimer.sh) keep their own copy of these lines: they reproduce recorded runs.
+# srlinux/run-srlinux.sh sources this file too but never calls lab_init, since its lab is on this
+# PC: it sets the same variables itself and has its own checks, snap, and exit trap.
 #
 # lab_init <run-name>
 #   cd to the repository root, refuse with exit 2 unless the sandbox VPN (tun0) is up and the
@@ -74,7 +76,8 @@
 #   that of a run that stops early included. A trap that ends normally leaves the exit status
 #   as it was.
 # lab_warn_if_log_holds_a_password
-#   When the value of NCV_CML_PASS, NCV_LAB_PASS, or NCV_SSH_PASS is in the log, logs a step
+#   When the value of NCV_CML_PASS, NCV_LAB_PASS, NCV_SSH_PASS, or NCV_SRL_PASS is in the
+#   log, logs a step
 #   that says so and not to publish the log, without printing the value; otherwise says
 #   nothing. The scan looks for the exact value anywhere in the log, so a short or common
 #   password also matches ordinary text, and the step says that too. run-session.sh calls it
@@ -372,7 +375,7 @@ lab_log_holds_a_password() {
   set +x
   [ -f "$log" ] || return 1
   text=$(<"$log")
-  for name in NCV_CML_PASS NCV_LAB_PASS NCV_SSH_PASS; do
+  for name in NCV_CML_PASS NCV_LAB_PASS NCV_SSH_PASS NCV_SRL_PASS; do
     [ -n "${!name:+x}" ] || continue
     case $text in *"${!name}"*) return 0 ;; esac
   done

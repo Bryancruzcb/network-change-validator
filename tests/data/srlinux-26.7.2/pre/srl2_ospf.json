@@ -1,0 +1,74 @@
+[
+ {
+  "srl_nokia-network-instance:network-instance": [
+   {
+    "name": "default",
+    "protocols": {
+     "srl_nokia-ospf:ospf": {
+      "instance": [
+       {
+        "name": "main",
+        "version": "srl_nokia-ospf-types:ospf-v2"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "srl_nokia-network-instance:network-instance": [
+   {
+    "name": "default",
+    "protocols": {
+     "srl_nokia-ospf:ospf": {
+      "instance": [
+       {
+        "name": "main",
+        "area": [
+         {
+          "area-id": "0.0.0.0",
+          "interface": [
+           {
+            "interface-name": "ethernet-1/1.0",
+            "neighbor": [
+             {
+              "router-id": "1.1.1.1",
+              "address": "10.1.12.1",
+              "priority": 1,
+              "dead-time": 3,
+              "designated-router": "0.0.0.0",
+              "backup-designated-router": "0.0.0.0",
+              "optional-capabilities": "42",
+              "last-established-time": "2026-12-23T04:44:15.000Z",
+              "adjacency-state": "srl_nokia-ospf-types:full",
+              "state-changes": 5,
+              "retransmission-queue-length": 0,
+              "restart-helper-status": "not-helping",
+              "last-event-time": "2026-12-23T04:44:20.400Z",
+              "statistics": {
+               "events": 6,
+               "bad-nbr-states": 2,
+               "lsa-install-failed": 0,
+               "bad-seq-nums": 0,
+               "bad-mtu": 0,
+               "bad-packets": 0,
+               "lsa-not-in-lsdbs": 0,
+               "option-mismatches": 0,
+               "duplicates": 0,
+               "num-restarts": 0
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

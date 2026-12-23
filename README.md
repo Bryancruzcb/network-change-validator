@@ -13,8 +13,8 @@ failed.
   [fixtures/lab-2026-11-21](fixtures/lab-2026-11-21/SOURCE.md),
   [fixtures/lab-2026-12-19](fixtures/lab-2026-12-19/SOURCE.md), and
   [fixtures/lab-2026-12-20](fixtures/lab-2026-12-20/SOURCE.md).
-- **Live (optional):** collect from a lab you own using pyATS/Genie. Requires
-  `--i-am-in-a-lab` on every capture.
+- **Live (optional):** collect from a lab you own using pyATS/Genie, or from a Nokia SR Linux
+  lab over its JSON-RPC interface. Requires `--i-am-in-a-lab` on every capture.
 
 This is not a home Wi-Fi tool or a production change tool. It has no configuration
 push or fault-application command. The demo fixtures are synthetic
@@ -455,6 +455,8 @@ flowchart TB
     subgraph live["Optional live path"]
         T["pyATS testbed + --i-am-in-a-lab"] --> C[Genie learn + show run]
         C --> S
+        N["SR Linux devices file + --i-am-in-a-lab"] --> J["JSON-RPC get + info"]
+        J --> S
     end
 ```
 
@@ -586,6 +588,8 @@ Pass `--features` to narrow that set to what a given lab actually runs.
 Unsupported shapes are rejected, as is the same neighbor seen twice under one key: an OSPF
 router id twice on one link name (in two VRFs, instances, or areas), or a BGP peer address
 twice in one VRF (two instances).
+A second collector, `--srlinux`, reads the same five sections from a Nokia SR Linux lab over
+its JSON-RPC interface, with no pyATS and no new dependency.
 It is not a general multi-vendor framework.
 
 A step-by-step runbook for a first capture against a Cisco DevNet sandbox, including
@@ -626,6 +630,10 @@ What the lab evidence covers, and what it does not:
   router id on two links, virtual and sham links, and IOS 15.9 or NX-OS in that shape are still
   test data only, prepared from Genie 26.8's Ops model and test data.
 - Still one simulated lab, reached only through the CML console server.
+- Nokia SR Linux has no recorded run. Its collector was written from the answers of SR Linux
+  26.7.2 containers, and the whole lab script was rehearsed on 2026-12-22. That is development,
+  not evidence. The intent and the predicted findings of the first recorded run are in
+  [scripts/lab/srlinux](scripts/lab/srlinux/README.md).
 - NX-OS has no capture; Catalyst 8000V has two, from 2026-12-19 and 2026-12-20, of one
   topology and one change. The one NX-OS node tried, on 2026-11-21, never loaded its system in
   this sandbox, so ncv has still never talked to NX-OS.

@@ -1,0 +1,194 @@
+[
+ {
+  "srl_nokia-network-instance:network-instance": [
+   {
+    "name": "default",
+    "protocols": {
+     "srl_nokia-bgp:bgp": {
+      "oper-state": "up"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "srl_nokia-network-instance:network-instance": [
+   {
+    "name": "default",
+    "protocols": {
+     "srl_nokia-bgp:bgp": {
+      "neighbor": [
+       {
+        "peer-address": "10.1.12.1",
+        "admin-state": "enable",
+        "under-maintenance": false,
+        "maintenance-group": "",
+        "peer-type": "ebgp",
+        "local-preference": 100,
+        "next-hop-self": false,
+        "peer-as": 65001,
+        "peer-group": "ebgp",
+        "route-flap-damping": false,
+        "peer-router-id": "0.0.0.0",
+        "session-state": "active",
+        "last-state": "active",
+        "last-event": "trackingDown",
+        "last-establish-exit-event": "trackingDown",
+        "last-established": "2026-12-23T04:46:19.300Z",
+        "established-transitions": "1",
+        "export-policy": [
+         "send-own-lan"
+        ],
+        "import-policy": [
+         "accept-all"
+        ],
+        "advertised-capabilities": [
+         "ROUTE_REFRESH",
+         "4-OCTET_ASN",
+         "MP_BGP",
+         "GRACEFUL_RESTART"
+        ],
+        "as-path-options": {
+         "allow-own-as": 0,
+         "replace-peer-as": false,
+         "remove-private-as": {
+          "mode": "disabled",
+          "leading-only": false,
+          "ignore-peer-as": false
+         }
+        },
+        "authentication": {
+         "transmit-active": false
+        },
+        "failure-detection": {
+         "enable-bfd": false,
+         "fast-failover": true
+        },
+        "graceful-restart": {
+         "admin-state": "disable",
+         "mode": "HELPER_ONLY"
+        },
+        "multihop": {
+         "admin-state": "disable",
+         "maximum-hops": 1
+        },
+        "afi-safi": [
+         {
+          "afi-safi-name": "srl_nokia-common:evpn",
+          "admin-state": "disable",
+          "oper-state": "down"
+         },
+         {
+          "afi-safi-name": "srl_nokia-common:ipv4-unicast",
+          "admin-state": "enable",
+          "oper-state": "down",
+          "received-routes": 0,
+          "sent-routes": 0,
+          "active-routes": 0,
+          "rejected-routes": 0,
+          "suppressed-routes": 0,
+          "received-routes-withdrawn-due-to-error": 0,
+          "send-community-type": [
+           "standard",
+           "extended",
+           "large"
+          ],
+          "add-paths": {
+           "receive": false,
+           "send": false
+          },
+          "graceful-restart": {
+           "extended-route-retention": {
+            "admin-state": "disable",
+            "retention-time": 15552000,
+            "default-retention-policy": "reject",
+            "extended-retention-active": false,
+            "remaining-retention-time": 0
+           }
+          },
+          "ipv4-unicast": {
+           "advertise-ipv6-next-hops": false,
+           "receive-ipv6-next-hops": false,
+           "prefix-limit-received": {
+            "max-received-routes": 4294967295,
+            "warning-threshold-pct": 90,
+            "prevent-teardown": false,
+            "prefix-limit-exceeded": false
+           },
+           "link-bandwidth": {
+            "add-next-hop-count-to-received-bgp-routes": "disable"
+           }
+          }
+         },
+         {
+          "afi-safi-name": "srl_nokia-common:ipv6-unicast",
+          "admin-state": "disable",
+          "oper-state": "down",
+          "ipv6-unicast": {
+           "link-bandwidth": {
+            "add-next-hop-count-to-received-bgp-routes": "disable"
+           }
+          }
+         },
+         {
+          "afi-safi-name": "srl_nokia-common:route-target",
+          "admin-state": "disable",
+          "oper-state": "down"
+         }
+        ],
+        "local-as": {
+         "as-number": 65002,
+         "prepend-global-as": true,
+         "prepend-local-as": true
+        },
+        "route-reflector": {
+         "client": false
+        },
+        "send-default-route": {
+         "ipv4-unicast": false,
+         "ipv6-unicast": false
+        },
+        "timers": {
+         "connect-retry": 5,
+         "hold-time": 9,
+         "keepalive-interval": 3,
+         "minimum-advertisement-interval": 5,
+         "prefix-limit-restart-timer": 0,
+         "negotiated-hold-time": 0,
+         "negotiated-keepalive-interval": 0
+        },
+        "transport": {
+         "mtu-discovery": true,
+         "passive-mode": false,
+         "local-port": 0,
+         "remote-port": 0
+        },
+        "sent-messages": {
+         "queue-depth": 0,
+         "total-updates": "0",
+         "total-non-updates": "0",
+         "route-refresh": "0",
+         "total-messages": "0",
+         "last-notification-time": "2026-12-23T04:44:19.300Z",
+         "last-notification-error-code": "Cease",
+         "last-notification-error-subcode": "Connection Collision Resolution",
+         "total-notifications": 1
+        },
+        "received-messages": {
+         "queue-depth": 0,
+         "total-updates": "0",
+         "total-non-updates": "0",
+         "malformed-updates": "0",
+         "route-refresh": "0",
+         "total-messages": "0",
+         "last-update-time": "2026-12-23T04:44:24.300Z",
+         "total-notifications": 0
+        }
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+]

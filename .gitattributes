@@ -1,5 +1,8 @@
 # The lab scripts run in WSL or Linux, so they stay LF even on a Windows checkout.
 *.sh text eol=lf
+scripts/lab/srlinux/*.cli text eol=lf
+scripts/lab/srlinux/*.yml text eol=lf
+scripts/lab/srlinux/*.yaml text eol=lf
 # Packet captures are binary evidence; never convert their line endings.
 *.pcap binary
 # Console extracts are evidence too: keep their bytes, LF endings included, on every checkout.

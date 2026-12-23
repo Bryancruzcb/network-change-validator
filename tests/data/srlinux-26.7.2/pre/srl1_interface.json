@@ -1,0 +1,550 @@
+[
+ {
+  "srl_nokia-interfaces:interface": [
+   {
+    "name": "ethernet-1/1",
+    "description": "link to srl2",
+    "admin-state": "enable",
+    "mtu": 9232,
+    "loopback-mode": "none",
+    "ifindex": 32768,
+    "oper-state": "up",
+    "last-change": "2026-12-23T04:44:09.277Z",
+    "linecard": 1,
+    "forwarding-complex": "0",
+    "forwarding-mode": "store-and-forward",
+    "srl_nokia-interfaces-vlans:vlan-tagging": false,
+    "srl_nokia-interfaces-vlans:tpid": "srl_nokia-interfaces-vlans:TPID_0X8100",
+    "phy-group-members": [
+     "ethernet-1/1",
+     "ethernet-1/2",
+     "ethernet-1/3",
+     "ethernet-1/6"
+    ],
+    "statistics": {
+     "in-packets": "186",
+     "in-octets": "16203",
+     "in-unicast-packets": "73",
+     "in-broadcast-packets": "6",
+     "in-multicast-packets": "106",
+     "in-discarded-packets": "1",
+     "in-error-packets": "0",
+     "in-fcs-error-packets": "0",
+     "out-packets": "187",
+     "out-octets": "16253",
+     "out-mirror-octets": "0",
+     "out-unicast-packets": "75",
+     "out-broadcast-packets": "6",
+     "out-multicast-packets": "106",
+     "out-discarded-packets": "0",
+     "out-error-packets": "0",
+     "out-mirror-packets": "0",
+     "carrier-transitions": "1",
+     "interface-transitions": "1",
+     "link-transitions": "0"
+    },
+    "traffic-rate": {
+     "in-bps": "1287",
+     "out-bps": "1228"
+    },
+    "transceiver": {
+     "tx-laser": false,
+     "oper-state": "down",
+     "oper-down-reason": "not-present",
+     "ddm-events": true,
+     "srl_nokia-platform-healthz:healthz": {
+      "status": "unspecified"
+     }
+    },
+    "ethernet": {
+     "dac-link-training": false,
+     "lacp-port-priority": 32768,
+     "port-speed": "25G",
+     "hw-mac-address": "1A:6F:00:FF:00:01",
+     "flow-control": {
+      "receive": false
+     },
+     "forward-error-correction": {
+      "operational-host-if-fec": "disabled"
+     },
+     "hold-time": {
+      "up": 0,
+      "down": 0
+     },
+     "statistics": {
+      "in-mac-pause-frames": "0",
+      "in-oversize-frames": "0",
+      "in-undersize-frames": "0",
+      "in-jabber-frames": "0",
+      "in-fragment-frames": "0",
+      "in-crc-error-frames": "0",
+      "out-mac-pause-frames": "0",
+      "in-64b-frames": "7",
+      "in-65b-to-127b-frames": "173",
+      "in-128b-to-255b-frames": "6",
+      "in-256b-to-511b-frames": "0",
+      "in-512b-to-1023b-frames": "0",
+      "in-1024b-to-1518b-frames": "0",
+      "in-1519b-or-longer-frames": "0",
+      "out-64b-frames": "7",
+      "out-65b-to-127b-frames": "174",
+      "out-128b-to-255b-frames": "6",
+      "out-256b-to-511b-frames": "0",
+      "out-512b-to-1023b-frames": "0",
+      "out-1024b-to-1518b-frames": "0",
+      "out-1519b-or-longer-frames": "0"
+     },
+     "srl_nokia-dot1x:dot1x": {
+      "srl_nokia-dot1x-tunneling:tunnel": {
+       "tunnel-all": false,
+       "oper-rule": "trap-to-cpu-untagged"
+      }
+     },
+     "srl_nokia-interfaces-l2cp:l2cp-transparency": {
+      "tunnel-all-l2cp": false,
+      "lldp": {
+       "tunnel": false,
+       "oper-rule": "trap-to-cpu-untagged"
+      },
+      "lacp": {
+       "tunnel": false,
+       "oper-rule": "trap-to-cpu-untagged"
+      },
+      "xstp": {
+       "tunnel": false,
+       "oper-rule": "drop-tagged-and-untagged"
+      },
+      "ptp": {
+       "tunnel": false,
+       "oper-rule": "drop-tagged-and-untagged"
+      }
+     }
+    },
+    "subinterface": [
+     {
+      "index": 0,
+      "type": "srl_nokia-interfaces:routed",
+      "admin-state": "enable",
+      "ip-mtu": 1500,
+      "name": "ethernet-1/1.0",
+      "ifindex": 65536,
+      "oper-state": "up",
+      "last-change": "2026-12-23T04:44:09.278Z",
+      "ipv4": {
+       "admin-state": "enable",
+       "allow-directed-broadcast": false,
+       "address": [
+        {
+         "ip-prefix": "10.1.12.1/24",
+         "origin": "static",
+         "primary": [
+          null
+         ],
+         "status": "preferred"
+        }
+       ],
+       "unnumbered": {
+        "admin-state": "disable"
+       },
+       "srl_nokia-interfaces-nbr:arp": {
+        "duplicate-address-detection": true,
+        "timeout": 14400,
+        "learn-unsolicited": false,
+        "proxy-arp": false,
+        "neighbor": [
+         {
+          "ipv4-address": "10.1.12.2",
+          "link-layer-address": "1A:2C:01:FF:00:01",
+          "origin": "dynamic",
+          "expiration-time": "2026-12-23T08:44:16.820Z",
+          "group-based-policy-tag": 0,
+          "datapath-programming": {
+           "status": "success"
+          }
+         }
+        ]
+       }
+      },
+      "ipv6": {
+       "admin-state": "disable",
+       "srl_nokia-interfaces-nbr:neighbor-discovery": {
+        "duplicate-address-detection": true,
+        "reachable-time": 30,
+        "stale-time": 14400,
+        "learn-unsolicited": "none",
+        "proxy-nd": false,
+        "limit": {
+         "log-only": false,
+         "warning-threshold-pct": 90
+        }
+       },
+       "srl_nokia-interfaces-router-adv:router-advertisement": {
+        "router-role": {
+         "admin-state": "disable",
+         "current-hop-limit": 64,
+         "managed-configuration-flag": false,
+         "other-configuration-flag": false,
+         "max-advertisement-interval": 600,
+         "min-advertisement-interval": 200,
+         "reachable-time": 0,
+         "retransmit-time": 0,
+         "router-lifetime": 1800
+        }
+       }
+      },
+      "statistics": {
+       "in-packets": "170",
+       "in-octets": "14334",
+       "in-discarded-packets": "170",
+       "in-forwarded-packets": "0",
+       "in-forwarded-octets": "0",
+       "in-matched-ra-packets": "0",
+       "out-forwarded-packets": "0",
+       "out-forwarded-octets": "0",
+       "out-originated-packets": "171",
+       "out-originated-octets": "14384",
+       "out-discarded-packets": "0",
+       "out-packets": "171",
+       "out-octets": "14384"
+      }
+     }
+    ],
+    "sflow": {
+     "admin-state": "enable"
+    }
+   },
+   {
+    "name": "ethernet-1/2",
+    "admin-state": "disable",
+    "loopback-mode": "none",
+    "ifindex": 32770,
+    "oper-state": "down",
+    "oper-down-reason": "port-admin-disabled",
+    "last-change": "2026-12-23T04:43:15.425Z",
+    "linecard": 1,
+    "forwarding-complex": "0",
+    "forwarding-mode": "store-and-forward",
+    "phy-group-members": [
+     "ethernet-1/1",
+     "ethernet-1/2",
+     "ethernet-1/3",
+     "ethernet-1/6"
+    ],
+    "statistics": {},
+    "traffic-rate": {},
+    "transceiver": {
+     "tx-laser": false,
+     "oper-state": "down",
+     "oper-down-reason": "not-present",
+     "ddm-events": false,
+     "srl_nokia-platform-healthz:healthz": {
+      "status": "unspecified"
+     }
+    },
+    "ethernet": {
+     "dac-link-training": false,
+     "port-speed": "25G",
+     "hw-mac-address": "1A:6F:00:FF:00:02",
+     "flow-control": {
+      "receive": false
+     },
+     "forward-error-correction": {
+      "operational-host-if-fec": "disabled"
+     }
+    },
+    "sflow": {
+     "admin-state": "disable"
+    }
+   },
+   {
+    "name": "lo0",
+    "admin-state": "enable",
+    "ifindex": 1073807360,
+    "oper-state": "up",
+    "last-change": "2026-12-23T04:44:08.982Z",
+    "statistics": {},
+    "traffic-rate": {},
+    "ethernet": {
+     "hold-time": {
+      "up": 0,
+      "down": 0
+     }
+    },
+    "subinterface": [
+     {
+      "index": 0,
+      "admin-state": "enable",
+      "name": "lo0.0",
+      "ifindex": 1073872896,
+      "oper-state": "up",
+      "last-change": "2026-12-23T04:44:09.006Z",
+      "ipv4": {
+       "admin-state": "enable",
+       "allow-directed-broadcast": false,
+       "address": [
+        {
+         "ip-prefix": "1.1.1.1/32",
+         "origin": "static",
+         "primary": [
+          null
+         ],
+         "status": "preferred"
+        }
+       ],
+       "unnumbered": {
+        "admin-state": "disable"
+       },
+       "srl_nokia-interfaces-nbr:arp": {
+        "duplicate-address-detection": true,
+        "timeout": 14400,
+        "learn-unsolicited": false,
+        "proxy-arp": false
+       }
+      },
+      "ipv6": {
+       "admin-state": "disable",
+       "srl_nokia-interfaces-nbr:neighbor-discovery": {
+        "duplicate-address-detection": true,
+        "reachable-time": 30,
+        "stale-time": 14400,
+        "learn-unsolicited": "none",
+        "proxy-nd": false,
+        "limit": {
+         "log-only": false,
+         "warning-threshold-pct": 90
+        }
+       },
+       "srl_nokia-interfaces-router-adv:router-advertisement": {
+        "router-role": {
+         "admin-state": "disable",
+         "current-hop-limit": 64,
+         "managed-configuration-flag": false,
+         "other-configuration-flag": false,
+         "max-advertisement-interval": 600,
+         "min-advertisement-interval": 200,
+         "reachable-time": 0,
+         "retransmit-time": 0,
+         "router-lifetime": 1800
+        }
+       }
+      }
+     }
+    ],
+    "sflow": {
+     "admin-state": "disable"
+    }
+   },
+   {
+    "name": "mgmt0",
+    "admin-state": "enable",
+    "mtu": 1514,
+    "ifindex": 1073807616,
+    "oper-state": "up",
+    "last-change": "2026-12-23T04:43:15.354Z",
+    "forwarding-mode": "store-and-forward",
+    "statistics": {
+     "in-packets": "144",
+     "in-octets": "28355",
+     "in-unicast-packets": "80",
+     "in-broadcast-packets": "12",
+     "in-multicast-packets": "52",
+     "in-discarded-packets": "7",
+     "in-error-packets": "0",
+     "in-fcs-error-packets": "0",
+     "out-packets": "96",
+     "out-octets": "36425",
+     "out-mirror-octets": "0",
+     "out-unicast-packets": "67",
+     "out-broadcast-packets": "6",
+     "out-multicast-packets": "23",
+     "out-discarded-packets": "0",
+     "out-error-packets": "0",
+     "out-mirror-packets": "0",
+     "carrier-transitions": "1",
+     "interface-transitions": "1",
+     "link-transitions": "0"
+    },
+    "traffic-rate": {
+     "in-bps": "5801",
+     "out-bps": "15562"
+    },
+    "ethernet": {
+     "port-speed": "1G",
+     "hw-mac-address": "1A:6F:00:00:00:00",
+     "flow-control": {
+      "receive": false
+     },
+     "hold-time": {
+      "up": 0,
+      "down": 0
+     },
+     "statistics": {
+      "in-mac-pause-frames": "0",
+      "in-oversize-frames": "0",
+      "in-undersize-frames": "0",
+      "in-jabber-frames": "0",
+      "in-fragment-frames": "0",
+      "in-crc-error-frames": "0",
+      "out-mac-pause-frames": "0",
+      "in-64b-frames": "15",
+      "in-65b-to-127b-frames": "97",
+      "in-128b-to-255b-frames": "17",
+      "in-256b-to-511b-frames": "4",
+      "in-512b-to-1023b-frames": "2",
+      "in-1024b-to-1518b-frames": "4",
+      "in-1519b-or-longer-frames": "5",
+      "out-64b-frames": "6",
+      "out-65b-to-127b-frames": "51",
+      "out-128b-to-255b-frames": "7",
+      "out-256b-to-511b-frames": "13",
+      "out-512b-to-1023b-frames": "0",
+      "out-1024b-to-1518b-frames": "19",
+      "out-1519b-or-longer-frames": "0"
+     }
+    },
+    "subinterface": [
+     {
+      "index": 0,
+      "admin-state": "enable",
+      "ip-mtu": 1500,
+      "name": "mgmt0.0",
+      "ifindex": 1073873152,
+      "oper-state": "up",
+      "last-change": "2026-12-23T04:43:15.365Z",
+      "ipv4": {
+       "admin-state": "enable",
+       "allow-directed-broadcast": false,
+       "address": [
+        {
+         "ip-prefix": "172.20.20.3/24",
+         "origin": "dhcp",
+         "status": "preferred"
+        }
+       ],
+       "unnumbered": {
+        "admin-state": "disable"
+       },
+       "srl_nokia-interfaces-ip-dhcp:dhcp-client": {},
+       "srl_nokia-interfaces-nbr:arp": {
+        "duplicate-address-detection": true,
+        "timeout": 14400,
+        "learn-unsolicited": false,
+        "proxy-arp": false,
+        "neighbor": [
+         {
+          "ipv4-address": "172.20.20.1",
+          "link-layer-address": "96:84:BE:60:3B:BC",
+          "origin": "dynamic",
+          "expiration-time": "2026-12-23T08:43:43.551Z",
+          "group-based-policy-tag": 0,
+          "datapath-programming": {
+           "status": "success"
+          }
+         }
+        ]
+       }
+      },
+      "ipv6": {
+       "admin-state": "enable",
+       "address": [
+        {
+         "ip-prefix": "3fff:172:20:20::3/64",
+         "type": "global-unicast",
+         "origin": "dhcp",
+         "status": "preferred"
+        },
+        {
+         "ip-prefix": "fe80::186f:ff:fe00:0/64",
+         "type": "link-local-unicast",
+         "origin": "link-layer",
+         "status": "preferred"
+        }
+       ],
+       "srl_nokia-interfaces-ip-dhcp:dhcp-client": {},
+       "srl_nokia-interfaces-nbr:neighbor-discovery": {
+        "duplicate-address-detection": true,
+        "reachable-time": 30,
+        "stale-time": 14400,
+        "learn-unsolicited": "none",
+        "proxy-nd": false,
+        "neighbor": [
+         {
+          "ipv6-address": "3fff:172:20:20::1",
+          "link-layer-address": "96:84:BE:60:3B:BC",
+          "origin": "dynamic",
+          "is-router": true,
+          "current-state": "stale",
+          "next-state-time": "2026-12-23T08:44:13.576Z",
+          "group-based-policy-tag": 0,
+          "datapath-programming": {
+           "status": "success"
+          }
+         },
+         {
+          "ipv6-address": "fe80::182c:1ff:fe00:0",
+          "link-layer-address": "1A:2C:01:00:00:00",
+          "origin": "dynamic",
+          "is-router": false,
+          "current-state": "stale",
+          "next-state-time": "2026-12-23T08:43:38.266Z",
+          "group-based-policy-tag": 0,
+          "datapath-programming": {
+           "status": "success"
+          }
+         },
+         {
+          "ipv6-address": "fe80::9484:beff:fe60:3bbc",
+          "link-layer-address": "96:84:BE:60:3B:BC",
+          "origin": "dynamic",
+          "is-router": false,
+          "current-state": "stale",
+          "next-state-time": "2026-12-23T08:44:03.906Z",
+          "group-based-policy-tag": 0,
+          "datapath-programming": {
+           "status": "success"
+          }
+         }
+        ],
+        "limit": {
+         "log-only": false,
+         "warning-threshold-pct": 90
+        }
+       },
+       "srl_nokia-interfaces-router-adv:router-advertisement": {
+        "router-role": {
+         "admin-state": "disable",
+         "current-hop-limit": 64,
+         "managed-configuration-flag": false,
+         "other-configuration-flag": false,
+         "max-advertisement-interval": 600,
+         "min-advertisement-interval": 200,
+         "reachable-time": 0,
+         "retransmit-time": 0,
+         "router-lifetime": 1800
+        }
+       }
+      },
+      "statistics": {
+       "in-packets": "112",
+       "in-octets": "24669",
+       "in-discarded-packets": "112",
+       "in-forwarded-packets": "0",
+       "in-forwarded-octets": "0",
+       "in-matched-ra-packets": "0",
+       "out-forwarded-packets": "0",
+       "out-forwarded-octets": "0",
+       "out-originated-packets": "84",
+       "out-originated-octets": "34859",
+       "out-discarded-packets": "0",
+       "out-packets": "84",
+       "out-octets": "34859"
+      }
+     }
+    ],
+    "sflow": {
+     "admin-state": "disable"
+    }
+   }
+  ]
+ }
+]

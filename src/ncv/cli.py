@@ -17,7 +17,7 @@ from .unchecked import not_checked
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="ncv",
-        description="Intent-based pre/post validator. Fixture path is default. Live pyATS is opt-in.",
+        description="Intent-based pre/post validator. Fixture path is default. Live capture is opt-in.",
     )
     parser.add_argument("--version", action="version", version=f"ncv {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -33,15 +33,16 @@ def main(argv: list[str] | None = None) -> int:
     source = snap.add_mutually_exclusive_group(required=True)
     source.add_argument("--from-dir", help="copy an existing snapshot directory")
     source.add_argument("--testbed", help="pyATS testbed YAML (live path)")
+    source.add_argument("--srlinux", help="devices YAML of a Nokia SR Linux lab (live path)")
     snap.add_argument(
         "--features",
-        help="comma-separated learned features for --testbed; default is all of "
+        help="comma-separated features for --testbed or --srlinux; default is all of "
         f"{', '.join(LEARNED_FEATURES)}. Narrow it when a device does not run one of them.",
     )
     snap.add_argument(
         "--i-am-in-a-lab",
         action="store_true",
-        help="required for --testbed. Confirms this is not production.",
+        help="required for --testbed and --srlinux. Confirms this is not production.",
     )
 
     args = parser.parse_args(argv)
@@ -66,22 +67,28 @@ def _diff(args: argparse.Namespace) -> int:
 
 def _snapshot(args: argparse.Namespace) -> int:
     out = Path(args.output)
-    if args.testbed:
-        from .live import snapshot_live
-
+    # The parser takes exactly one source, and an empty string is still the one that was given.
+    if args.from_dir is not None:
+        if args.features is not None:
+            raise ValueError("--features applies to a --testbed or --srlinux capture only")
+        copy_snapshot(args.from_dir, out)
+        mode = "copy"
+    else:
         features = LEARNED_FEATURES
         if args.features is not None:
             names = [part.strip() for part in args.features.split(",") if part.strip()]
             if not names:
                 raise ValueError(f"--features needs at least one of {', '.join(LEARNED_FEATURES)}")
             features = tuple(dict.fromkeys(names))  # a repeated name is learned once
-        snapshot_live(args.testbed, str(out), i_am_in_a_lab=args.i_am_in_a_lab, features=features)
+        if args.srlinux is not None:
+            from .srlinux import snapshot_srlinux
+
+            snapshot_srlinux(args.srlinux, str(out), i_am_in_a_lab=args.i_am_in_a_lab, features=features)
+        else:
+            from .live import snapshot_live
+
+            snapshot_live(args.testbed, str(out), i_am_in_a_lab=args.i_am_in_a_lab, features=features)
         mode = "live"
-    else:
-        if args.features is not None:
-            raise ValueError("--features applies to a --testbed capture only")
-        copy_snapshot(args.from_dir, out)
-        mode = "copy"
     print(json.dumps({"output": str(out), "mode": mode}))
     return 0
 

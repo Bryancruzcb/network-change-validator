@@ -1,0 +1,19 @@
+# The predicted findings of the first recorded SR Linux run: port ethernet-1/1 disabled on srl1,
+# compared with intent-srlinux.yaml. No run is recorded yet.
+# This was not written blind. Four development rehearsals on 2026-12-22, two of the script's draft
+# and two of the script as it is, gave these 13 findings. The path of the V_DRIFT line was corrected
+# after the first. It may be corrected before a recorded run, never after one.
+# There is no V_ERR line: srl1's port still reports both counters as 0 after it is disabled.
+V_ADJ srl1 ospf.interfaces.ethernet-1/1.0.neighbors.2.2.2.2
+V_ADJ srl2 ospf.interfaces.ethernet-1/1.0.neighbors.1.1.1.1
+V_ADJ srl1 bgp.vrfs.default.neighbors.10.1.12.2
+V_ADJ srl2 bgp.vrfs.default.neighbors.10.1.12.1
+V_ROUTE srl1 routing.vrfs.default.routes.10.1.12.0/24
+V_ROUTE srl1 routing.vrfs.default.routes.2.2.2.2/32
+V_ROUTE srl1 routing.vrfs.default.routes.172.16.2.0/24
+V_ROUTE srl2 routing.vrfs.default.routes.10.1.12.0/24
+V_ROUTE srl2 routing.vrfs.default.routes.1.1.1.1/32
+V_ROUTE srl2 routing.vrfs.default.routes.172.16.1.0/24
+V_OPER srl1 interface.ethernet-1/1.oper_status
+V_OPER srl2 interface.ethernet-1/1.oper_status
+V_DRIFT srl1 config.running.must_include

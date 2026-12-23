@@ -1,9 +1,12 @@
 # Optional live lab capture
 
 CI uses saved synthetic fixtures and never connects to devices. This path is for
-an isolated Cisco lab you own or are authorized to use. Every capture requires
+an isolated lab you own or are authorized to use. Every capture requires
 `--i-am-in-a-lab`; that acknowledgement does not verify network isolation.
 Never point it at production.
+
+Most of this page is about Cisco labs, read through pyATS and Genie with `--testbed`. A Nokia
+SR Linux lab is read another way, with `--srlinux`: see [Nokia SR Linux](#nokia-sr-linux).
 
 ## Setup and capture
 
@@ -399,6 +402,8 @@ routers in general.
 
 ## Collection behavior
 
+This section is about `--testbed`. [Nokia SR Linux](#nokia-sr-linux) has its own.
+
 The collector learns `ospf`, `bgp`, `routing`, and `interface`, then executes
 `show running-config`. It has no configuration push or fault-application path.
 `--features` narrows the learned set, for example `--features ospf,interface` on a
@@ -676,6 +681,113 @@ into the same snapshot layout as IOS XE. Nor did IOS XE 17.15 on a Catalyst 8000
 the same `iosxe` plugin as R1 and R2.
 Live-capture tests use mocks; `tests/test_lab_evidence.py` replays sanitized
 captures from real CML sessions.
+
+## Nokia SR Linux
+
+`--srlinux` captures a Nokia SR Linux lab over the router's JSON-RPC interface. It writes the
+same five section files, so the rules and the report read them unchanged. It needs nothing beyond
+`ncv` itself: no pyATS and no Genie.
+
+It was written from the answers of one version, SR Linux 26.7.2, in two containers on one PC. No
+run on it is recorded. [scripts/lab/srlinux](../scripts/lab/srlinux/README.md) holds that lab, its
+intent, and the predicted findings of its first recorded run.
+
+```bash
+read -rp 'SR Linux user: ' NCV_SRL_USER && export NCV_SRL_USER
+read -rsp 'SR Linux password: ' NCV_SRL_PASS && export NCV_SRL_PASS; echo
+python3 -m ncv snapshot --srlinux devices.yaml --output captures/pre --i-am-in-a-lab
+```
+
+The login comes from those two environment variables only. It has no option on the command line,
+and a devices file with a `password:` in it is refused without repeating the value.
+
+The devices file lists each router:
+
+```yaml
+devices:
+  srl1: {host: 127.0.0.1, port: 57843, ca_file: clab-ncv-srl/.tls/ca/ca.pem}
+  srl2: {host: srl2.lab.example}
+```
+
+`host` is a name or an IPv4 address. `port` is 443 when left out. `ca_file` is the certificate of
+the authority that signed the router's certificate, relative to the devices file's folder; without
+it the system's own certificate store is used.
+
+### What it sends
+
+Six questions a device, all of them in one table in `src/ncv/srlinux.py`: the software version,
+OSPF, BGP, routes, interfaces, and the running configuration. The first five are JSON-RPC `get`
+requests on the `state` datastore. The last is the CLI command `info flat from running`, which
+prints the configuration. JSON-RPC's `set` is not in the table, and a test reads what goes over the
+wire and fails on anything but these. In two rehearsals each router gave the same time for its last
+configuration change before and after every capture.
+
+"Read-only" describes what `ncv` sends. The login itself may be able to change the device: no
+read-only SR Linux role was tried.
+
+`--features` narrows the set as it does for `--testbed`; the version and the configuration are
+always read. SR Linux answers an empty object, with no error, for a path that matches nothing. So
+a device that does not run OSPFv2 or BGP fails the capture with a message that says which feature
+to leave out, while a device whose last neighbor is gone gives an empty section, which is what a
+lost neighbor should look like. Any failed question fails the whole capture, and nothing is
+published. When the configuration question fails, the message holds `ncv`'s own words or the kind of
+error only, since the device's text can hold passwords.
+
+### TLS
+
+`ncv` reads SR Linux over HTTPS only. It checks the certificate and the host name, sends the login
+only after both pass, and has no option to skip the check. In the lab, containerlab makes the
+certificate authority when the lab starts, so the check shows that the answer came from a node of
+that lab and no more. The authority's key lies in the same folder. That is fine for a throwaway lab
+and nothing else.
+
+One test makes its own certificates and refuses a wrong authority, a wrong name, and a wrong
+address before anything is sent. It needs the `openssl` command and is skipped where that cannot
+make them. Other tests check on every platform that the two checks are turned on.
+
+### What each field means
+
+| Snapshot field | SR Linux source | Note |
+|---|---|---|
+| OSPF neighbor and state | `adjacency-state` of each neighbor | Keyed by link and router id, as for `--testbed`. A link is a subinterface, such as `ethernet-1/1.0`. OSPFv2 instances only. |
+| BGP neighbor, state, and remote AS | `session-state`, `peer-as` | The VRF is the network instance's name. SR Linux calls the main one `default`, as `ncv` does. |
+| route and protocol | `route-type` of each active IPv4 route | `local` is written `connected` and `ospfv2` is written `ospf`. Every other type keeps SR Linux's own word. |
+| interface status | `oper-state` of each port and each subinterface | Kept as reported. |
+| `in_errors` | the port's `in-error-packets` | Nokia's model: "Corresponds to ifInErrors from the IF-MIB". |
+| `crc` | the port's `in-crc-error-frames` | Nokia's model: "Number of receive error events due to FCS/CRC check failure". |
+| running config | the text of `info flat from running` | Unchanged. |
+
+The two quoted lines are in `srl_nokia-interfaces.yang`, in the 26.7.2 image, and the meaning rests
+on them. In development `in-error-packets` counted one packet, once, on a port whose link had just
+come back, and nothing showed what was wrong with that packet. `in-crc-error-frames` was never
+above 0. The same statistics hold `in-fcs-error-packets`, which `ncv` does not read.
+
+Three things to know when writing an intent for SR Linux:
+
+- **Route words.** Write `connected` for a subnet of the router's own. `local`, which is IOS's word
+  for the router's own address, matches nothing here. SR Linux says `host` for the router's own
+  addresses, for a loopback's /32, and for each subnet's broadcast address, and `ncv` keeps that
+  word because no one Genie word fits all three.
+- **Counter rules go on the port**, such as `ethernet-1/1`. A subinterface, a loopback, and a port
+  that was never enabled have no such counters, so a counter rule on one gives `V_ERR`, as missing
+  evidence does. On some hardware Nokia's model gives a subinterface an `in-error-packets` that
+  counts something else, so `ncv` never reads a subinterface's counters.
+- **A config rule names one whole line.** The text is one `set / ...` statement a line, except
+  inside a value that holds line breaks. In the lab those are the certificate and the login banner.
+  The report's count of changed config lines skipped nothing in the lab's text, which held no blank
+  line, no line starting with `!`, and no size line.
+
+### What it leaves out
+
+- IPv6 routes, OSPFv3, and routes the router lists but does not use. In the lab the management
+  subnet was in the table twice, once from Linux and not in use.
+- Anything ambiguous in a snapshot is refused: one router id twice on one link, and one active
+  prefix twice in one network instance.
+- Not seen on a device: a static route (the word `static` comes from Nokia's model), a second
+  network instance with BGP or OSPF, one router id on two links, and a multi-area adjacency. The
+  tests for those use made-up answers.
+- Two deployments of the lab have a different key, certificate, and SNMP community in their
+  configuration. Do not compare captures from before and after a new deployment.
 
 ## Evidence handling
 

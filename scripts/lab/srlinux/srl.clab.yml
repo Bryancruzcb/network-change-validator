@@ -1,0 +1,24 @@
+# Two SR Linux routers and one link, for containerlab. Every container and network it makes is
+# named ncv-srl-..., which is how run-srlinux.sh finds one that was left behind. The JSON-RPC ports
+# are open on this PC's loopback address only, and each certificate holds that address.
+name: ncv-srl
+prefix: __lab-name
+mgmt:
+  network: ncv-srl-mgmt
+topology:
+  kinds:
+    nokia_srlinux:
+      image: ghcr.io/nokia/srlinux:26.7.2@sha256:0096fe3ebcafabb7253492e2060425fe027a168e0e066766d1e85efbb0b48be8
+      certificate:
+        sans: ["127.0.0.1"]
+  nodes:
+    srl1:
+      kind: nokia_srlinux
+      startup-config: srl1.cli
+      ports: ["127.0.0.1:57843:443"]
+    srl2:
+      kind: nokia_srlinux
+      startup-config: srl2.cli
+      ports: ["127.0.0.1:57844:443"]
+  links:
+    - endpoints: ["srl1:e1-1", "srl2:e1-1"]

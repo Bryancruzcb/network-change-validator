@@ -10,6 +10,10 @@ scripts do. They set each run up, make the one planned change the captures are m
 router's configuration: `cml_lab.py add-r3` adds a third router and its link to `default-lab` for
 the second-platform run, and `cml_lab.py remove-r3` takes them out again.
 
+[srlinux/](srlinux/README.md) is a lab of its own: two Nokia SR Linux routers in containers on one
+PC, with no sandbox and no VPN. It has its own run script, intent, and prediction, and no recorded
+run yet. The rest of this page is about the Cisco lab.
+
 | Script | What it does |
 |---|---|
 | `run-lab.sh` | The static-route run in one command: pre capture, no-change check, `shutdown` on R1 Ethernet0/1, post capture and compare, `no shutdown`, restored capture and compare. |

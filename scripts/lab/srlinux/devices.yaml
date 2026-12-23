@@ -1,0 +1,5 @@
+# Where `ncv snapshot --srlinux` finds the two routers of srl.clab.yml. containerlab makes the
+# certificate authority when it starts them. The login is not in here: see README.md.
+devices:
+  srl1: {host: 127.0.0.1, port: 57843, ca_file: clab-ncv-srl/.tls/ca/ca.pem}
+  srl2: {host: 127.0.0.1, port: 57844, ca_file: clab-ncv-srl/.tls/ca/ca.pem}
