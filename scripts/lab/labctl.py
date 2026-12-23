@@ -37,6 +37,7 @@ Usage, with the logins in the NCV_* environment (the run-*.sh scripts prompt for
   labctl.py reset                     remove what these scripts add from R1 and R2, back to what ships
   labctl.py probe                     print what a fixed list of read-only commands shows on R1 and R2
   labctl.py enable-check              exit 1 unless R1 and R2 take the enable password after `disable`
+  labctl.py enable-retry              refuse R2 a made-up enable password three times, then time the right one
 
 The testbed is the file NCV_TESTBED names (a relative path is read from the repository root),
 or testbeds/lab.yaml under the repository root when NCV_TESTBED is unset or empty, wherever
@@ -44,10 +45,14 @@ this is run from. `probe` changes nothing: it only reads, and it leaves out `sho
 which holds the passwords. `enable-check` sends `disable` and then `enable` to each router, one
 exec command more than a connect sends, and no configuration; it first ran against the lab on
 2026-12-20, where R1 and R2 accepted the password. It first met a refusal on real routers on
-2026-12-21, when the routers refused the enable password in three starts.
+2026-12-21, when the routers refused the enable password in three starts. `enable-retry` is the
+one command that gives a router a wrong password on purpose: `disable`, `enable`, and two made-up
+answers, three times on R2, each followed by the right one. It sends no configuration and has run
+only on made-up consoles so far.
 When a router refuses the enable password, every command prints one line that says so instead of
 Unicon's CredentialsExhaustedError, which a wrong CML login also gives, and exits 1 with no
-traceback. The check-* commands print each show command and the raw text they parsed
+traceback. A console that was still at a password prompt from an earlier refusal gets a line of
+its own. The check-* commands print each show command and the raw text they parsed
 before their reading, so a run's log keeps that text. R3, the second platform's router, is
 configured only by the day-0 configuration cml_lab.py gives it when it adds the node; the r3
 commands here touch R1 alone, judge R3 from R1's side, and so never send NX-OS configuration.
@@ -545,6 +550,22 @@ REFUSED_ENABLE = (
     "{name}: the router refused the enable password (NCV_LAB_PASS). Its console answered and asked "
     "for it after `enable`, so the CML login worked."
 )
+# The CML console server's last line before the device's own output.
+_CONSOLE_OPEN = "Escape character is"
+# What a device prints when it ends a password prompt with a refusal: the list in Unicon 26.8.
+_BAD_PASSWORD = re.compile(
+    r"% (?:Bad passwords|Bad secrets|Access denied|Authentication failed|Login invalid)"
+)
+_DEVICE_PROMPT = re.compile(r"[\w.()/:-]+[>#]")
+CONSOLE_ASKING = (
+    "{name}: its console was already at a password prompt when it was opened, most likely left there by "
+    "an enable password refused a moment ago. This connect never asked for the enable password, so it "
+    "does not say whether NCV_LAB_PASS is right. Wait a minute, then start again."
+)
+
+
+def _console_lines(transcript: str) -> list[str]:
+    return [_TERMINAL_ESCAPE.sub("", line).strip() for line in transcript.splitlines()]
 
 
 def enable_refused(transcript: str) -> bool:
@@ -555,13 +576,35 @@ def enable_refused(transcript: str) -> bool:
     gives False, which only keeps the generic message. Only the prompt and marker lines are read
     and only a bool comes back, so nothing the transcript holds, a typed password a device echoed
     included, can reach a message."""
-    lines = [_TERMINAL_ESCAPE.sub("", line).strip() for line in transcript.splitlines()]
+    lines = _console_lines(transcript)
     marks = [i for i, line in enumerate(lines) if line.endswith(_ENABLE_MARKER)]
     if not marks:
         return False
     tail = [line for line in lines[marks[-1] + 1 :] if line]
     prompts = [i for i, line in enumerate(tail) if line.startswith("Password:")]
     return bool(prompts) and "enable" in tail[: prompts[0]] and prompts[-1] == len(tail) - 1
+
+
+def console_was_asking(added: str) -> bool:
+    """Whether the console was already at a password prompt when this connect opened it: in
+    `added`, the text the connect added to the transcript, a `Password:` prompt or a refusal
+    such as `% Bad secrets` follows the console server's banner, before any device prompt and
+    before Unicon's own `enable`. Unicon presses Return on opening, and on a stand-in console
+    left at its third prompt that empty answer was the third wrong one. Without the banner it is
+    False: only the CML console path has a console an earlier start can leave behind, and an SSH
+    login prompt can read `Password:` too. No real router has shown this shape yet;
+    tests/ios_console.py, made up from what IOS documents, did. Only a bool comes back, as from
+    enable_refused."""
+    lines = _console_lines(added)
+    opened = [i for i, line in enumerate(lines) if line.startswith(_CONSOLE_OPEN)]
+    if not opened:
+        return False
+    for line in lines[opened[-1] + 1 :]:
+        if _DEVICE_PROMPT.fullmatch(line) or line.endswith(_ENABLE_MARKER):
+            return False
+        if line.startswith("Password:") or _BAD_PASSWORD.match(line):
+            return True
+    return False
 
 
 def _raised(error: BaseException, type_name: str) -> bool:
@@ -582,15 +625,32 @@ def _refused(error: BaseException, transcript: str) -> bool:
     return _raised(error, "CredentialsExhaustedError") and enable_refused(transcript)
 
 
-def connect_failure(name: str, error: BaseException, transcript: str) -> str:
-    """The one line a failed connect prints: the refused enable password when the transcript
-    shows one, otherwise the type and message of the error, as before. That message is Unicon's
-    own text, and unlike the refusal line it can carry console text: on a mock device it ran to
-    a second line that quoted a connect-time command's output. The scripts' password scan
-    (lab_log_holds_a_password) is what watches for a password in it. A run's exit trap scans its
-    log on every exit, so a run that stops early is scanned too."""
-    if _refused(error, transcript):
+def failed_connect(error: BaseException, added: str) -> str:
+    """What a failed connect met, from its error and the text it added to the transcript:
+    "refused" (the router asked for the enable password and did not take it), "asking" (the
+    console was at a password prompt when it was opened), or "" for anything else. A refusal is
+    looked for first: a connect that met both did ask for the enable password."""
+    if _refused(error, added):
+        return "refused"
+    return "asking" if console_was_asking(added) else ""
+
+
+def connect_failure(name: str, error: BaseException, added: str) -> str:
+    """The one line a failed connect prints, from the text this connect added to the transcript:
+    the refused enable password, or a console that was at a password prompt already, when that
+    text shows one, otherwise the type and message of the error, as before. The second is said
+    only for the two errors Unicon raises when a password is not taken. The generic line's
+    message is Unicon's own text, and unlike the two named lines it can carry console text: on a
+    mock device it ran to a second line that quoted a connect-time command's output. The
+    scripts' password scan (lab_log_holds_a_password) is what watches for a password in it. A
+    run's exit trap scans its log on every exit, so a run that stops early is scanned too."""
+    met = failed_connect(error, added)
+    if met == "refused":
         return REFUSED_ENABLE.format(name=name)
+    if met == "asking" and any(
+        _raised(error, kind) for kind in ("CredentialsExhaustedError", "UniconAuthenticationError")
+    ):
+        return CONSOLE_ASKING.format(name=name)
     return f"{name}: could not connect: {type(error).__name__}: {error}"
 
 
@@ -614,16 +674,47 @@ def _transcript(dev) -> str:
         return ""
 
 
+def _logfile(dev) -> str | None:
+    """The transcript's path, or None. It never raises, like _transcript."""
+    try:
+        return getattr(dev, "logfile", None)
+    except Exception:
+        return None
+
+
+def _seen(dev) -> tuple[str | None, int]:
+    """The device's transcript as it is before a connect: its path and its length. Before the
+    first connect there is none, which gives (None, 0)."""
+    return _logfile(dev), len(_transcript(dev))
+
+
+def _added(dev, seen: tuple[str | None, int]) -> str:
+    """What a connect added to the transcript, `seen` being _seen(dev) from before it. Unicon
+    26.8 writes every connect of one device into one file, so the older part is another
+    connect's and must not be read as this one's. A file with another path is read whole."""
+    path, length = seen
+    return _transcript(dev)[length if _logfile(dev) == path else 0 :]
+
+
 class ConnectError(Exception):
-    """A connect that failed, carrying the one line to print for it (connect_failure)."""
+    """A connect that failed, carrying the one line to print for it (connect_failure) and, in
+    `met`, what it met (failed_connect)."""
+
+    def __init__(self, line: str, met: str = ""):
+        super().__init__(line)
+        self.met = met
 
 
 def connect(tb, name):
+    """The named router, connected, or a ConnectError with the line to print. Only the text this
+    connect added to the transcript is read for that line."""
     dev = tb.devices[name]
+    seen = _seen(dev)
     try:
         dev.connect(log_stdout=False, init_exec_commands=[], init_config_commands=[])
     except Exception as err:
-        raise ConnectError(connect_failure(name, err, _transcript(dev))) from err
+        added = _added(dev, seen)
+        raise ConnectError(connect_failure(name, err, added), failed_connect(err, added)) from err
     return dev
 
 
@@ -788,9 +879,9 @@ def enable_check(tb) -> int:
     no connection to close. A router that passes is left in enable mode, as after any connect.
     One that refuses is left in user mode. On a mock device the console stayed at its password
     prompt. On R1 and R2 on 2026-12-21 each console was back at its plain user prompt about 46
-    to 48 s after a refusal; nothing is known of a sooner retry. The next connect sends `enable`
-    itself, so no run depends on the mode, but see the README for a retry that meets a password
-    prompt."""
+    to 48 s after a refusal; nothing is known of a sooner retry, which is what enable-retry is
+    for. The next connect sends `enable` itself, so no run depends on the mode, but see the README
+    for a retry that meets a password prompt."""
     failed = []
     for name in ROUTER_IDS:
         try:
@@ -809,6 +900,123 @@ def enable_check(tb) -> int:
         finally:
             dev.disconnect()
     return 1 if failed else 0
+
+
+# enable-retry. R2, because the runs change it least. The two answers are wrong on purpose and
+# guard nothing, so they are no secret. Each of RETRY_WAITS is how long after its refusal the
+# right password is first tried, in seconds; RETRY_LAST is when it is tried for the last time. On
+# 2026-12-21 both routers' consoles were free 46 to 48 s after a refusal.
+RETRY_ROUTER = "R2"
+MADE_UP = ("ncv-made-up-1", "ncv-made-up-2")
+RETRY_WAITS = (0, 20, 40)
+RETRY_LAST = 60
+_PASSWORD_PROMPT = r"Password: ?"  # no `$`: a console message right after it would hide the prompt
+_MET = {
+    "refused": "refused: its console asked for the enable password and did not take it",
+    "asking": "not accepted: its console was still at a password prompt",
+}
+
+
+def _refuse(dev) -> None:
+    """Have the router refuse an enable password: `disable`, `enable`, and two made-up answers.
+    The third prompt is left open, as Unicon leaves it when it runs out of passwords to try."""
+    dev.disable()
+    dev.sendline("enable")
+    for answer in MADE_UP:
+        dev.expect([_PASSWORD_PROMPT], timeout=10)
+        dev.sendline(answer)
+    dev.expect([_PASSWORD_PROMPT], timeout=10)
+
+
+def _close_now(dev) -> None:
+    """Disconnect without Unicon's 10 s wait after one, which would rule out any sooner try."""
+    dev.settings.POST_DISCONNECT_WAIT_SEC = 0
+    dev.disconnect()
+
+
+def _met(error: ConnectError) -> str:
+    """What one failed try met, in words, and the type of Unicon's error. The type only: its
+    message can hold console text. No error type is asked for here, since which one a real
+    router's waiting console raises is one of the things this command is run to learn."""
+    return f"{_MET.get(error.met, 'no answer')} ({type(error.__cause__).__name__})"
+
+
+def _get_back_in(tb, name: str, refused_at: float, tries: tuple[int, ...]):
+    """Connect, which asks for the enable password, at each of `tries` seconds after the refusal
+    or at once when that has passed. Prints a line for each try, with the seconds since the
+    refusal when it began, and returns the connected device, or None when no try worked."""
+    for second in tries:
+        pause = refused_at + second - time.time()
+        if pause > 0:
+            time.sleep(pause)
+        since = time.time() - refused_at
+        try:
+            dev, met = connect(tb, name), "accepted"
+        except ConnectError as err:
+            dev, met = None, _met(err)
+        print(f"{name}: {since:.0f} s after the refusal: {met}", flush=True)
+        if dev is not None:
+            return dev
+    return None
+
+
+def enable_retry(tb) -> int:
+    """What a right enable password meets soon after a refused one, on one router. The right one
+    is asked for first, so a later try that is not accepted never means it was typed wrong. Then,
+    for each of RETRY_WAITS, the router is refused on purpose, the connection closed, and the
+    right password tried that many seconds later, at once again if that fails, and last at
+    RETRY_LAST seconds. Each wait gets its own refusal, because a try changes the console: on a
+    stand-in console, Unicon's Return on opening is what ended the prompt. Exit 0 when every round
+    ended with the right password accepted, whatever its first try met: the lines are the result.
+    It sends no configuration and leaves the console at its enable prompt. Anything unexpected
+    ends it after one more try, so that the console is not left at a password prompt."""
+    name, rounds = RETRY_ROUTER, len(RETRY_WAITS)
+    dev = connect(tb, name)
+    try:
+        try:
+            dev.disable()
+            dev.enable()
+        except Exception as err:
+            print(enable_failure(name, err, _transcript(dev)))
+            return 1
+        print(
+            f"{name}: the enable password was accepted; now made-up ones are sent on purpose, {rounds} times",
+            flush=True,
+        )
+        for number, wait_seconds in enumerate(RETRY_WAITS, 1):
+            unexpected = ""
+            try:
+                _refuse(dev)
+            except Exception as err:  # its message can quote what was typed
+                unexpected = type(err).__name__
+            refused_at = time.time()
+            _close_now(dev)
+            dev = None
+            if unexpected:
+                line = (
+                    f"sending the made-up passwords did not go as expected ({unexpected}); stopping, "
+                    f"with one more connect in {RETRY_LAST} s"
+                )
+            else:
+                line = (
+                    f"refusal {number} of {rounds}: two made-up passwords refused; the right one is "
+                    f"tried {wait_seconds} s later"
+                )
+            print(f"{name}: {line}", flush=True)
+            tries = (RETRY_LAST,) if unexpected else (wait_seconds, 0, RETRY_LAST)
+            dev = _get_back_in(tb, name, refused_at, tries)
+            if dev is None:
+                print(
+                    f"{name}: its console did not take the right enable password again, and may still be "
+                    "at a password prompt. Wait a minute, then run run-session.sh probe."
+                )
+            if dev is None or unexpected:
+                return 1
+        print(f"{name}: done; its console is at its enable prompt")
+        return 0
+    finally:
+        if dev is not None:
+            _close_now(dev)
 
 
 def _send(name, lines, show=None):
@@ -962,6 +1170,7 @@ COMMANDS: dict[str, tuple[str, Callable[[Any, int], int]]] = {
     "reset": ("reset", lambda tb, seconds: reset(tb)),
     "probe": ("probe", lambda tb, seconds: probe(tb)),
     "enable-check": ("enable-check", lambda tb, seconds: enable_check(tb)),
+    "enable-retry": ("enable-retry", lambda tb, seconds: enable_retry(tb)),
 }
 USAGE = "usage: labctl.py " + " | ".join(usage for usage, _ in COMMANDS.values())
 

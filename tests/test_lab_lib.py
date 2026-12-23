@@ -733,6 +733,7 @@ case "$script $1" in
   "check_inputs.py "*) exec "$T_REAL_PY" "$T_REAL_LAB/check_inputs.py" "$@" ;;
   "cml_lab.py check-login") echo "the CML login was accepted"; code check-login ;;
   "labctl.py reset") echo "R1: nothing to reset"; code reset ;;
+  "labctl.py enable-retry") echo "R2: 0 s after the refusal: accepted"; code enable-retry ;;
   "labctl.py enable-check")
     echo "enable-check read ${NCV_TESTBED:-no NCV_TESTBED}"
     [ -z "${T_LEAK:-}" ] || echo "$NCV_LAB_PASS"  # a tool that printed a password by mistake
@@ -1109,6 +1110,24 @@ def test_a_failed_tool_says_which_tool_failed_and_has_no_step_it_stopped_at(root
     failed = "cml_lab.py remove-r3 failed (1): read the lines above in this log"
     assert _row(logged, "remove-r3", 1).endswith(failed)
     assert "where it stopped" not in logged
+
+
+def test_enable_retry_runs_last_into_the_session_log_after_the_enable_check(root, tmp_path):
+    names = ["remove-r3", "enable-retry"]
+    result, calls, logged = _session(root, tmp_path, names, testbeds=_lab_testbed(root))
+    assert result.returncode == 0
+    assert calls == [
+        "py cml_lab.py check-login",
+        "py labctl.py enable-check",
+        "py cml_lab.py remove-r3",
+        "py labctl.py enable-retry",
+    ]
+    assert "enable-check read testbeds/lab.yaml" in logged
+    assert "R2: 0 s after the refusal: accepted" in logged
+    row = _row(logged, "enable-retry", 0)
+    meaning = "R2 took the right enable password again after each refusal: read each try in this log"
+    assert row.endswith(meaning)
+    assert _after(logged, row) == "log: output/lab/session-t.log"
 
 
 # The enable password, checked once per session. Unicon leaves a console in enable mode, so a

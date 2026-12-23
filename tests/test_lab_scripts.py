@@ -2789,8 +2789,10 @@ def test_every_session_name_names_a_script_that_exists_and_every_lib_sh_run_has_
         "second-platform:*",
         "reset",
         "remove-r3",
+        "enable-retry",
     }
     assert (names["reset"], names["remove-r3"]) == ("labctl.py", "cml_lab.py")
+    assert names["enable-retry"] == "labctl.py"
     for script in names.values():
         assert (lab / script).is_file(), script
     sourcing = {
@@ -2812,6 +2814,15 @@ def test_each_run_script_that_takes_no_arguments_says_so_before_anything_else(ro
     for script in ("probe.sh", "run-ospf-deadtimer.sh", "run-ibgp.sh", "run-bgp-vrf.sh", "run-ssh-path.sh"):
         text = (lab / script).read_text(encoding="utf-8")
         assert text[text.index("\nset -uo pipefail\n") :].startswith(start), script
+
+
+def test_only_a_session_that_names_enable_retry_refuses_a_router_on_purpose(root):
+    """It gives R2 wrong enable passwords, so no other script may call it and no default holds it."""
+    lab = root / "scripts" / "lab"
+    scripts = {path.name: path.read_text(encoding="utf-8") for path in lab.glob("*.sh")}
+    assert [name for name, text in scripts.items() if "enable-retry" in text] == ["run-session.sh"]
+    (default,) = re.findall(r"names=\((.*?)\)\n", scripts["run-session.sh"].replace('names=("$@")\n', ""))
+    assert default.split() == ["probe", "ospf-deadtimer", "ibgp", "bgp-vrf", "reset"]
 
 
 def test_the_session_defaults_to_the_runs_that_need_only_the_three_logins_and_never_traces(root):

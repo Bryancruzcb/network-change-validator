@@ -26,14 +26,15 @@
 # refusal on real routers on 2026-12-21, when the routers refused the enable password in three
 # starts: each time it printed the refusal line for R1 and R2, and nothing ran. About 46 to 48 s
 # after a refusal each console was back at its plain user prompt, not at a password prompt.
-# Nothing is known of a sooner retry (scripts/lab/README.md has the details).
+# Nothing is known of a sooner retry; the name enable-retry, below, is the step that will tell
+# (scripts/lab/README.md has the details).
 #
 # Every name is checked before any prompt. For second-platform:<platform> that is the platform,
 # the testbed file it needs (R3's os included), and the platform's intent and expect file in
 # scripts/lab, which must exist and which check_inputs.py must be able to read, with the expect
 # file's OSPF lines at paths the intent's rules give; for ssh-path,
 # testbeds/lab-ssh.yaml. The logins last only while this script runs, so the follow-up commands
-# that need them are names here too: reset and remove-r3.
+# that need them are names here too: reset and remove-r3. So is enable-retry.
 # -h prints this header.
 #
 # Names, run in the order given:
@@ -47,6 +48,10 @@
 #   reset                       labctl.py reset on R1 and R2; R3 stays (remove-r3 takes it out)
 #   remove-r3                   cml_lab.py remove-r3: R3 and its link out of the lab; between two
 #                               second-platform runs, since add-r3 refuses an R3 of another platform
+#   enable-retry                labctl.py enable-retry: gives R2 made-up enable passwords on purpose,
+#                               three times, and times when the right one is taken again. About 2
+#                               minutes. No default and no run calls it; name it last. It has run
+#                               only on a stand-in console, not on a router
 # With no names it runs `probe ospf-deadtimer ibgp bgp-vrf reset`: the runs that need nothing
 # beyond the three logins the earlier runs used. ssh-path and second-platform are named on
 # purpose, because each needs something the probe has to confirm first.
@@ -62,8 +67,8 @@
 # output/lab/<run>-<session stamp>-<n>.log. At the end a table goes to the screen and to
 # output/lab/session-<stamp>.log: each name, its exit status and what it means, where it
 # stopped when it stopped early (the last step before what a run's exit trap adds: a capture
-# cleanup and a password warning), and where its log is; reset and remove-r3 write into the
-# session log. The passwords never reach a log line, and this script never traces itself. It
+# cleanup and a password warning), and where its log is; reset, remove-r3, and enable-retry write
+# into the session log. The passwords never reach a log line, and this script never traces itself. It
 # exits 0 only when every named run exited 0, 3 when it ran every name but one did not exit 0,
 # 1 when it stopped before the last name, 2 when it could not start, and 130 on Ctrl-C. Run it
 # from the WSL clone with the sandbox VPN up.
@@ -75,13 +80,14 @@ usage() {
   cat >&2 <<'EOF'
 usage: run-session.sh [name ...]
 names: probe, ospf-deadtimer, ibgp, bgp-vrf, ssh-path, second-platform:<platform>, reset,
-  remove-r3
+  remove-r3, enable-retry
   with no names: probe ospf-deadtimer ibgp bgp-vrf reset
   ssh-path needs the probe to say the management addresses answer on port 22, and
   testbeds/lab-ssh.yaml; second-platform:<platform> (nxosv9000, cat8000v, or iosv) needs the
   probe to say R1 Ethernet0/3 is free and the platform has an image, and testbeds/lab-r3.yaml
   with R3's entry for that platform.
-  reset does not remove R3: remove-r3 does. -h prints what this script does.
+  reset does not remove R3: remove-r3 does. enable-retry has R2 refuse a login on purpose, to
+  time a retry: name it last. -h prints what this script does.
 EOF
 }
 
@@ -97,6 +103,7 @@ session_script() {
     second-platform:*) echo "run-second-platform.sh ${1#second-platform:}" ;;
     reset) echo "labctl.py reset" ;;
     remove-r3) echo "cml_lab.py remove-r3" ;;
+    enable-retry) echo "labctl.py enable-retry" ;;
     *) return 1 ;;
   esac
 }
@@ -121,6 +128,7 @@ meaning() {
     probe:1) echo "the CML login, a console connection, or the enable password failed: read its log" ;;
     reset:0) echo "labctl.py reset sent R1 and R2 what they needed to return to the shipped configuration" ;;
     remove-r3:0) echo "R3 and its link are out of the lab, or were not there" ;;
+    enable-retry:0) echo "R2 took the right enable password again after each refusal: read each try in this log" ;;
     ssh-path:0) echo "both comparisons gave exit 0: the two paths gave the same data" ;;
     *:0) echo "every comparison gave the predicted exit and the change comparison gave exactly the predicted findings" ;;
     *:3) echo "ran to the end, but a comparison, the findings, or the notes differed from the prediction: read the report" ;;

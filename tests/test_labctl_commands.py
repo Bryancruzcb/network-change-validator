@@ -35,15 +35,19 @@ from test_lab_scripts import (
 class FakeDevice:
     """One router of the fake lab. What it is sent goes onto the log it shares with the other.
     `error` is what it raises where `fail_on` says, and `logfile`, when given, is the path of its
-    console transcript, as a pyATS device names it in its `logfile` attribute."""
+    console transcript, as a pyATS device names it in its `logfile` attribute. `says` is what its
+    connect adds to that transcript before it returns or raises, as a real device's does."""
 
-    def __init__(self, name, answers, log, fail_on=None, error=None, logfile=None):
+    def __init__(self, name, answers, log, fail_on=None, error=None, logfile=None, says=""):
         self.name, self.answers, self.log, self.fail_on = name, answers, log, fail_on
-        self.error = error
+        self.error, self.says = error, says
         if logfile is not None:
             self.logfile = str(logfile)
 
     def connect(self, **kwargs):
+        if self.says:
+            with open(self.logfile, "a", encoding="utf-8", newline="") as transcript:
+                transcript.write(self.says)
         if self.fail_on == "connect":
             raise self.error or ConnectionError(f"{self.name} did not answer")
         self.log.append((self.name, "connect", None))
@@ -100,11 +104,12 @@ def labctl(root, monkeypatch):
     return module
 
 
-def _run(labctl, monkeypatch, argv, answers=None, fail_on=None, errors=None, logfiles=None):
+def _run(labctl, monkeypatch, argv, answers=None, fail_on=None, errors=None, logfiles=None, says=None):
     """main(argv) on a fake R1 and R2: the exit code and the shared log. Checks every device
-    connected was disconnected, even when the command raised. `errors` and `logfiles` give a
-    device the exception it raises where `fail_on` says and the path of its transcript."""
-    answers, errors, logfiles = answers or {}, errors or {}, logfiles or {}
+    connected was disconnected, even when the command raised. `errors`, `logfiles`, and `says`
+    give a device the exception it raises where `fail_on` says, the path of its transcript, and
+    what its connect adds there."""
+    answers, errors, logfiles, says = answers or {}, errors or {}, logfiles or {}, says or {}
     log: list[tuple[str, str, Any]] = []
     devices = {
         name: FakeDevice(
@@ -114,6 +119,7 @@ def _run(labctl, monkeypatch, argv, answers=None, fail_on=None, errors=None, log
             fail_on.get(name) if fail_on else None,
             errors.get(name),
             logfiles.get(name),
+            says.get(name, ""),
         )
         for name in ("R1", "R2")
     }
@@ -648,7 +654,8 @@ def test_a_command_that_raises_still_disconnects_every_router_it_reached(
 def test_every_command_in_the_table_is_exercised_here(labctl):
     checks = {"check-hold-time", "check-dead-time", "check-ibgp-hold-time", "check-vrf-hold-time", "reset"}
     r3_waits = {"wait-r3-up", "wait-r3-down"}
-    exercised = set(CONFIGURE_COMMANDS) | set(WAIT_COMMANDS) | checks | r3_waits | {"probe", "enable-check"}
+    exercised = set(CONFIGURE_COMMANDS) | set(WAIT_COMMANDS) | checks | r3_waits
+    exercised |= {"probe", "enable-check", "enable-retry"}
     assert exercised == set(labctl.COMMANDS)
 
 
@@ -662,7 +669,7 @@ def test_usage_is_the_old_text_with_the_later_commands_added(labctl):
         " | wait-vrf-gone [seconds] | setup-vrf | wait-vrf-bgp-up [seconds] | wait-vrf-bgp-down [seconds]"
         " | check-vrf-hold-time | vrf-shut | vrf-noshut"
         " | setup-r3-link | wait-r3-up [seconds] | wait-r3-down [seconds] | r3-shut | r3-noshut"
-        " | reset | probe | enable-check"
+        " | reset | probe | enable-check | enable-retry"
     )
 
 
@@ -962,9 +969,10 @@ def test_connect_failure_finds_the_error_when_a_later_unicon_wraps_it(labctl):
     [
         (ConnectionError("R1 did not answer"), refused_transcript("R1")),
         (CredentialsExhaustedError(EXHAUSTED), ""),
-        (CredentialsExhaustedError(EXHAUSTED), _transcript("R1", _CONNECTED, "Password: \n")),
+        (CredentialsExhaustedError(EXHAUSTED), _transcript("R1", _CONNECTED, "R1>\n")),
+        (ConnectionError("R1 did not answer"), _transcript("R1", _CONNECTED, "Password: \n")),
     ],
-    ids=["another-error", "no-transcript", "no-refusal-in-it"],
+    ids=["another-error", "no-transcript", "no-refusal-in-it", "another-error-at-a-password-prompt"],
 )
 def test_connect_failure_keeps_todays_line_for_anything_else(labctl, error, text):
     assert (
@@ -992,23 +1000,164 @@ def test_the_transcript_is_the_devices_logfile_or_empty_and_reading_it_never_rai
     assert labctl._transcript(SimpleNamespace(logfile=None)) == ""
     assert labctl._transcript(SimpleNamespace(logfile=str(tmp_path / "gone.log"))) == ""
     assert labctl._transcript(_BrokenLogfile()) == ""
+    assert labctl._seen(_BrokenLogfile()) == labctl._seen(SimpleNamespace()) == (None, 0)
+    assert labctl._added(_BrokenLogfile(), (str(path), 4)) == ""
+
+
+# A console still at a password prompt from an earlier refusal. No real router has shown one: on
+# 2026-12-21 R1 and R2 were each back at their user prompt when the next start reached them, 46 to
+# 48 s later. The two shapes are the ones a stand-in console gave (tests/ios_console.py, made up
+# from what IOS documents) when a connect opened it at its third password prompt.
+class UniconAuthenticationError(Exception):
+    """Named like the exception Unicon raises when a console prints `% Bad secrets`."""
+
+
+AT_A_PASSWORD_PROMPT = {
+    "prompt-shown-again": _transcript("R2", _CONNECTED, "Password: \n% Bad secrets\nR2>\n"),
+    "nothing-shown-first": _transcript("R2", _CONNECTED, "% Bad secrets\nR2>\n"),
+}
+ASKING_LINE = (
+    "{name}: its console was already at a password prompt when it was opened, most likely left there by "
+    "an enable password refused a moment ago. This connect never asked for the enable password, so it "
+    "does not say whether NCV_LAB_PASS is right. Wait a minute, then start again."
+)
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n", "\r"])
+@pytest.mark.parametrize("shape", AT_A_PASSWORD_PROMPT)
+def test_console_was_asking_reads_a_console_opened_at_a_password_prompt(labctl, shape, ending):
+    assert labctl.console_was_asking(AT_A_PASSWORD_PROMPT[shape].replace("\n", ending)) is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _transcript("R1", _CONNECTED, "Password: \nPassword: \n"),
+        _transcript("R1", _CONNECTED, "\x1b[6nPassword: \n"),
+        # Unicon's own lines and a console message can stand between the banner and the prompt
+        _transcript("R1", _CONNECTED, _LEARNED.splitlines(True)[0], SYSLOG, "Password: \n"),
+        *(
+            _transcript("R1", _CONNECTED, f"% {words}\n")
+            for words in ("Bad passwords", "Access denied", "Authentication failed", "Login invalid")
+        ),
+        # an earlier connect's lines, then one that opened at a prompt
+        _transcript("R1", _CONNECTED, "R1>\n", _CONNECTED, "Password: \n"),
+    ],
+)
+def test_console_was_asking_knows_the_other_forms_of_it(labctl, text):
+    assert labctl.console_was_asking(text) is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        # no console server's banner: the SSH path, whose own login prompt can read like this
+        "Password: \n% Bad secrets\n",
+        "developer@10.10.20.161's password: \nPermission denied, please try again.\n",
+        # the prompt had timed out before anyone came back, so the console is free
+        _transcript("R1", _CONNECTED, "% Password:  timeout expired!\nR1>\n"),
+        # a normal connect: the password prompts are the ones its own `enable` met
+        _transcript("R1", _CONNECTED, "R1>\n", _MARKER, "enable\nPassword: \nR1#\n"),
+        _transcript("R1", _CONNECTED, _MARKER, "enable\nPassword: \nPassword: \nPassword: \n"),
+        refused_transcript("R1"),
+        refused_transcript("R1") + SYSLOG,
+        # an earlier connect opened at a prompt and this one did not
+        _transcript("R1", _CONNECTED, "Password: \n", _CONNECTED, "R1>\n"),
+    ],
+)
+def test_console_was_asking_is_false_for_every_other_shape(labctl, text):
+    assert labctl.console_was_asking(text) is False
+
+
+@pytest.mark.parametrize("error", [CredentialsExhaustedError(EXHAUSTED), UniconAuthenticationError("bad")])
+@pytest.mark.parametrize("shape", AT_A_PASSWORD_PROMPT)
+def test_connect_failure_names_a_console_already_at_a_password_prompt(labctl, error, shape):
+    line = labctl.connect_failure("R2", error, AT_A_PASSWORD_PROMPT[shape])
+    assert line == ASKING_LINE.format(name="R2")
+
+
+def test_a_refusal_wins_over_the_password_prompt_the_console_was_opened_at(labctl):
+    """Such a connect did ask for the enable password, and the other line says it never did."""
+    both = _transcript("R1", _CONNECTED, "Password: \nR1>\n", _MARKER, "enable\n", "Password: \n" * 3)
+    error = CredentialsExhaustedError(EXHAUSTED)
+    assert labctl.console_was_asking(both) is True
+    assert labctl.failed_connect(error, both) == "refused"
+    assert labctl.connect_failure("R1", error, both) == REFUSED_LINE.format(name="R1")
+
+
+def test_no_password_typed_at_a_waiting_console_reaches_the_line(labctl):
+    text = _transcript("R2", _CONNECTED, f"Password: \n{TYPED[0]}\n{TYPED[1]}\n% Bad secrets\nR2>\n")
+    line = labctl.connect_failure("R2", UniconAuthenticationError(f"after {TYPED[0]}"), text)
+    assert line == ASKING_LINE.format(name="R2")
+
+
+@pytest.mark.parametrize(
+    ("before", "added", "error"),
+    [
+        (refused_transcript("R1"), "", CredentialsExhaustedError(EXHAUSTED)),
+        (
+            AT_A_PASSWORD_PROMPT["nothing-shown-first"],
+            "ssh: connect to host 192.0.2.1 port 22: Connection refused\n",
+            UniconAuthenticationError("no console"),
+        ),
+    ],
+    ids=["an-earlier-refusal", "an-earlier-password-prompt"],
+)
+def test_only_what_this_connect_added_to_the_transcript_is_read(
+    labctl, monkeypatch, capsys, tmp_path, before, added, error
+):
+    """One Unicon device writes all its connects into one transcript, so the last console lines
+    in it can be an earlier connect's: a connect that never reached the console adds none."""
+    transcript = tmp_path / "R1-cli.log"
+    transcript.write_text(before, encoding="utf-8")
+    code, _ = _run(
+        labctl,
+        monkeypatch,
+        ["reset"],
+        {},
+        {"R1": "connect"},
+        {"R1": error},
+        {"R1": transcript},
+        {"R1": added},
+    )
+    assert code == 1
+    assert capsys.readouterr().out == f"R1: could not connect: {type(error).__name__}: {error}\n"
+
+
+def test_a_transcript_that_is_another_file_after_the_connect_is_read_whole(labctl, tmp_path):
+    """Unicon 26.8 adds to the device's first file. One that starts a new file for each connect
+    would put the whole of this connect there, however short it is."""
+    first, second = tmp_path / "first.log", tmp_path / "second.log"
+    first.write_text(refused_transcript("R2") * 3, encoding="utf-8")
+    device = SimpleNamespace(logfile=str(first))
+
+    def connect(**kwargs):
+        second.write_text(AT_A_PASSWORD_PROMPT["prompt-shown-again"], encoding="utf-8")
+        device.logfile = str(second)
+        raise UniconAuthenticationError("bad secrets")
+
+    device.connect = connect
+    with pytest.raises(labctl.ConnectError) as failed:
+        labctl.connect(SimpleNamespace(devices={"R2": device}), "R2")
+    assert str(failed.value) == ASKING_LINE.format(name="R2")
+    assert failed.value.met == "asking"
 
 
 def _refusal_on(tmp_path, *names, text=refused_transcript):
-    """Each named router's transcript, written as its logfile, and the error its connect raises."""
-    logfiles = {}
-    for name in names:
-        logfiles[name] = tmp_path / f"{name}-cli.log"
-        logfiles[name].write_text(text(name), encoding="utf-8")
-    return {name: CredentialsExhaustedError(EXHAUSTED) for name in names}, logfiles
+    """For each named router: the error it raises, its transcript's path, and what its connect
+    adds there. Nothing is written before the connect, as with a real device."""
+    errors = {name: CredentialsExhaustedError(EXHAUSTED) for name in names}
+    logfiles = {name: tmp_path / f"{name}-cli.log" for name in names}
+    return errors, logfiles, {name: text(name) for name in names}
 
 
 def test_probe_says_which_router_refused_the_enable_password_and_goes_on(
     labctl, monkeypatch, capsys, tmp_path
 ):
-    errors, logfiles = _refusal_on(tmp_path, "R1")
+    errors, logfiles, says = _refusal_on(tmp_path, "R1")
     answers = {"R2": _probe_answers("R2")}
-    code, log = _run(labctl, monkeypatch, ["probe"], answers, {"R1": "connect"}, errors, logfiles)
+    code, log = _run(labctl, monkeypatch, ["probe"], answers, {"R1": "connect"}, errors, logfiles, says)
     assert code == 1
     assert log == _probe_log("R2")
     assert capsys.readouterr().out.startswith(REFUSED_LINE.format(name="R1") + "\n")
@@ -1031,15 +1180,15 @@ def test_probe_keeps_todays_line_when_there_is_no_transcript_to_read(
 def test_reset_ends_with_the_line_and_no_traceback_when_a_router_refuses(
     labctl, monkeypatch, capsys, tmp_path
 ):
-    errors, logfiles = _refusal_on(tmp_path, "R1")
-    code, log = _run(labctl, monkeypatch, ["reset"], {}, {"R1": "connect"}, errors, logfiles)
+    errors, logfiles, says = _refusal_on(tmp_path, "R1")
+    code, log = _run(labctl, monkeypatch, ["reset"], {}, {"R1": "connect"}, errors, logfiles, says)
     assert (code, log) == (1, [])
     assert capsys.readouterr().out == REFUSED_LINE.format(name="R1") + "\n"
 
 
 def test_a_wait_ends_with_the_line_when_its_second_router_refuses(labctl, monkeypatch, capsys, tmp_path):
-    errors, logfiles = _refusal_on(tmp_path, "R2")
-    code, log = _run(labctl, monkeypatch, ["wait-full"], {}, {"R2": "connect"}, errors, logfiles)
+    errors, logfiles, says = _refusal_on(tmp_path, "R2")
+    code, log = _run(labctl, monkeypatch, ["wait-full"], {}, {"R2": "connect"}, errors, logfiles, says)
     assert (code, log) == (1, [("R1", "connect", None), ("R1", "disconnect", None)])
     assert capsys.readouterr().out == REFUSED_LINE.format(name="R2") + "\n"
 
@@ -1063,8 +1212,8 @@ def test_enable_check_asks_each_router_for_the_enable_password_and_configures_no
 def test_enable_check_fails_when_only_r2_refuses_after_r1_passed(labctl, monkeypatch, capsys, tmp_path):
     """A console left in enable mode asks nothing at connect, so the check forces the question
     with `disable` and `enable`; here R2 refuses it."""
-    errors, logfiles = _refusal_on(tmp_path, "R2")
-    code, log = _run(labctl, monkeypatch, ["enable-check"], {}, {"R2": "enable"}, errors, logfiles)
+    errors, logfiles, says = _refusal_on(tmp_path, "R2")
+    code, log = _run(labctl, monkeypatch, ["enable-check"], {}, {"R2": "enable"}, errors, logfiles, says)
     assert code == 1
     assert log == _enable_checked("R1") + _session("R2", ("disable", None))
     out = capsys.readouterr().out
@@ -1072,8 +1221,8 @@ def test_enable_check_fails_when_only_r2_refuses_after_r1_passed(labctl, monkeyp
 
 
 def test_enable_check_goes_on_to_r2_when_r1_refuses_at_connect(labctl, monkeypatch, capsys, tmp_path):
-    errors, logfiles = _refusal_on(tmp_path, "R1")
-    code, log = _run(labctl, monkeypatch, ["enable-check"], {}, {"R1": "connect"}, errors, logfiles)
+    errors, logfiles, says = _refusal_on(tmp_path, "R1")
+    code, log = _run(labctl, monkeypatch, ["enable-check"], {}, {"R1": "connect"}, errors, logfiles, says)
     assert code == 1
     assert log == _enable_checked("R2")  # R1, never connected, is not disconnected either
     out = capsys.readouterr().out
@@ -1092,11 +1241,218 @@ def test_enable_check_names_only_the_type_of_another_enable_failure(labctl, monk
 
 
 def test_enable_check_never_prints_what_a_transcript_holds(labctl, monkeypatch, capsys, tmp_path):
-    errors, logfiles = _refusal_on(tmp_path, "R1", "R2", text=lambda name: MOCK_REFUSAL)
+    errors, logfiles, says = _refusal_on(tmp_path, "R1", "R2", text=lambda name: MOCK_REFUSAL)
     code, _ = _run(
-        labctl, monkeypatch, ["enable-check"], {}, {"R1": "enable", "R2": "connect"}, errors, logfiles
+        labctl, monkeypatch, ["enable-check"], {}, {"R1": "enable", "R2": "connect"}, errors, logfiles, says
     )
     assert code == 1
     out = capsys.readouterr().out
     assert out == REFUSED_LINE.format(name="R1") + "\n" + REFUSED_LINE.format(name="R2") + "\n"
     assert not [secret for secret in TYPED if secret in out]
+
+
+# enable-retry. R2 is a fake whose every connect takes the next outcome the test gives, and whose
+# log carries the time of each operation, since the times are what this command is about.
+
+
+class RetryDevice(FakeDevice):
+    """R2 for enable-retry. `meets` holds, for each connect in turn, what it adds to the
+    transcript and the exception it raises (None: it connects). A connect takes 3 s of the fake
+    clock. `prompts` counts the password prompts it shows before `expect` finds none."""
+
+    def __init__(self, clock, logfile, meets, prompts=99, fail_on=None, error=None):
+        super().__init__("R2", {}, [], fail_on, error, logfile)
+        self.clock, self.meets, self.prompts = clock, list(meets), prompts
+        self.settings = SimpleNamespace(POST_DISCONNECT_WAIT_SEC=10)
+        self.open = False
+
+    def _note(self, operation, payload=None):
+        self.log.append((self.clock.now, operation, payload))
+
+    def connect(self, **kwargs):
+        assert not self.open, "a connect on an open connection would prove nothing"
+        says, error = self.meets.pop(0)
+        with open(self.logfile, "a", encoding="utf-8") as transcript:
+            transcript.write(says)
+        self._note("connect", type(error).__name__ if error else "works")
+        self.clock.now += 3
+        if error:
+            raise error
+        self.open = True
+
+    def disconnect(self):
+        assert self.open and self.settings.POST_DISCONNECT_WAIT_SEC == 0
+        self.open = False
+        self._note("disconnect")
+
+    def disable(self):
+        self._note("disable")
+
+    def enable(self):
+        if self.fail_on == "enable":
+            raise self.error
+        self._note("enable")
+
+    def configure(self, lines):
+        pytest.fail("enable-retry configures nothing")
+
+    def execute(self, command):
+        pytest.fail(f"enable-retry runs no show command, and sent {command!r}")
+
+    def sendline(self, text):
+        self._note("sendline", text)
+
+    def expect(self, patterns, timeout):
+        self.prompts -= 1
+        if self.prompts < 0:
+            raise TimeoutError(f"no prompt after {TYPED[0]}")
+        assert any(re.search(pattern, "Password: ") for pattern in patterns)
+        self._note("expect", timeout)
+
+
+WORKS = (_transcript("R2", _CONNECTED, "R2>\n", _MARKER, "enable\nPassword: \nR2#\n"), None)
+WAITING = (AT_A_PASSWORD_PROMPT["nothing-shown-first"], UniconAuthenticationError(f"after {TYPED[1]}"))
+REFUSED = (refused_transcript("R2"), CredentialsExhaustedError(EXHAUSTED))
+NO_CONSOLE = ("ssh: connect to host 192.0.2.1 port 22: Connection refused\n", ConnectionError(TYPED[0]))
+REFUSAL = [
+    ("disable", None),
+    ("sendline", "enable"),
+    ("expect", 10),
+    ("sendline", "ncv-made-up-1"),
+    ("expect", 10),
+    ("sendline", "ncv-made-up-2"),
+    ("expect", 10),
+    ("disconnect", None),
+]
+STARTS = "R2: the enable password was accepted; now made-up ones are sent on purpose, 3 times"
+NOT_BACK = (
+    "R2: its console did not take the right enable password again, and may still be at a password "
+    "prompt. Wait a minute, then run run-session.sh probe."
+)
+
+
+def _refusal_line(number, wait):
+    return f"R2: refusal {number} of 3: two made-up passwords refused; the right one is tried {wait} s later"
+
+
+def _retry(labctl, monkeypatch, capsys, tmp_path, meets, **device):
+    """enable-retry on that R2, with no R1 at all: the exit code, the lines, and R2 itself.
+    Checks what holds for every way through: nothing left open and no password in a line."""
+    r2 = RetryDevice(labctl.time, tmp_path / "R2-cli.log", meets, **device)
+    monkeypatch.setattr(labctl, "load_testbed", lambda path: SimpleNamespace(devices={"R2": r2}))
+    code = labctl.main(["labctl.py", "enable-retry"])
+    out = capsys.readouterr().out
+    assert not r2.open and not r2.meets
+    assert not [secret for secret in (*TYPED, *labctl.MADE_UP, "Traceback") if secret in out]
+    return code, out.splitlines(), r2
+
+
+def test_enable_retry_times_the_right_password_after_each_refusal(labctl, monkeypatch, capsys, tmp_path):
+    """The course it took on the stand-in console, with a connect of 3 s: at 0 and 20 s the first
+    try meets the open prompt and the next one works, and at 40 s the prompt has timed out."""
+    meets = [WORKS, WAITING, WORKS, WAITING, WORKS, WORKS]
+    code, lines, r2 = _retry(labctl, monkeypatch, capsys, tmp_path, meets)
+    not_accepted = "not accepted: its console was still at a password prompt (UniconAuthenticationError)"
+    assert code == 0
+    assert lines == [
+        STARTS,
+        _refusal_line(1, 0),
+        f"R2: 0 s after the refusal: {not_accepted}",
+        "R2: 3 s after the refusal: accepted",
+        _refusal_line(2, 20),
+        f"R2: 20 s after the refusal: {not_accepted}",
+        "R2: 23 s after the refusal: accepted",
+        _refusal_line(3, 40),
+        "R2: 40 s after the refusal: accepted",
+        "R2: done; its console is at its enable prompt",
+    ]
+    assert r2.log == [
+        (0, "connect", "works"),
+        (3, "disable", None),
+        (3, "enable", None),
+        *((3, *sent) for sent in REFUSAL),
+        (3, "connect", "UniconAuthenticationError"),
+        (6, "connect", "works"),
+        *((9, *sent) for sent in REFUSAL),
+        (29, "connect", "UniconAuthenticationError"),
+        (32, "connect", "works"),
+        *((35, *sent) for sent in REFUSAL),
+        (75, "connect", "works"),
+        (78, "disconnect", None),
+    ]
+
+
+def test_enable_retry_tells_a_refusal_and_a_console_it_never_reached_apart(
+    labctl, monkeypatch, capsys, tmp_path
+):
+    """The second and third tries follow one that met the open prompt, whose lines are still in
+    the transcript; neither may be called a console at a password prompt."""
+    meets = [WORKS, WAITING, NO_CONSOLE, WORKS, REFUSED, WORKS, WORKS]
+    code, lines, _ = _retry(labctl, monkeypatch, capsys, tmp_path, meets)
+    assert code == 0
+    assert lines[3:5] == [
+        "R2: 3 s after the refusal: no answer (ConnectionError)",
+        "R2: 60 s after the refusal: accepted",
+    ]
+    assert lines[6] == (
+        "R2: 20 s after the refusal: refused: its console asked for the enable password and did not "
+        "take it (CredentialsExhaustedError)"
+    )
+
+
+def test_enable_retry_stops_when_the_right_password_is_never_taken_again(
+    labctl, monkeypatch, capsys, tmp_path
+):
+    meets = [WORKS, WAITING, WAITING, WAITING]
+    code, lines, r2 = _retry(labctl, monkeypatch, capsys, tmp_path, meets)
+    assert code == 1
+    assert [line.split(" after")[0] for line in lines[2:5]] == ["R2: 0 s", "R2: 3 s", "R2: 60 s"]
+    assert lines[5:] == [NOT_BACK]
+    assert [entry for entry in r2.log if entry[1] == "sendline"] == [
+        (3, "sendline", "enable"),
+        (3, "sendline", "ncv-made-up-1"),
+        (3, "sendline", "ncv-made-up-2"),
+    ]
+
+
+def test_enable_retry_sends_nothing_wrong_when_the_typed_password_is_refused(
+    labctl, monkeypatch, capsys, tmp_path
+):
+    code, lines, r2 = _retry(
+        labctl, monkeypatch, capsys, tmp_path, [REFUSED[:1] + (None,)], fail_on="enable", error=REFUSED[1]
+    )
+    assert (code, lines) == (1, [REFUSED_LINE.format(name="R2")])
+    assert [operation for _, operation, _ in r2.log] == ["connect", "disable", "disconnect"]
+    code, lines, r2 = _retry(labctl, monkeypatch, capsys, tmp_path, [REFUSED])
+    assert (code, lines) == (1, [REFUSED_LINE.format(name="R2")])
+    assert [operation for _, operation, _ in r2.log] == ["connect"]
+
+
+@pytest.mark.parametrize("prompts", [0, 1, 2])
+@pytest.mark.parametrize("comes_back", [True, False])
+def test_enable_retry_stops_when_the_refusal_does_not_go_as_expected(
+    labctl, monkeypatch, capsys, tmp_path, prompts, comes_back
+):
+    """The router shows fewer password prompts than three: `enable` asked for nothing, or took a
+    made-up answer. One more connect a minute later, and no second refusal."""
+    meets = [WORKS, WORKS if comes_back else WAITING]
+    code, lines, r2 = _retry(labctl, monkeypatch, capsys, tmp_path, meets, prompts=prompts)
+    assert code == 1
+    assert lines[:2] == [
+        STARTS,
+        "R2: sending the made-up passwords did not go as expected (TimeoutError); stopping, with one "
+        "more connect in 60 s",
+    ]
+    assert lines[2].startswith("R2: 60 s after the refusal: " + ("accepted" if comes_back else "not"))
+    assert lines[3:] == ([] if comes_back else [NOT_BACK])
+    assert [payload for _, operation, payload in r2.log if operation == "sendline"] == [
+        "enable",
+        "ncv-made-up-1",
+        "ncv-made-up-2",
+    ][: prompts + 1]
+
+
+def test_the_readme_names_the_waits_enable_retry_uses(root, labctl):
+    readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
+    assert (labctl.RETRY_ROUTER, labctl.RETRY_WAITS, labctl.RETRY_LAST) == ("R2", (0, 20, 40), 60)
+    assert "0, 20, and 40 s after a refusal" in " ".join(readme.split())

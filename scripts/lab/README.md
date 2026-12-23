@@ -22,7 +22,7 @@ the second-platform run, and `cml_lab.py remove-r3` takes them out again.
 | `run-second-platform.sh` | The second-platform run, recorded on 2026-11-21 with R3 on IOSv (`fixtures/lab-2026-11-21/second-platform-iosv`) and on 2026-12-19 with R3 on Catalyst 8000V (`fixtures/lab-2026-12-19/second-platform-cat8000v`), and again on 2026-12-20, with a status rule on R1 Ethernet0/3 (`fixtures/lab-2026-12-20/second-platform-cat8000v`); an NX-OS attempt on 2026-11-21 stopped before any capture: `run-second-platform.sh nxosv9000\|cat8000v\|iosv` adds R3, a router of that platform, with `cml_lab.py add-r3`, links it to R1 Ethernet0/3, sets up OSPF and eBGP between R1 and R3, then the same sequence around `shutdown` on R1 Ethernet0/3, captured on all three routers. It reads every platform's intent and prediction for its next run from `scripts/lab`. It refuses an unknown platform, a testbed whose R3 has another `os`, or a platform whose intent or `expect-*.txt` file is missing, cannot be read, or does not match the other (`check_inputs.py`), before asking for any login. It sources `_lib.sh`, exits 0 only when every comparison exits as predicted and the change comparison finds exactly the findings, and any notes, its platform's `expect-*.txt` file predicts, and leaves R3 in the lab. |
 | `run-ssh-path.sh` | The SSH path run, prepared and not run (the 2026-11-21 probe found port 22 silent on both management addresses, and the 2026-12-19 and 2026-12-20 probes found it refused): captures the routers through the console server and then over SSH to their management addresses, and expects `compare_captures.py` and `ncv diff` against the shipped lab's intent to find no difference between the two. It exits 4, a result rather than a failure, when the management addresses do not both accept TCP port 22. Its only change to the lab is `labctl.py reset`. |
 | `probe.sh` | The read-only probe: from this machine, the VPN route, a TCP test of ports 22 and 23, and a ping to both management addresses; then `cml_lab.py inspect`; then `labctl.py probe` on both routers; then three answers, each with the line it came from. It changes nothing on any device or in CML. |
-| `run-session.sh` | A whole session with one login: `run-session.sh [name ...]` checks every name and the VPN, asks for the logins once (the routers' SSH login only when `ssh-path` is named), checks the CML login with `cml_lab.py check-login` and the enable password with `labctl.py enable-check`, then runs `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `ssh-path`, `second-platform:<platform>`, `reset`, or `remove-r3` in the order given (by default `probe ospf-deadtimer ibgp bgp-vrf reset`), and ends with a table of each run's exit status, what it means, and where its log is. Before any prompt it also checks the testbed file each named run needs and, for `second-platform:<platform>`, that platform's intent and `expect-*.txt` file exist, can be read, and match (`check_inputs.py`). `reset` and `remove-r3` run `labctl.py reset` and `cml_lab.py remove-r3` with the logins it asked for. It drove the three sessions of 2026-11-21 and the sessions of 2026-12-19 and 2026-12-20. |
+| `run-session.sh` | A whole session with one login: `run-session.sh [name ...]` checks every name and the VPN, asks for the logins once (the routers' SSH login only when `ssh-path` is named), checks the CML login with `cml_lab.py check-login` and the enable password with `labctl.py enable-check`, then runs `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `ssh-path`, `second-platform:<platform>`, `reset`, `remove-r3`, or `enable-retry` in the order given (by default `probe ospf-deadtimer ibgp bgp-vrf reset`), and ends with a table of each run's exit status, what it means, and where its log is. Before any prompt it also checks the testbed file each named run needs and, for `second-platform:<platform>`, that platform's intent and `expect-*.txt` file exist, can be read, and match (`check_inputs.py`). `reset`, `remove-r3`, and `enable-retry` run `labctl.py reset`, `cml_lab.py remove-r3`, and `labctl.py enable-retry` with the logins it asked for. It drove the three sessions of 2026-11-21 and the sessions of 2026-12-19 and 2026-12-20. |
 | `capture.sh` | One capture (`pre`, `post`, or `restored`) for a run driven by hand. |
 | `change.sh` | The planned change by hand: `apply` shuts R1 Ethernet0/1 and `undo` brings it back; `bgp-apply` shuts the R1 peer and `bgp-undo` brings it back; `holdtimer-apply` adds the BGP ACL and `holdtimer-undo` removes it; `deadtimer-apply` adds the OSPF ACL and `deadtimer-undo` removes it; `vrf-apply` shuts R1 Ethernet0/1.100 and `vrf-undo` brings it back; `r3-apply` shuts R1 Ethernet0/3, the link to R3, and `r3-undo` brings it back. |
 | `_lib.sh` | Sourced, not run: what new run scripts share. `lab_init` checks the VPN and the testbed file, asks for each login that is not set (through `lab_vpn_up` and `lab_logins`, which `run-session.sh` uses too) (again until it is not empty, and without `bash -x` printing it; the routers' SSH login too when the testbed names `NCV_SSH_PASS`), sets the capture and report paths (`NCV_STAMP` fixes the stamp), and installs an exit trap that stops a packet capture an early exit left running and then, on every exit, warns if a password value reached the log (`lab_warn_if_log_holds_a_password`, which `run-session.sh` calls too). Then `step`, `ctl`, `cap`, `snap`, `compare`, `lab_reset` (stops the run when `labctl.py reset` fails, naming `run-session.sh reset` as the way to retry it), `cap_start` and `cap_stop`, `expect_exit` and `expect_findings` (which then prints the report's "Not checked by this intent" section through `lab_report_notes`), `lab_tcp` (a 3 s TCP test whose four outcomes are `open`, `refused`, `unreachable (<bash's reason>)`, and `no answer in 3 s`), `lab_takes_no_arguments` (`-h` prints the script's header and exits 0, any other argument exits 2), `lab_testbed_os`, `lab_r3_testbed_fits`, and `lab_second_platform_files` (the R3 testbed and second-platform file checks `run-second-platform.sh` and `run-session.sh` share; the file check runs `check_inputs.py`), `lab_not_reachable` (exit 4: the devices cannot be reached on the path a run tests), and `lab_finish`, which ends a run with exit 0 when every comparison gave its predicted exit and the change comparison its predicted findings, and notes where the file predicts them, and 3 when one did not. The four runs recorded before `_lib.sh` existed keep their own copy, since they reproduce recorded runs. |
@@ -32,7 +32,7 @@ the second-platform run, and `cml_lab.py remove-r3` takes them out again.
 | `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, `expect-second-platform-<platform>.txt` | The predicted findings of each run's next change comparison, one `<policy> <device> <path>` per line, written before any capture exists. A path cannot hold a space, so a finding at a virtual or sham link, whose name holds one, cannot be written here. A line such as `NOTE R1 config +1 -0` predicts one note of the report's "Not checked by this intent" section, here one config line added on R1 that no rule names; `check_findings.py` lists the other forms. A file with one `NOTE` line predicts every note, and a file with none predicts findings only. Every file here holds them but the nxosv9000 one, since no NX-OS capture shows what R3's notes would be. New captures key OSPF neighbors by interface, so each file is its recorded run's prediction with every OSPF path at the interface the intent names (for nxosv9000 and cat8000v, the IOSv run's, with R3's own interface). Each second-platform file also predicts `V_OPER R1 interface.Ethernet0/3.oper_status`, from its intent's status rule: ten findings where the 2026-11-21 and 2026-12-19 runs predicted and gave nine. The 2026-12-20 Catalyst 8000V run predicted and gave the ten. With an IOSv or NX-OS R3 that finding is checked on synthetic snapshots and by replay only. The run script checks its report against its file, and `tests/test_lab_scripts.py` reads the same file to pin the prediction and checks each OSPF line against the intent. A recorded run's prediction stays as made beside its evidence in `fixtures/lab-2026-11-21/`, `fixtures/lab-2026-12-19/`, or `fixtures/lab-2026-12-20/`. |
 | `intent-second-platform-<platform>.yaml` | The intent each platform's next second-platform run reads. For cat8000v it is the intent the 2026-12-20 run read, whose copy stays beside that run's evidence. For iosv it is the recorded run's intent with one line added: `oper_status: up` on R1's Ethernet0/3 rule. The nxosv9000 one is a draft, written from Genie's NX-OS data with no capture to copy from, and names the same status. Each may be corrected before a run, never after one. |
 | `sweep.sh` | `sweep.sh <word> [<word> ...]` searches the repository for sentences a published run may have made false: each word given (the old count word and its ordinal) as a whole word, and a fixed list of phrases, in any case, untracked files included, leaving out `HANDOFF.md`, the SVGs under `docs/artifacts`, and itself. Exit 0 with the hits, or with `no hits`; 2 on bad usage; any other failure of `git grep` passes through. See "Publishing a run", step 11. |
-| `labctl.py` | The lab actions the scripts above call: `setup-ospf`, `shut`, `noshut`, `wait-full`, `wait-gone`, `setup-bgp`, `bgp-shut`, `bgp-noshut`, `wait-bgp-up`, `wait-bgp-down`, `setup-bgp-fast`, `check-hold-time`, `bgp-block`, `bgp-unblock`, `setup-ospf-fast`, `check-dead-time`, `ospf-block`, `ospf-unblock`, `wait-ospf-lost`, `setup-ibgp`, `wait-ibgp-up`, `wait-ibgp-down`, `check-ibgp-hold-time`, `wait-vrf-gone`, `setup-vrf`, `wait-vrf-bgp-up`, `wait-vrf-bgp-down`, `check-vrf-hold-time`, `vrf-shut`, `vrf-noshut`, `setup-r3-link`, `wait-r3-up`, `wait-r3-down`, `r3-shut`, `r3-noshut`, `reset`, which removes what these scripts add from both routers, `probe`, which only reads, and `enable-check`, which asks each router for the enable password by sending disable and then enable and first ran against the lab on 2026-12-20, where R1 and R2 accepted the password. `enable-check` first met a refusal on real routers on 2026-12-21, when the routers refused the enable password in three starts. When a router refuses the enable password, every command says so in one line and exits 1 (see "A whole session with one login"). The R3 commands touch R1 alone: R3 is configured only by the day-0 configuration cml_lab.py gives it when it adds the node. |
+| `labctl.py` | The lab actions the scripts above call: `setup-ospf`, `shut`, `noshut`, `wait-full`, `wait-gone`, `setup-bgp`, `bgp-shut`, `bgp-noshut`, `wait-bgp-up`, `wait-bgp-down`, `setup-bgp-fast`, `check-hold-time`, `bgp-block`, `bgp-unblock`, `setup-ospf-fast`, `check-dead-time`, `ospf-block`, `ospf-unblock`, `wait-ospf-lost`, `setup-ibgp`, `wait-ibgp-up`, `wait-ibgp-down`, `check-ibgp-hold-time`, `wait-vrf-gone`, `setup-vrf`, `wait-vrf-bgp-up`, `wait-vrf-bgp-down`, `check-vrf-hold-time`, `vrf-shut`, `vrf-noshut`, `setup-r3-link`, `wait-r3-up`, `wait-r3-down`, `r3-shut`, `r3-noshut`, `reset`, which removes what these scripts add from both routers, `probe`, which only reads, `enable-retry`, which gives R2 made-up enable passwords on purpose to time a retry (see "What a retry soon after a refusal meets"), and `enable-check`, which asks each router for the enable password by sending disable and then enable and first ran against the lab on 2026-12-20, where R1 and R2 accepted the password. `enable-check` first met a refusal on real routers on 2026-12-21, when the routers refused the enable password in three starts. When a router refuses the enable password, or its console was still at a password prompt from an earlier refusal, every command says so in one line and exits 1 (see "A whole session with one login"). The R3 commands touch R1 alone: R3 is configured only by the day-0 configuration cml_lab.py gives it when it adds the node. |
 | `sanitize_capture.py` | Copies a run's stage directories (`pre/`, `post/`, `restored/`, or the SSH path run's `console/` and `ssh/`: each subdirectory holding a `config.json`) for publishing with passwords, keys, communities, and certificate bodies replaced and `raw/` left out. It exits 2 with its usage when the run holds no stage, and checks the source before it creates anything, so a refused run leaves no half-made destination; a certificate body with no `quit` refuses the run the same way, by line number only. Besides the forms the sandbox routers carried, it knows the IOS, IOS XE, and NX-OS secret forms listed in its docstring, written from Cisco's documentation (the docstring names the two that rest on weaker sources), and under any other keyword it replaces a hash, a type 7 string that holds a letter, a type 6 string that ends in `AAB`, any quoted string after a `7` that stands alone as a word, and a long quoted base64 string after such a `6`. A plaintext secret under a keyword it does not know still passes, as does a type 7 string of digits only there, so read every copy before publishing it. Of those forms only `license udi` has met a capture: on the Catalyst 8000V R3 of 2026-12-19 it removed the serial. The 2026-11-21 NX-OS attempt stopped before any capture. On the IOSv R3 of 2026-11-21 and the Catalyst 8000V R3 of 2026-12-19, its `username ... secret` rule replaced the `username admin` line, and on the Catalyst 8000V R3 its certificate rule removed the body of the `certificate ca 01` under `SLA-TrustPoint`. |
 | `bgp_pcap.py` | Lists the BGP messages in a pcap of the lab link: TCP flags, each message by name, with NOTIFICATION error codes spelled out, and retransmissions. A segment is marked `(retransmission)` when all its payload bytes sit at sequence positions seen before on the same flow (VLAN, addresses, and ports) in the capture and equal the bytes first seen there, also when TCP resent them in a larger segment, and `(retransmission of N of M bytes)` when only some do. A segment with a byte that differs from the one first seen at its position is marked `(overlap: N of M bytes at positions seen before, D of them different, the first at byte K)` instead, where K counts the bytes of the segment's payload from 1. No published capture holds an overlap mark. A SYN or FIN without payload is marked `(retransmission)` when the same one came before at the sequence number it uses, also when it first rode on a segment with payload. A FIN on a segment with payload gets a mark of its own after the payload's: `(FIN seen before)`, or `(new FIN)` when the payload has a mark and the FIN was not seen. No published capture holds such a FIN. It stops with exit 2 at a frame the capture cut short. It reads no IPv4 fragment and ends with a line that counts the fragments of TCP and gives their frame numbers, when there are any. |
 | `link_pcap.py` | One timeline of the OSPF packets and BGP segments in a pcap of the lab link: each OSPF packet by type (a hello's timers, DR, BDR, and neighbor list; a database description's flags; an update's LSA count) and each BGP segment as `bgp_pcap.py` shows it, tagged with its VLAN when it has one. It reads no IPv4 fragment and ends with a line for each of TCP and OSPF that counts its fragments and gives their frame numbers, when there are any. |
@@ -1248,9 +1248,11 @@ hidden prompt in an embedded terminal did not arrive, so each run cost several a
     bash scripts/lab/run-session.sh [name ...]
 
 The names are `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `ssh-path`,
-`second-platform:<platform>`, `reset`, and `remove-r3`. `reset` runs `labctl.py reset` and
-`remove-r3` runs `cml_lab.py remove-r3`, both with the logins the session asked for, since the
-logins last only while a script runs. Run it from the WSL clone
+`second-platform:<platform>`, `reset`, `remove-r3`, and `enable-retry`. `reset` runs
+`labctl.py reset`, `remove-r3` runs `cml_lab.py remove-r3`, and `enable-retry` runs
+`labctl.py enable-retry`, each with the logins the session asked for, since the logins last only
+while a script runs. `enable-retry` is in no default and no run calls it; "What a retry soon
+after a refusal meets" below says what it does. Run it from the WSL clone
 (`~/network-change-validator`), which must be on current `main`, with `testbeds/lab.yaml` in place
 and `testbeds/lab-ssh.yaml` or `testbeds/lab-r3.yaml` copied there when `ssh-path` or
 `second-platform:<platform>` is named. It refuses an unknown name, a platform
@@ -1293,9 +1295,16 @@ refusal as `CredentialsExhaustedError ... ['default']`, the error a wrong CML lo
 so the line is chosen from the console transcript Unicon keeps: after the last `enable` Unicon
 sent, the console showed password prompts and nothing else, the shape of the five refused
 connects of 2026-12-19 (`fixtures/lab-2026-12-19/console-extracts`). The transcript itself is
-never printed, since a device that echoes what is typed would put the password in it. Any other
-failed connect prints the error as before,
-`R1: could not connect: <type>: <message>`, and `reset`, the setups, and the waits now end with
+never printed, since a device that echoes what is typed would put the password in it. One other failed connect has a line of its own, a console
+that was still at a password prompt when it was opened: ``R1: its console was already at a
+password prompt when it was opened, most likely left there by an enable password refused a moment
+ago. This connect never asked for the enable password, so it does not say whether NCV_LAB_PASS is
+right. Wait a minute, then start again.`` It is chosen from the text this connect added to the
+transcript, since Unicon writes every connect of one device into one file: after the console
+server's `Escape character is` line, a `Password:` prompt or a refusal such as `% Bad secrets`
+came before any device prompt. No router has shown that shape yet. It is what a stand-in console
+gave, made up from what IOS documents (`tests/ios_console.py`). Any other failed connect prints
+the error as before, `R1: could not connect: <type>: <message>`, and `reset`, the setups, and the waits now end with
 that line and exit 1 instead of a traceback. The message is Unicon's own text, and the
 transcript rule does not cover it: on a mock it ran to a second line that quoted the output of
 a connect-time command. The password scan is what watches it. Every script that sources
@@ -1384,9 +1393,51 @@ a connect right after a refusal met the password prompt and failed, whatever pas
 given. The length of the wait rests on R1 and R2: about 46 to 48 s after a refusal each console
 was back at its plain user prompt, and no shorter wait was tried that day. Neither rests on a
 start that worked. No start on 2026-12-21 had its enable password accepted, so the check does
-not show that a start after a refusal works, a minute later or sooner. If a start soon after a
-refusal fails with the generic line and one of the two errors above, that is what the mocks did:
-wait and start again.
+not show that a start after a refusal works, a minute later or sooner. On 2026-12-22, in a new
+reservation, one did: R1 and R2 refused the enable password in the start of 19:37:55 and accepted
+it in the start of 19:40:04, about two minutes after R1's refusal. If a start soon after a refusal
+finds a console still at a password prompt, as the mocks did, it prints the line above that says
+so: wait and start again.
+
+### What a retry soon after a refusal meets
+
+Two things are still not known: whether a right enable password is accepted right after a refused
+one, and what a start sooner than 46 s after a refusal meets. `enable-retry` is there to settle
+both. It has run only on the stand-in console, so nothing here says what a router does.
+
+    bash scripts/lab/run-session.sh probe enable-retry
+
+Name it last, since it refuses R2 a password on purpose. It works on R2 alone, which the runs
+change least. First it asks R2 for the typed enable password, and stops when that is refused.
+Then, three times, it sends `disable`, `enable`, and two made-up answers, leaves the third
+`Password:` prompt open as Unicon does when it has no more passwords, and closes the connection.
+It then connects with the right password. The first try comes 0, 20, and 40 s after a refusal, a
+different wait each time. When that try fails it tries again at once, and for the last time 60 s
+after the refusal. It prints one line for each try. On the stand-in console the first round read:
+
+    R2: the enable password was accepted; now made-up ones are sent on purpose, 3 times
+    R2: refusal 1 of 3: two made-up passwords refused; the right one is tried 0 s later
+    R2: 0 s after the refusal: not accepted: its console was still at a password prompt (UniconAuthenticationError)
+    R2: 3 s after the refusal: accepted
+
+The seconds are when the try began; the connect itself takes a few more. A try that is not
+accepted ends in one of three ways: `not accepted`, when the console was still at a password
+prompt; `refused`, when it asked for the enable password and did not take it; and `no answer`,
+for anything else. The error's type follows in brackets, never its message. Exit 0 means that
+every round ended with the right password accepted, whatever the first tries met: the lines are
+the result, so read them. When R2 does not take the right password again, or the made-up answers
+do not go as expected, it says so, stops, and exits 1. It sends no configuration, prints no
+password, and leaves R2 at its enable prompt when it exits 0.
+
+It takes about 2 minutes on top of the session's login checks: 80 to 90 s on the stand-in, and
+each connect to a router takes a few seconds more. It can take about 4 when every round needs its
+last try. A session that names it alone adds about half a minute for the enable check. It gives R2
+wrong answers: six made-up ones, and one more in each round whose first try finds the prompt still
+open, because Unicon's Return on opening is an empty answer there. That made eight on the
+stand-in. When the console shows `Password:` again on opening, Unicon types the CML password there
+too. Three rounds were chosen to keep that number small. Ctrl-C closes the connection and does not
+wait, so the console may be left at the open prompt; R1 and R2 were free again 46 to 48 s after a
+refusal on 2026-12-21.
 
 The order a first session should use:
 
@@ -1425,7 +1476,7 @@ its log is:
 
 | Exit | Meaning in the table |
 |---|---|
-| 0 | every comparison gave the predicted exit and the change comparison gave exactly the predicted findings (for `probe`: it finished, read its three answers; for `ssh-path`: both comparisons gave exit 0; for `reset`: it sent what R1 and R2 needed; for `remove-r3`: R3 and its link are out of the lab, or were not there) |
+| 0 | every comparison gave the predicted exit and the change comparison gave exactly the predicted findings (for `probe`: it finished, read its three answers; for `ssh-path`: both comparisons gave exit 0; for `reset`: it sent what R1 and R2 needed; for `remove-r3`: R3 and its link are out of the lab, or were not there; for `enable-retry`: R2 took the right enable password again after each refusal) |
 | 3 | ran to the end, but a comparison, the findings, or the notes differed from the prediction: read the report |
 | 1 | stopped early, shown with where it stopped: the last `== ` line of its log before what the run's exit trap adds, the steps that stop a packet capture left running and the password warning (for `probe`: the CML login, a console connection, or the enable password failed; it ran to its end, so no line says where it stopped) |
 | 2 | could not start |
@@ -1433,8 +1484,9 @@ its log is:
 | `interrupted` | Ctrl-C during that run |
 | anything else | unexpected (N) |
 
-For `reset` and `remove-r3`, any exit but 0, Ctrl-C included, reads `labctl.py reset failed (N)`
-or `cml_lab.py remove-r3 failed (N)`, and their output is in the session log.
+For `reset`, `remove-r3`, and `enable-retry`, any exit but 0, Ctrl-C included, reads
+`labctl.py reset failed (N)`, `cml_lab.py remove-r3 failed (N)`, or
+`labctl.py enable-retry failed (N)`, and their output is in the session log.
 
 The session exits 0 only when every named run exited 0, 3 when it ran every name but one did not,
 1 when it stopped before the last name, 2 when it could not start, and 130 on Ctrl-C. No log line
