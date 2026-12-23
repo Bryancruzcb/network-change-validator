@@ -1,0 +1,168 @@
+# Extract of a Unicon console transcript: the connect, Unicon's own marker lines, and the two
+# connect-time commands. Device output of other commands is left out. Login values, and
+# whatever follows a password prompt, are masked.
+2026-12-22 23:32:29,373: %UNICON-INFO: +++ R2 logfile /tmp/R2-cli-20261222T233229373.log +++
+2026-12-22 23:32:29,373: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+<hidden>@10.10.20.161's password: <hidden>
+2026-12-22 23:32:29,535: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new <hidden>@10.10.20.161 "open /default-lab/R2/0", id: 135442443356784 +++
+2026-12-22 23:32:29,535: %UNICON-INFO: connection to R2
+Connecting to console for R2
+Connected to CML terminalserver.
+Escape character is '^]'.
+R2#
+2026-12-22 23:32:32,548: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-22 23:32:32,725: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-22 23:32:32,726: %UNICON-INFO: Learned hostname(s): 'R2'.
+R2#
+2026-12-22 23:32:33,084: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show version | include operating mode' +++
+show version | include operating mode
+R2#
+2026-12-22 23:32:33,355: %UNICON-INFO: +++ initializing handle +++
+2026-12-22 23:32:33,356: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-22 23:32:33,528: %UNICON-INFO: Learned hostname(s): 'R2'.
+2026-12-22 23:32:33,655: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R2#
+2026-12-22 23:32:33,951: %UNICON-ERROR: Could not learn the os version
+2026-12-22 23:32:34,086: %UNICON-INFO: +++ R2 with via 'cli': disable +++
+disable
+R2>
+2026-12-22 23:32:34,444: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+Password: <hidden>
+R2#
+enable
+R2#
+2026-12-22 23:32:35,040: %UNICON-INFO: +++ R2 with via 'cli': disable +++
+disable
+R2>
+enable
+Password: <hidden>
+Password: <hidden>
+Password: <hidden>
+<hidden>@10.10.20.161's password: <hidden>
+2026-12-22 23:32:35,939: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new <hidden>@10.10.20.161 "open /default-lab/R2/0", id: 135442460376336 +++
+2026-12-22 23:32:35,939: %UNICON-INFO: connection to R2
+Connecting to console for R2
+Connected to CML terminalserver.
+Escape character is '^]'.
+% Bad passwords
+R2>
+<hidden>@10.10.20.161's password: <hidden>
+2026-12-22 23:32:39,159: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new <hidden>@10.10.20.161 "open /default-lab/R2/0", id: 135442460375328 +++
+2026-12-22 23:32:39,159: %UNICON-INFO: connection to R2
+Connecting to console for R2
+Connected to CML terminalserver.
+Escape character is '^]'.
+R2>
+2026-12-22 23:32:42,181: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-22 23:32:42,182: %UNICON-INFO: Learned hostname(s): 'R2'.
+R2>
+2026-12-22 23:32:42,317: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+Password: <hidden>
+R2#
+enable
+R2#
+2026-12-22 23:32:42,728: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show version | include operating mode' +++
+show version | include operating mode
+R2#
+2026-12-22 23:32:42,923: %UNICON-INFO: +++ initializing handle +++
+2026-12-22 23:32:42,923: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-22 23:32:42,999: %UNICON-INFO: Learned hostname(s): 'R2'.
+2026-12-22 23:32:43,128: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R2#
+2026-12-22 23:32:43,319: %UNICON-ERROR: Could not learn the os version
+2026-12-22 23:32:43,452: %UNICON-INFO: +++ R2 with via 'cli': disable +++
+disable
+R2>
+enable
+Password: <hidden>
+Password: <hidden>
+Password: <hidden>
+<hidden>@10.10.20.161's password: <hidden>
+2026-12-22 23:33:04,264: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new <hidden>@10.10.20.161 "open /default-lab/R2/0", id: 135442375650736 +++
+2026-12-22 23:33:04,265: %UNICON-INFO: connection to R2
+Connecting to console for R2
+Connected to CML terminalserver.
+Escape character is '^]'.
+% Bad passwords
+R2>
+<hidden>@10.10.20.161's password: <hidden>
+2026-12-22 23:33:07,433: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new <hidden>@10.10.20.161 "open /default-lab/R2/0", id: 135442375650928 +++
+2026-12-22 23:33:07,433: %UNICON-INFO: connection to R2
+Connecting to console for R2
+Connected to CML terminalserver.
+Escape character is '^]'.
+R2>
+2026-12-22 23:33:10,457: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-22 23:33:10,458: %UNICON-INFO: Learned hostname(s): 'R2'.
+R2>
+2026-12-22 23:33:10,635: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+Password: <hidden>
+R2#
+enable
+R2#
+2026-12-22 23:33:11,351: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show version | include operating mode' +++
+show version | include operating mode
+R2#
+2026-12-22 23:33:11,642: %UNICON-INFO: +++ initializing handle +++
+2026-12-22 23:33:11,642: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-22 23:33:11,817: %UNICON-INFO: Learned hostname(s): 'R2'.
+2026-12-22 23:33:11,944: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R2#
+2026-12-22 23:33:12,240: %UNICON-ERROR: Could not learn the os version
+2026-12-22 23:33:12,376: %UNICON-INFO: +++ R2 with via 'cli': disable +++
+disable
+R2>
+enable
+Password: <hidden>
+Password: <hidden>
+Password: <hidden>
+<hidden>@10.10.20.161's password: <hidden>
+2026-12-22 23:33:53,471: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new <hidden>@10.10.20.161 "open /default-lab/R2/0", id: 135442460363616 +++
+2026-12-22 23:33:53,471: %UNICON-INFO: connection to R2
+Connecting to console for R2
+Connected to CML terminalserver.
+Escape character is '^]'.
+R2>
+2026-12-22 23:33:56,490: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-22 23:33:56,491: %UNICON-INFO: Learned hostname(s): 'R2'.
+R2>
+2026-12-22 23:33:56,691: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+Password: <hidden>
+R2#
+enable
+R2#
+2026-12-22 23:33:57,199: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show version | include operating mode' +++
+show version | include operating mode
+R2#
+2026-12-22 23:33:57,390: %UNICON-INFO: +++ initializing handle +++
+2026-12-22 23:33:57,390: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-22 23:33:57,470: %UNICON-INFO: Learned hostname(s): 'R2'.
+2026-12-22 23:33:57,604: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R2#
+2026-12-22 23:33:57,896: %UNICON-ERROR: Could not learn the os version

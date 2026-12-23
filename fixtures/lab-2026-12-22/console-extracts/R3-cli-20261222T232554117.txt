@@ -1,0 +1,80 @@
+# Extract of a Unicon console transcript: the connect, Unicon's own marker lines, and the two
+# connect-time commands. Device output of other commands is left out. Login values, and
+# whatever follows a password prompt, are masked.
+2026-12-22 23:25:54,117: %UNICON-INFO: +++ R3 logfile /tmp/R3-cli-20261222T232554117.log +++
+2026-12-22 23:25:54,117: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+<hidden>@10.10.20.161's password: <hidden>
+2026-12-22 23:25:54,247: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new <hidden>@10.10.20.161 "open /default-lab/R3/0", id: 125703812092976 +++
+2026-12-22 23:25:54,247: %UNICON-INFO: connection to R3
+Connecting to console for R3
+Connected to CML terminalserver.
+Escape character is '^]'.
+R3#
+2026-12-22 23:25:57,287: %UNICON-INFO: +++ R3 with via 'cli': enable +++
+enable
+R3#
+2026-12-22 23:25:57,341: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-22 23:25:57,343: %UNICON-INFO: Learned hostname(s): 'R3'.
+2026-12-22 23:25:57,343: %UNICON-INFO: +++ initializing handle +++
+2026-12-22 23:25:57,343: %UNICON-INFO: +++ R3 with via 'cli': enable +++
+enable
+R3#
+2026-12-22 23:25:57,438: %UNICON-INFO: Learned hostname(s): 'R3'.
+2026-12-22 23:25:57,569: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show install summary' +++
+show install summary
+[ R0 ] Installed Package(s) Information:
+State (St): I - Inactive, U - Activated & Uncommitted,
+            C - Activated & Committed, D - Deactivated & Uncommitted
+--------------------------------------------------------------------------------
+Type  St   Filename/Version
+--------------------------------------------------------------------------------
+IMG   C    17.15.01a.0.193
+--------------------------------------------------------------------------------
+Auto abort timer: inactive
+--------------------------------------------------------------------------------
+R3#
+2026-12-22 23:25:58,458: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf' +++
+2026-12-22 23:25:59,014: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip protocols' +++
+2026-12-22 23:25:59,410: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show running-config | section router ospf 1' +++
+2026-12-22 23:25:59,811: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf mpls ldp interface' +++
+2026-12-22 23:26:00,111: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf mpls traffic-eng link' +++
+2026-12-22 23:26:00,417: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show running-config | section router ospf 1' +++
+2026-12-22 23:26:00,823: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf database router' +++
+2026-12-22 23:26:01,332: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf database network' +++
+2026-12-22 23:26:01,818: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf database external' +++
+2026-12-22 23:26:02,117: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf database summary' +++
+2026-12-22 23:26:02,433: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf database opaque-area' +++
+2026-12-22 23:26:02,733: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf virtual-links' +++
+2026-12-22 23:26:03,032: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf interface' +++
+2026-12-22 23:26:03,447: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show running-config | section router ospf 1' +++
+2026-12-22 23:26:03,839: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show running-config | section router ospf 1' +++
+2026-12-22 23:26:04,245: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf neighbor detail' +++
+2026-12-22 23:26:04,548: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf interface GigabitEthernet1' +++
+2026-12-22 23:26:04,949: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show running-config | section router ospf 1' +++
+2026-12-22 23:26:05,355: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip ospf sham-links' +++
+2026-12-22 23:26:05,752: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all summary' +++
+2026-12-22 23:26:06,059: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip bgp template peer-session' +++
+2026-12-22 23:26:06,366: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip bgp template peer-policy' +++
+2026-12-22 23:26:06,766: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show vrf detail | inc \(VRF' +++
+2026-12-22 23:26:07,059: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all cluster-ids' +++
+2026-12-22 23:26:07,369: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip bgp all dampening parameters' +++
+2026-12-22 23:26:07,668: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all neighbors' +++
+2026-12-22 23:26:08,820: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all neighbors 10.1.3.1 policy' +++
+2026-12-22 23:26:09,178: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all' +++
+2026-12-22 23:26:09,491: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all detail' +++
+2026-12-22 23:26:10,038: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all neighbors 10.1.3.1 advertised-routes' +++
+2026-12-22 23:26:10,403: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all neighbors | i BGP neighbor' +++
+2026-12-22 23:26:10,802: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all neighbors 10.1.3.1 routes' +++
+2026-12-22 23:26:11,199: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all neighbors | i BGP neighbor' +++
+2026-12-22 23:26:11,506: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all neighbors 10.1.3.1 received-routes' +++
+2026-12-22 23:26:11,804: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show bgp all neighbors | i BGP neighbor' +++
+2026-12-22 23:26:12,122: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show vrf detail' +++
+2026-12-22 23:26:12,510: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip route vrf NCV-MGMT' +++
+2026-12-22 23:26:12,813: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip route' +++
+2026-12-22 23:26:13,310: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ipv6 route' +++
+2026-12-22 23:26:13,642: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show vrf' +++
+2026-12-22 23:26:14,052: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show interfaces' +++
+2026-12-22 23:26:15,063: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show interfaces accounting' +++
+2026-12-22 23:26:15,440: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ip interface' +++
+2026-12-22 23:26:16,458: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show ipv6 interface' +++
+2026-12-22 23:26:16,868: %UNICON-INFO: +++ R3 with via 'cli': executing command 'show running-config' +++

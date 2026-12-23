@@ -26,6 +26,7 @@ What this session adds:
 - The first capture `ncv` made over SSH.
 - The first captures around a link that CML stopped. Both ends still read `up`.
 - The first check of a run's `NOTE` lines and reasons against the report the run had just written.
+- The first look at what a connect sooner than 46 s after a refused enable password meets on a router.
 
 ## The predictions
 
@@ -226,6 +227,40 @@ was its first start on real routers. The admin-state run gave the same three fin
 the same two reasons, with exits 0, 1, and 0. Its captures are not published and it is not counted as a
 run here: it repeated a run an hour old, and its result was known.
 
+## The console extracts
+
+The session's exit trap kept a masked extract of each of its 55 console transcripts
+(`scripts/lab/keep_transcripts.py`). Three are published in `console-extracts/`, 326 lines in all, because
+the notes rest a claim on each:
+
+| File | What it is |
+|---|---|
+| `R2-cli-20261222T233229373.txt` | `enable-retry`'s six connects to R2 |
+| `R3-cli-20261222T232554117.txt` | `r3-ssh`'s capture over the console |
+| `R3-cli-20261222T232628891.txt` | `r3-ssh`'s capture over SSH |
+
+The first line of each file calls it a console transcript. That is the script's fixed text, and the third
+file is a login over SSH.
+
+Every line of the three was read before they were added. They are as the script wrote them: login values,
+and whatever follows a password prompt, read `<hidden>`, and what the captures' commands printed is left
+out. The name `admin` in the SSH one is the user the day-0 configuration makes.
+
+What they show:
+
+- In each of three rounds `enable-retry` sent R2 `enable` and two made-up passwords, and left the third
+  `Password:` prompt open. A connect opened at once, and one opened 20 s later, met `% Bad passwords` and
+  then `R2>`. The extract shows no keystroke between, and `labctl.py` had sent nothing. Most likely the
+  Return that Unicon sends to a silent console was the third wrong answer, and it ended the prompt. The
+  connect about 3 s after each of those found `R2>`, and the right password was accepted. In the third
+  round the first connect came 40 s later. It found `R2>` at once, and the password was accepted.
+- So an open prompt was still there after 20 s on R2 and was gone after 40 s. Nothing shows when it ended
+  or what R2 printed then.
+- Over SSH, R3 asked `(admin@10.10.20.190) Password:` once and gave `R3#`. `enable` asked for nothing. Both
+  captures sent the same 46 commands in the same order.
+
+`tests/test_console_extracts.py` holds these claims, the masks, and one checksum of the three files.
+
 ## What was sanitized
 
 `scripts/lab/sanitize_capture.py` made these copies on 2026-12-23, in the lab clone at `3bf2320`. The script
@@ -259,6 +294,8 @@ new rule. The `raw/` directory the collector writes is not included. No packet c
   shown here.
 - `enabled` `false` was seen only on interfaces whose config holds `shutdown`. The word `deleted` was not
   seen, and no record held `null`.
+- What a console does soon after a refusal is one router's behavior on one evening: R2, in three rounds. R1
+  and R3 were not tried.
 - One stopped link, between an IOL router and a Catalyst 8000V, in CML 2.7.2.
 - ncv saw results, not causes, and there is no packet capture. A restored comparison with 0 findings does
   not mean an identical lab, and `link-stop` has no restored capture.

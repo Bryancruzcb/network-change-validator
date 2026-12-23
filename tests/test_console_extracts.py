@@ -1,7 +1,9 @@
-"""The console extracts of the 2026-12-19 session, `fixtures/lab-2026-12-19/console-extracts`: which
-files are published and unchanged, that no secret is in them, and what the notes say they show.
-Which step made each connect is read from the table in SOURCE.md, and each row's name is held to
-what its files show, so the table is tested too."""
+"""The published console extracts: all of the 2026-12-19 session's
+(`fixtures/lab-2026-12-19/console-extracts`) and three of the 2026-12-22 session's
+(`fixtures/lab-2026-12-22/console-extracts`). Which files are published and unchanged, that no secret
+is in them, and what the notes say they show. For 2026-12-19, which step made each connect is read
+from the table in SOURCE.md, and each row's name is held to what its files show, so the table is
+tested too. The 2026-12-22 tests are at the end."""
 
 from __future__ import annotations
 
@@ -263,3 +265,105 @@ def test_ncv_read_r1_about_a_minute_after_the_shutdown_and_r3_about_two(extracts
             for command in ("show ip ospf neighbor detail", "show bgp all neighbors")
         ]
     assert (read["R1"], read["R3"]) == ([55, 59], [129, 132])
+
+
+# Three extracts of the 2026-12-22 session, as scripts/lab/keep_transcripts.py wrote them. The session
+# kept 55. These are the ones the notes rest a claim on.
+LAB_1222 = ("fixtures", "lab-2026-12-22")
+RETRY = "R2-cli-20261222T233229373.txt"
+CONSOLE = "R3-cli-20261222T232554117.txt"
+SSH = "R3-cli-20261222T232628891.txt"
+CHECKSUM_1222 = "7b6786e0053422fcf016b621eb8d1e7e66497efcbd6fd1f4a71c5775966fd804"
+
+
+@pytest.fixture(scope="module")
+def kept(pytestconfig):
+    folder = pytestconfig.rootpath.joinpath(*LAB_1222, "console-extracts")
+    names = sorted(path.name for path in folder.iterdir())
+    return {name: folder.joinpath(name).read_bytes().decode("ascii") for name in names}
+
+
+def test_the_2026_12_22_extracts_are_the_three_that_were_read_and_keep_their_bytes(kept):
+    assert list(kept) == [RETRY, CONSOLE, SSH]
+    texts = kept.values()
+    assert all("\r" not in text and text.endswith("\n") and "\n\n" not in text for text in texts)
+    assert (sum(text.count("\n") for text in texts), sum(map(len, texts))) == (326, 21287)
+    assert _sha256("".join(f"{_sha256(text)}  {name}\n" for name, text in kept.items())) == CHECKSUM_1222
+
+
+def test_the_2026_12_22_extracts_hold_no_login_value_and_nothing_the_sanitizer_would_remove(root, kept):
+    """Every password prompt is masked. What follows one is another prompt, a refusal, or a line of
+    Unicon's. R3's user, admin, is a name the scripts give it and no login that was typed."""
+    header = _load_script(root, "keep_transcripts.py").HEADER
+    sanitize = _load_script(root, "sanitize_capture.py").sanitize
+    prompt = re.compile(
+        r"(<hidden>@10\.10\.20\.161's password|\(admin@10\.10\.20\.190\) Password|Password): <hidden>"
+    )
+    after = re.compile(
+        r"Password: <hidden>|<hidden>@10\.10\.20\.161's password: <hidden>|R[23]#|\S+ \S+: %UNICON-.*"
+    )
+    for name, text in kept.items():
+        assert text.startswith(header) and sanitize(text) == (text, 0, 0), name
+        for line, following in pairwise(text.removeprefix(header).split("\n")):
+            if "password:" in line.lower():
+                assert prompt.fullmatch(line) and after.fullmatch(following), (name, following)
+
+
+def _connects(text):
+    """The text of each connect in an extract, from the line that names its ssh command."""
+    return re.split(r"^(?=.*connection to spawn: )", text, flags=re.MULTILINE)[1:]
+
+
+def _when(line):
+    return datetime.strptime(line[:23], "%Y-%m-%d %H:%M:%S,%f")
+
+
+def test_a_try_0_or_20_s_after_a_refusal_met_the_open_prompt_and_the_next_connect_did_not(root, kept):
+    """enable-retry's six connects to R2, all in one transcript. The first try 0 s and 20 s after a
+    refusal met `% Bad passwords` and then the user prompt. Most likely Unicon's Return on opening was
+    the third wrong answer; the extract shows no keystroke. The next connect, about 3 s later, and the
+    one 40 s after the third refusal found the plain user prompt, and their `enable` was accepted."""
+    asking = _load_script(root, "labctl.py").console_was_asking
+    connects = _connects(kept[RETRY])
+    assert [asking(text) for text in connects] == [False, True, False, True, False, False]
+    shown = [text.split("Escape character is '^]'.\n", 1)[1].split("\n") for text in connects]
+    assert [lines[0] for lines in shown] == ["R2#", "% Bad passwords", "R2>", "% Bad passwords", "R2>", "R2>"]
+    assert [lines[1] for lines in (shown[1], shown[3])] == ["R2>", "R2>"]
+    assert ["\nenable\nPassword: <hidden>\nR2#\n" in text for text in connects] == [
+        True,
+        False,
+        True,
+        False,
+        True,
+        True,
+    ]
+    # each round sends `disable`, `enable`, and two made-up answers, and leaves the third prompt open
+    refusals = kept[RETRY].count("disable\nR2>\nenable\n" + "Password: <hidden>\n" * 3)
+    assert refusals == 3
+    opened = [_when(text) for text in connects]
+    disabled = [
+        _when(text[text.rindex("\n", 0, text.rindex(": disable +++")) + 1 :])
+        for text in (connects[0], connects[2], connects[4])
+    ]
+    waits = [
+        round((opened[after] - sent).total_seconds()) for sent, after in zip(disabled, (1, 3, 5), strict=True)
+    ]
+    assert waits == [1, 21, 41]
+    assert [round((opened[n + 1] - opened[n]).total_seconds()) for n in (1, 3)] == [3, 3]
+
+
+def test_ncv_read_r3_over_ssh_with_the_commands_it_sent_over_the_console(kept):
+    """One connect each. The SSH one logged in as the user the day-0 configuration made and found the
+    enable prompt, so `enable` asked for no password. Both sent the same commands in the same order."""
+    (console,), (ssh,) = _connects(kept[CONSOLE]), _connects(kept[SSH])
+    assert (
+        'ssh -tt -o StrictHostKeyChecking=accept-new <hidden>@10.10.20.161 "open /default-lab/R3/0"'
+        in console
+    )
+    assert "ssh -l admin 10.10.20.190 -p 22 " in ssh and "10.10.20.161" not in kept[SSH]
+    assert "\n(admin@10.10.20.190) Password: <hidden>\nR3#\n" in ssh
+    assert "\nPassword: " not in console + ssh
+    commands = [command for _, command in _commands(ssh)]
+    assert commands == [command for _, command in _commands(console)]
+    assert (len(commands), commands[0], commands[-1]) == (46, "show install summary", "show running-config")
+    assert OPERATING_MODE not in commands
