@@ -384,7 +384,8 @@ def _code_piece(piece: str, cell: bool) -> str:
     """One long run of backticks as an HTML element, or the text beside one as a Markdown code span.
     The fence is one backtick longer than the longest run inside. A space pads each side when the
     piece starts or ends with a backtick or a space, since Markdown drops one space from each end of
-    a code span that holds more than spaces. In a table cell each `|` gets a backslash, since a table
+    a code span that holds more than spaces. A space there is U+0020 alone, so a piece of other white
+    space between two spaces is padded too. In a table cell each `|` gets a backslash, since a table
     splits its cells before it reads code spans. No other escape is needed: a code span reads
     backslashes and entities as they are."""
     if _LONG_RUN.fullmatch(piece):

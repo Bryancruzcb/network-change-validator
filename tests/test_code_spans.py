@@ -85,7 +85,6 @@ WRITER_VALUES = [
     f"`{'`' * 32} {'`' * 33}",
     f"a {'`' * 40}  b`",
     f"{'`' * 40} | {'`' * 40}",
-    f"{'`' * 40} \u00a0 {'`' * 40}",
     f"a|{'`' * 1000}\\",
     f"&#96;{'`' * 33}</code>",
     "a|b",
@@ -158,6 +157,26 @@ def test_a_long_run_at_the_start_of_a_line_opens_no_html_block(value):
         assert block in {token.type for token in tokens}
         (inline,) = (token for token in tokens if token.type == "inline")
         assert _inline(inline)[-1] == ("code", value)
+
+
+# CommonMark drops one space from each end of a code span unless the span holds only spaces, and a
+# space there is U+0020 and no other white space. markdown-it-py 4.4.0 reads it so, and GitHub's
+# Markdown API did on 2026-12-22. markdown-it-py 4.2.0 takes any white space for a space, so it reads
+# a span of white space that is not all U+0020 with the writer's two padding spaces still in it.
+SPACE_IS_U0020 = PARSER.parseInline("` \u00a0 `")[0].children[0].content == "\u00a0"
+
+
+@pytest.mark.parametrize("between", [" \u00a0 ", "\u00a0 ", " \u00a0", " \u2003 ", " \u3000"])
+def test_white_space_beside_a_long_run_is_padded_for_a_parser_that_reads_as_commonmark_says(between):
+    """Only beside a long run can a code span start or end with a space, since the ends of a whole
+    value are trimmed. The writer pads for CommonMark's rule. Where the parser has the other rule,
+    this holds what it then reads, so the comment above stays a measured one."""
+    run = "`" * 40
+    read = between if SPACE_IS_U0020 else f" {between} "
+    item = f"- {ncv_report._code(run + between + run, blank='(blank)')}\n"
+    table = f"| h |\n|---|\n| {ncv_report._code(run + between + run, blank='(blank)', cell=True)} |\n"
+    assert _children(item) == [[("code", run + read + run)]]
+    assert _children(table) == [[("text", "h")], [("code", run + read + run)]]
 
 
 @pytest.mark.parametrize("value", BLANK_VALUES)
