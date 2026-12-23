@@ -117,5 +117,8 @@ The repository is public, so a pull request can come from a stranger.
   worked as written, and the last step passed the example. On a later one that touches no change
   folder (#47), it passed and said it had nothing to check. That was read in the runs' logs; how
   GitHub shows the summary was not looked at.
-- Not tried: a run on GitHub that fails, a call from another repository, and a pull request from a
-  fork.
+- A run on GitHub that fails, on 2026-12-23, on a pull request made for that and closed unmerged
+  (#54). Of its two made-up folders one broke nine rules and one held a snapshot that is not valid
+  JSON. The check failed with exit 2, named the first with its count of findings, and named the
+  second with the file and the reason.
+- Not tried: a call from another repository, and a pull request from a fork.

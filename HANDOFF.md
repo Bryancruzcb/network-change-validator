@@ -33,30 +33,36 @@ the enable password in three starts, the first refusal `enable-check` has met on
 routers (PR #39). The ideas that were left are triaged at the end of "Open". What is left is under
 "Open", and most of it waits for a lab.
 
-**Step 14 so far (2026-12-22, evening).** Merged, each after the three CI jobs passed on the exact
-commit and both suites passed: the 2026-12-19 console extracts and three comments (PR #41), the
-change-check workflow (PR #42), the pcap items (PR #43), predictions that cover the notes and the
-checks before a login (PR #44), the admin state and capture times (PR #45), report values in parts
-(PR #46), and the lab helpers (PR #47). List 2 is done. List 4 is done but for the guard's
-sentences for the 2026-12-20 connects, dropped because that session's transcripts are gone (looked
-for twice on 2026-12-22). There are 3658 tests. The commit hashes inside the notes of PRs #42 and
-#44 to #47 are those of the branch before its last rebase, so most are not on `main`; the merged
-heads are `5ac82aa` (#42), `2b6db91` (#43), `db3b8a7` (#44), `60b8bf4` (#45), `d582da9` (#46), and
-`1f2c613` (#47).
+**Step 14 so far (2026-12-23, early morning).** Merged, each after the three CI jobs passed on the
+exact commit and both suites passed: the 2026-12-19 console extracts and three comments (PR #41),
+the change-check workflow (#42), the pcap items (#43), predictions that cover the notes and the
+checks before a login (#44), the admin state and capture times (#45), report values in parts
+(#46), the lab helpers (#47), Nokia SR Linux (#49), the README's demo, summary, and write-up
+(#50), the SR Linux admin state and capture times (#51), the session's three new runs (#52), the
+guard's held return (#53), and the SR Linux run's reasons (#55). PR #54 was a throwaway that was
+closed: it gave the change-check workflow a folder that breaks nine rules and one it cannot read,
+and the run on GitHub failed and named both (run 51281476776). There are 4148 tests. The commit
+hashes inside the notes of these PRs are often those of a branch before its last rebase, so most
+are not on `main`.
+
+Of step 14: list 1 is done but for item (f), NX-OS. List 2 is done. List 3 is done but for the
+always-on sandbox. List 4 is done but for the guard's sentences for the 2026-12-20 connects,
+dropped because that session's transcripts are gone.
+
+Run, and not yet published: the lab session of 2026-12-22, 23:07 to 23:34 PT, on `main` at
+`ae886dd`. `run-session.sh probe admin-state second-platform:cat8000v r3-ssh link-stop remove-r3
+reset enable-retry` ended with exit 0 in all eight steps, and every prediction held, reasons and
+notes included. It holds ncv's first capture over SSH. Its captures are in the WSL lab clone,
+`captures/*-20261222-2307-*`. A short session at 23:49, `probe admin-state` on `7f8dc2c`, was the
+first on real routers with PR #53's change to the connect, and gave the same result. And the first
+recorded SR Linux run, `captures/srlinux-20261223-0004`, on `3bf2320`, exit 0, with its 13
+findings, 3 notes, and 2 reasons as predicted.
 
 Being built on local branches, each with a worktree in `%USERPROFILE%\git\ncv-worktrees\<name>`
-and a test clone in WSL at `~/ncv-wt/<name>`: `wip/lab-runs` (the next session's runs:
-`admin-state`, `r3-ssh`, `link-stop`), `wip/readme` (items (a), (b), and (g)), `wip/srlinux`
-(item (c), Nokia SR Linux), and `wip/guard-load` (why a mock device under load gets one return at
-a refused prompt). Not started: the always-on sandbox run of item (f). Cisco counts an always-on
-sandbox as a reservation and allows one at a time, so it waits until the CML reservation is over.
-
-The lab: Bryan reserved the "Cisco Modeling Labs" sandbox on 2026-12-22. It ends on 2026-12-24 at
-19:11 PT. That evening he ran `run-session.sh probe` three times. At 19:37 R1 and R2 refused the
-enable password he typed. At 19:39 the CML login was not accepted (HTTP 403). At 19:40 both
-routers accepted the password, filled in from the saved capture without being shown, and the probe
-exited 0: port 22 refused on both management addresses, R1 `Ethernet0/3` free, and the three R3
-images present. He runs the session once `wip/lab-runs` is merged and the lab clone is pulled.
+and a test clone in WSL at `~/ncv-wt/<name>`: `wip/publish` (the lab session's evidence; the SR
+Linux run's comes after it) and `wip/always-on` (two capture-only runs on Cisco's always-on
+sandboxes). Cisco counts an always-on sandbox as a reservation and allows one at a time, so that
+run waits until the CML reservation, which ends on 2026-12-24 at 19:11 PT, is over or ended early.
 
 **Where things stood before step 14.** `main` held PRs #25 to #40 (2026-12-19 to 2026-12-22): OSPF neighbors
 keyed by interface, retransmission marks in the pcap summaries, the Catalyst 8000V evidence, the
@@ -2997,6 +3003,203 @@ Then read the lines of `enable-retry`, the packet line of `add-r3`, and the sess
 
 Paradigm: FP for `scripts/lab`, with calculations apart from the actions.
 
+### PR #49, a second router brand, Nokia SR Linux
+
+`ncv snapshot --srlinux devices.yaml` now reads a Nokia SR Linux lab. It writes the same five section files as `--testbed`, so the rules and the report did not change. The point is to show that the rules are not tied to Cisco. It needs no pyATS and no new dependency.
+
+**What it does.** `src/ncv/srlinux.py` asks each router six questions over HTTPS JSON-RPC: version, OSPF, BGP, routes, interfaces, and the running configuration. All six are in one table, and a test fails if anything else goes over the wire. It needs `--i-am-in-a-lab`. The login comes from `NCV_SRL_USER` and `NCV_SRL_PASS` only. The certificate and the host name are always checked, with no option to skip that. One failed question fails the capture, and nothing is published. `docs/LIVE.md` has the field table and what is left out.
+
+**The lab.** `scripts/lab/srlinux` holds two SR Linux 26.7.2 containers with OSPF and BGP, a run script, an intent, and a prediction: 13 findings and 3 notes. containerlab runs from its own image, so nothing is installed in WSL. Both images are pinned by tag and digest.
+
+**The sanitizer** (its own commit) now removes hashes marked with a word, such as `$aes1$`, and the body of PEM blocks. A PEM block with no end refuses the copy. Every published configuration still comes out unchanged.
+
+**How it was checked.** The whole script was rehearsed three times on 2026-12-22, on live containers. The first rehearsal gave the 13 predicted findings and then exited 3: after the port was enabled again, srl2 counted one received packet with an error, and the intent allowed none. The port was then disabled and enabled ten more times, and neither router counted another. The intent now allows up to 10 such packets and still no CRC error, and a test holds both limits against the saved answer. The second rehearsal exited 0. The third ran on commit fcc2e55, after the review put the branch on top of the newer `main` and added the notes: 0 findings, then 13 findings and 3 notes as predicted, then 0, exit 0 in 160 s, lowest free memory 2279 MB, nothing left behind. After it only docs and comments changed. That is one stray packet in 15 such port changes, counting the two rehearsals of the draft, and its cause is not known. In all three rehearsals each router gave the same time for its last configuration change before and after every capture. 29 faults planted in scratch copies were all caught (22 by the builder, 7 by the review). The real TLS test ran in WSL, and on Windows with OpenSSL 4.0.1. Both suites pass on 51f9d26: Windows 3555 passed and 298 skipped, WSL 3853 passed.
+
+**What the review changed.** It rebased the branch onto `main` 5855173, so the builder's commits are now fea8647 and 9bb1c95, and it added four commits. 46fddfc fixes the sanitizer's count for a line that holds one whole PEM block and the start of another. 36f2fb0 adds the three notes to `expect-srlinux.txt`: `NOTE srl1 config +1 -0`, `NOTE srl1 status ethernet-1/1.0 up down`, and `NOTE srl2 status ethernet-1/1.0 up down`. 969fdb3 says in the docs what an SR Linux capture does not store yet. 51f9d26 records the third rehearsal and words "no recorded run" so `sweep.sh` finds it.
+
+**No run is recorded.** The answers in `tests/data/srlinux-26.7.2` are development data from the first rehearsal, and `SOURCE.md` says so.
+
+**Also fixed.** `ncv snapshot --testbed ""` gives an error message. It used to end in a traceback.
+
+**What stays open.**
+
+- The recorded run, from merged `main`, with the intent and the expect file as merged. Set the login with the two `read` lines in `scripts/lab/srlinux/README.md`. Hold both suite slots (`~/ncv-wt/lock` and `~/ncv-wt/lock2`) or run when no suite is running: the two routers take about 4000 MB. Publish under `fixtures/srlinux-<day>/`, not `fixtures/lab-<day>/`, after reading the sanitized copy line by line. containerlab puts the public SSH keys of the home folder into the router's configuration, and a key can end in a user and PC name. Run from its image it found none in the three rehearsals.
+- A recorded run makes these sentences false, and `scripts/lab/sweep.sh` finds each by "no recorded run": the SR Linux bullet in `README.md`, "SR Linux has no recorded run" in `docs/LIVE.md`, the bullet in "What not to say" in `docs/EXPLAIN.md`, "no recorded run yet" in `scripts/lab/README.md`, "This lab has no recorded run yet" in `scripts/lab/srlinux/README.md`, and the header of `expect-srlinux.txt`. Three more in `docs/EXPLAIN.md` and the README stop being true too: that the report's interface note never listed an interface in a lab session, that `V_OPER` gave one finding in one live run, and that every interface that went down was one an operator shut (srl2's port goes down because the far end was shut).
+- Before the recorded run, in a small PR of its own: map SR Linux's `admin-state` to `enabled`, and write the capture times into `SOURCE.json`, as `main` does for `--testbed`. This branch does neither. The test data already holds `admin-state` and `oper-down-reason` for every port. Read the `V_OPER` wording first: "administratively down or deleted" is what Genie's IOS parser folds together, not SR Linux. When that lands, two sentences become false: "A `--srlinux` capture does not have it yet either" in `README.md`, and the first bullet under "What it leaves out" in `docs/LIVE.md`.
+- Not seen on a device: a static route, a second network instance with OSPF or BGP, one router id on two links, a multi-area adjacency, and a login that can only read. A checkout under `/mnt/c` was not tried either.
+
+Paradigm: FP. The mapping is calculations over data, and the HTTPS call, the files, and the environment are actions at the edge (FP-01, FP-02, FP-03, FP-11).
+
+### PR #50, the top of the README
+
+Bryan approved three items for a reader with a minute or two: an animated demo at the top of the README, a short plain summary above the long text, and one page on the run whose ten predicted findings all matched. They are (a), (b), and (g) of list 1 in step 14. No lab was used. Nothing under `src/` changed, and there is no new dependency. The branch is PR #50's branch, two commits, `7bc9f18` (the change) and `515574f` (the review's fixes), on `main` at `51f9d26`.
+
+The SR Linux change merged first, so the branch was rebased onto it. `README.md` conflicted in two places, and nothing else did. At the top, this side was taken: the three bullets are gone, and what the "Live (optional)" bullet said of SR Linux stays in SR Linux's own sentence under "Optional live path and limitations". Under "Tests use synthetic data ...", SR Linux's three lines on its tests were kept, and the sentence that counted the runs day by day was dropped. The animation's bytes did not change. The summary says nothing of SR Linux, because it has no recorded run.
+
+What changed.
+
+- `docs/artifacts/demo-animation.svg` is the README's first picture. `scripts/render_artifacts.py` runs the offline demo's two commands, each as a process of its own in an empty folder with copies of the inputs. It draws what they printed, their exit codes, and the findings of the first one's `report.json`. The typing, the pauses, and the headings are staged. The picture says so, and so does `docs/artifacts/SOURCE.md` under "The animation".
+- Nothing leaves the picture once it is there, so its last frame holds all of it. One loop lasts 40 seconds, and the full picture stands for the last 20. A reader who asks for reduced motion gets that last frame, still.
+- "In one minute" in the README says what ncv is, why it is useful, what is proven, and what it is not. Every limit the old top gave is still in the README. The six links to the recorded days moved to the live-lab section, and the sentence that counted the runs day by day is gone, because the table lists them by date.
+- `docs/PREDICTED-RUN.md` tells the 2026-12-20 run to a reader who is not a network engineer. It says the run was not a blind test: nine of the ten findings had come back the evening before, and a replay had shown the tenth. Its first command reads the repository's history, and the page says so.
+- `docs/EXPLAIN.md` gained two things not to say: that the animation is a screen recording, and that the ten findings were a blind prediction.
+
+What a later run must update, and the test that says so.
+
+- The run count in the summary, and the sentence on the eight runs whose findings were merged before they ran: `test_the_readme_and_explain_count_runs_configs_and_r3s_as_the_fixtures_hold_them`. The eight-run sentence names a closed range of days, so a new run leaves it true. The test also reads each of those days' `SOURCE.md` for the prediction having been merged first. Since the review it also fails when the README counts its runs in a third place. The README counts them twice, in the summary and at the start of the live-lab section, and each is held.
+- `README_SENTENCES` in `tests/test_artifacts.py` holds what the README says of every run at once. It has five entries: "Each run made one change ...", "The live evidence comes from one simulated lab ...", "every lab run, with its report" in the summary's list, the lab chart's alternative text, and "Still one simulated lab ...". Its test reads every `SOURCE.json` under `fixtures/`, whatever the folder is called, and replays every run. The reviewed plan did not have this test.
+- The first recorded SR Linux run, under `fixtures/srlinux-<day>/`, fails that test on purpose. `scripts/lab/srlinux/README.md`, "Publishing a run", now says so. "The live evidence comes from one simulated lab" is then false and must be rewritten, and the test must be given the new run by hand. That each run made one change, and that all runs come from one lab, are facts a person rereads. The test only stops until that is done.
+
+How it was checked. The builder's new tests failed before the code and docs were written. The suites pass on `515574f` with 3570 passed and 298 skipped on Windows, and 3868 passed in WSL, 15 tests more than `main`. The picture came out byte for byte the same on Windows (Python 3.11) and in WSL (3.12), and before the last rebase in a build under Python 3.10 (SHA-256 starts `3d0576102deb7f36`). One thing was broken at a time in scratch copies, 37 breaks in all, and each was caught. The review planted eight of them. Six passed the builder's tests and fail now: an error line from a demo command, an answer shown before its command was typed out, typing that starts late, a third count of the runs, and a reworded "every lab run" in two places. The animation was watched in Chromium at README width, on a light and a dark page, with the headers GitHub sends for an SVG, moving and with reduced motion. The added lines hold no login value.
+
+Tried and dropped. A GIF of the same animation was 50 KB against 12 KB, needed a font and an encoder, could not have the same bytes on every platform, and always moves. SMIL, SVG's own animation, cannot read a reader's reduced-motion setting, so the file uses CSS. A cover that slid to the right to show the typing stuck out of the terminal box, so it shrinks instead.
+
+Three traps. Playwright's `reducedMotion` option does not reach an SVG inside an `<img>`: it shows the moving picture, which looks like a failure and is not one. Start Chromium with `--force-prefers-reduced-motion`. A copy made with `git archive` on this Windows clone gets CR LF endings and fails eight tests of `tests/test_live_unicon.py` in WSL for that reason alone. Use `git -c core.autocrlf=false archive`, or a clone. And a screenshot taken a set time after the page was asked for can be 2 seconds behind the loop on a busy PC. To see an exact moment, open the SVG as a page of its own and set every animation's `currentTime` through the debugger, as `exact.cjs` in the review's scratch folder does.
+
+What stays open.
+
+- Nobody has seen the animation on GitHub's own page yet. That it plays there is inferred from GitHub's headers. After the push, open the branch's README in light and dark and watch one loop.
+- It was not tried in Firefox or Safari. A viewer that runs no CSS shows the full last frame.
+- On a phone the picture's text is about 5 px high. A tap opens it, and the alternative text and the "Offline demo" section carry the same content. The loop has no pause button.
+- `test_the_predicted_run_page_dates_each_commit_as_git_does` skips on CI, whose clone is shallow. It ran on Windows and in WSL.
+- The test count in "Start here" and the line on branches being built are the main session's to update: `main` has 3853 tests, and this branch 3868.
+
+### PR #51, SR Linux admin state and capture times
+
+An SR Linux capture now holds the two facts a `--testbed` capture has held since PR #45. They went in before the first recorded SR Linux run, because the collector is fixed once a run is recorded. The branch is PR #51's branch at `0342744`, three commits on `51f9d26`. The third is the review's and changes one test only.
+
+**The admin state.** SR Linux's `admin-state` is stored as `enabled` beside `oper_status`, for each port and each subinterface. `disable` is `false` and `enable` is `true`. On the saved development answers, srl1's port that the change disabled reads `false`, and srl2's port, which only lost its link, reads `true`. So the two `V_OPER` reasons of that comparison end differently: "marks it administratively down or deleted" on srl1 and "does not mark it administratively down" on srl2.
+
+A subinterface is the exception. It keeps `enable` when its port is disabled. It then answers `enable`, `down`, `port-down`, which is exactly what the far end's subinterface answers after a lost link. `true` would make an interface that an operator's change took down look like one that lost its link, and `false` would claim a mark SR Linux did not give. So a subinterface that reads `enable` under a port that does not is `null`, and a `V_OPER` reason for it leaves the admin state out. A subinterface that is disabled itself is `false`. This was checked on two live containers with the routers' own CLI, in all four combinations of port and subinterface.
+
+A record with no `admin-state` gives `null`. A word other than the two fails the capture, since Nokia's model has only these two. Neither was seen. `false` on a port does not prove that somebody shut it: a port the configuration does not name reads `disable` too. `docs/LIVE.md` says all of this under "What each field means".
+
+**The wording.** The `false` ending was reread, as PR #45's notes asked. "Deleted" is a state of IOS and IOS XE only. The words stay the same for every collector, as decided, and `policy.py` did not change. The README and `docs/LIVE.md` say where "deleted" comes from. The item "By its plan, the SR Linux branch's collector writes neither fact" under PR #45 is done.
+
+**The capture times.** `SOURCE.json` ends with `captured`, in the same shape as a `--testbed` capture's. `start` is read just before a router's first question and `end` when its configuration is back. The two functions behind it, `utc_now` and `capture_times`, moved from `live.py` to `snapshot.py`, so nothing is written twice and neither collector loads the other. What `live.py` writes did not change, and `tests/test_live.py` passes untouched.
+
+**How it was checked.** Both suites pass on `0342744`: 3586 passed and 298 skipped on Windows, 3884 passed in WSL with Genie and Unicon. That is 31 tests more than before: 26 in `tests/test_srlinux.py`, 2 in `tests/test_srlinux_lab.py`, 2 in `tests/test_cli.py`, and 1 in `tests/test_lab_scripts.py`. Five older tests that compare whole records or the whole `SOURCE.json` now expect the new fields. Merged with `main` at `515574f` in a scratch clone, the Windows suite passes with 3601. The added lines hold no login value.
+
+Faults were planted in copies of the source, never in the real files. The builder planted twenty. Nineteen failed a test. The other, a clock with no time zone, gives the same output and is no fault. The review planted fourteen more, and each failed a test. A fifteenth passed: one more key written into the record of a port that is enabled and down. One of the five older tests had stopped comparing whole records and read three fields only. The third commit makes it compare both whole records again, each with its own admin state, and the same copy now fails it.
+
+**What the review read again.** The two quoted descriptions of `admin-state` and its two-word type, in the model of the pinned image, with no network and no lab started. The description of the port's leaf goes on with a sentence about optical transceivers, and the docs quote its first sentence. The model's default is `enable`, and a port the configuration does not name still answers `disable`, so the docs rest that on the answers. The rehearsal's captures and log, with `check_rehearsal.py`: no bad line. The two `WHY` lines below, on the rehearsal's report. The merges with `main`, PR #53's branch, and PR #52's branch.
+
+**The rehearsal.** The whole lab script ran once more on live containers, on 2026-12-22 at 22:21, with commit `7b339e8`. It was one try, with stamp `rehearsal4`. It exited 0 in 125 s: 0 findings, then the 13 predicted findings and the 3 predicted notes, then 0. The two reasons ended as predicted, and all three stages held `captured` for both routers. Each router gave the same time for its last configuration change before and after every capture. Both ports counted 0 for `in_errors` and `crc` in all three stages. All 61 ports and all 4 subinterfaces of both routers gave an `admin-state` each time. Nothing was left behind. This is development and not a recorded run, and the docs say so. They now count four rehearsals of the script and one stray error packet in 16 port changes. No code changed after `7b339e8`, so the rehearsal stands for the head's collector. The captures are in the WSL clone's ignored folder and nothing from them was published.
+
+**Tried and dropped.** The saved answers in `tests/data/srlinux-26.7.2` were not refreshed, because no request changed and they already hold both words. `oper-down-reason` is not read, since the task was the admin state. It stays in the raw answer, and the docs name it. The rule for a subinterface was not carried up to a port under a disabled LAG or line card, because no device showed one.
+
+**Open.**
+
+  `WHY V_OPER srl1 interface.ethernet-1/1.oper_status ethernet-1/1 must be up, is down; the post snapshot marks it administratively down or deleted`
+
+  `WHY V_OPER srl2 interface.ethernet-1/1.oper_status ethernet-1/1 must be up, is down; the post snapshot does not mark it administratively down`
+
+  Both were tried on the rehearsal's own report with that branch's checker at `6ca76eb`, by the builder and again in the review. It exits 0 and prints a second line, `2 reasons, word for word as predicted`. With one word of a line changed, it names the line as missing. The test `test_the_change_gives_the_predicted_findings_and_notes_and_no_other` compares the checker's whole output, so add that line there. In `scripts/lab/srlinux/README.md`, replace the two sentences that say the script does not check a reason.
+- The branch sits on `51f9d26` and `main` is at `515574f`. `main` takes fast-forwards, so bring the branch onto `main` first. The merge has no conflict.
+- Four files hold sentences with "No recorded run" that `NOT_YET_CAPTURED` in `tests/test_lab_scripts.py` names. The next recorded run of either collector makes the two in `docs/LIVE.md` false. The others wait for a `V_OPER` from a recorded capture that holds the field.
+- `README.md` and `docs/EXPLAIN.md` still say that a listed interface in the report's note has been seen only by replay. The SR Linux rehearsals listed `ethernet-1/1.0` there. The sentences are about recorded evidence and were left. Reread them when the SR Linux run is published.
+- Not seen on a device: an answer with no `admin-state`, a third word, a LAG, a breakout port, and a disabled line card.
+- The recorded SR Linux run itself. It is meant to be the first run that shows both endings of a `V_OPER` reason.
+
+Paradigm: FP. `_enabled`, `_interface`, and `capture_times` are calculations over data. The clock is an action passed in at the edge (FP-01, FP-02, FP-03, FP-11).
+
+### PR #52, the runs for the next lab session
+
+Three new lab runs, their predictions, and the one command that runs them. Nothing here has run on a device. The reservation ends on 2026-12-24 at 19:11 PT. There are five commits: one for each run, so that an earlier one can merge without a later one, one for the session, and one with the review's fixes, which touches all parts. The branch sits on PR #47's branch (1f2c613), so that one merges first.
+
+The command, from the WSL lab clone on merged `main`, with the VPN up:
+
+    bash scripts/lab/run-session.sh probe admin-state second-platform:cat8000v r3-ssh link-stop remove-r3 reset enable-retry
+
+About 29 minutes when everything goes as predicted; plan 40. By step: the login and enable checks 0.6, `probe` 0.8, `admin-state` 6 (estimate), `second-platform:cat8000v` 11.5 and up to 1 more, `r3-ssh` 1.5 (estimate), `link-stop` 6 (estimate), `remove-r3` 0.1, `reset` 0.6, `enable-retry` 2 (estimate, at most 4). When time is short, leave `link-stop` out: about 23 minutes. The shortest useful start is `probe admin-state enable-retry`, about 10 minutes and no R3. Cleanup alone is `remove-r3 reset enable-retry`, about 4 minutes. `scripts/lab/README.md`, "The next session", gives why the order is this one and which lines of which log to read first. The lab should hold no R3 at the start: `add-r3` gives an R3 it finds no management link, and `r3-ssh` would then stop at its first step. The topology saved on 2026-12-22 holds none. If one is there, name `remove-r3` right after `probe`.
+
+**`admin-state`.** R1 gets a GRE tunnel, Tunnel100, from its Ethernet0/0 to 1.1.1.2, and the run then shuts R1 Ethernet0/1 and nothing else. Ethernet0/1's connected route is the tunnel's only route to its destination. So one capture should hold an interface the operator shut and a tunnel nobody shut, both down. The tunnel is a GRE tunnel that lost its route to its destination and not a failed link: R2 has no end for it and no packet crosses it. `labctl.py` gains `setup-tunnel`, `wait-tunnel-up`, and `wait-tunnel-down`, and `reset` removes Tunnel100. The run ends with a reset of its own.
+
+**`WHY` lines.** Those two findings differ only in how the reason ends, and `check_findings.py` compared the policy, the device, and the path. An expect file can now hold `WHY <policy> <device> <path> <reason>`, word for word, for a finding the same file predicts. A file with none gives the output it gave before. Only `expect-admin-state.txt` has any. The second-platform files must not get them while their published captures hold no `enabled`. A run's verdict lines and the session table's row for exit 3 now name reasons too.
+
+**`r3-ssh`.** `cml_lab.py add-r3 cat8000v` now adds a management interface in vrf NCV-MGMT, 10.10.20.190, and last an SSH host key to R3's day-0 configuration. It links that interface to the lowest free port of the lab's management switch. It pings the address first. Whatever goes wrong with that link is said in one line and never stops `add-r3`. IOSv's and NX-OS's configurations are unchanged. `run-r3-ssh.sh` captures R3 through the console server and then over SSH, and its result is `compare_captures.py`'s exit. The two testbeds, `testbeds/r3-console.yaml` and `testbeds/r3-ssh.yaml`, are committed and need no copy. Exit 4 is a result: port 22 is closed, with one line for a refusal (the key line did not take) and one for no answer (R3 is not up, or its address, its link, or the route back did not take).
+
+**`link-stop`, optional.** CML stops the R1-R3 link and no router gets a command. Cisco's CML 2.7 page on IOL nodes says that a stopped link does not take the interface down, so eight adjacency and route findings are predicted and no interface that is down. That page speaks for R1's end only. The header of `expect-link-stop.txt` names the two other outcomes with the exact lines each would give. Either one exits 3 and is a result. Once the stop has been asked for, every way out starts the link again, Ctrl-C included.
+
+**What the plan had wrong or left out.**
+
+- The plan's `r3-ssh` would have typed R3's password at whatever machine holds 10.10.20.190 when `add-r3` had found the address taken. It now asks CML first, with the new read-only `cml_lab.py r3-management`, whether R3 has its management link, and stops with exit 1 when it has not. A machine that answers no ping would still be missed. CML shows the link of an R3 that never booted too, so the no-answer line still names an R3 that is not up.
+- `stop-r3-link` and `start-r3-link` read the link's state for up to 15 s, not once, since CML's own client waits after both calls.
+- The session's estimates were counted again from the recorded logs: `admin-state` 6 minutes and not 5.5, `r3-ssh` 1.5 and not 2, `link-stop` 6 and not 5.
+- The session's hint to go on said that the next run's reset clears what a stopped run left. Two runs now have no reset, so it says that the next `labctl.py reset` does.
+- The review found five small things and fixed them in the last commit: verdict lines that left reasons out, the no-answer line's missing cause, the two shorter starts with no test, the README's silence on an R3 left in the lab, and a testbed comment that said the enable credential would help a login that lands in user mode. R3's day-0 configuration sets no enable password, so it would not.
+
+**How it was checked.** Tests were written first. `admin-state` is rehearsed on the published 2026-09-12 captures with a made-up tunnel, `link-stop` on captures built from the 2026-12-20 ones in all three outcomes, and `r3-ssh` with one published capture standing in for both paths (`tests/built_captures.py`, `tests/test_next_runs.py`). `tests/test_lab_lib.py` reads the session's command out of the README and runs it with only the lab replaced: one start, each login typed once, every call in order. It does the same for the command without `link-stop`, the shortest start, and the cleanup. Two more cases have R3 never come up, with and without its management link, and the last three names still run. Another runs `admin-state` on a capture whose tunnel reads shut: exit 3, both reasons in the log. Genie's parser was given made-up tunnel text, and Unicon 26.8 connected through both R3 testbeds behind a made-up `ssh`. Each of the first three commits passes the whole suite alone. The builder broke sixteen copies of the scripts and the review twenty-five more, one change each, and a test caught every one. `management_port` gives `unmanaged-switch-0 port9` on the topology the probe saved on 2026-12-22. The added lines hold no login value. Suites on the head, 1ce6307: Windows 3507 passed and 336 skipped, WSL 3843 passed.
+
+**Tried and dropped.** Turning SSH on at R1 and R2: a key is not in a running config, so `reset` could not see it. A stopped CML link, a stopped R3, or a shut far end as the second case of `admin-state`: each should leave, or has left, the interface up.
+
+**Open until the session.** Whether R1's image takes the tunnel lines and what `show interfaces` prints for a tunnel that is down. Whether IOS XE 17.15.1 takes the key line from the day-0 configuration. The chance is put at about four in five, on documents (vrnetlab's C8000V and a published CML bootstrap for 17.7) and a stand-in, not on a test on a device. Whether .190 is free and routed. What a stopped CML link does to a Catalyst 8000V's port, and that CML calls the state `STOPPED`. The sentences that say a run has not run are held to `sweep.sh` by tests, so publishing step 11 finds them. Do not run the test suite in WSL while the session runs: it writes transcripts named like the lab's into `/tmp`. The always-on sandbox run is not part of this.
+
+Paradigm: FP. The new decisions are calculations; connecting, HTTP, ping, and waiting stay in the commands and the shell.
+
+### PR #53, the return Unicon presses before the guard sees a prompt
+
+On 2026-12-22, while WSL was very busy, 3 to 12 tests of the connect guard failed in a run. Each refusal was right, but a return had been typed at the mock device.
+
+That return is the known limit. Unicon 26.8 waits for a console's first output for `TRANSITION_WAIT` (2 seconds) plus a fifth of `connection_timeout`, which is 14 seconds in those tests, and then presses return. A mock device that starts later gets the return before it has shown its prompt. With every mock device started 16 seconds late on a quiet PC, 13 of a sample of 16 tests failed that way.
+
+The deliberate delays also showed a case the guard did miss. After a console server's `Escape character is` line Unicon waits for the output to go quiet, then presses return up to seven times, and it does not ask the guard. On a stand-in console a ROMMON prompt shown 1.1 to 1.5 seconds after that line got one return, and an NX-OS POAP question at the end of six seconds of boot output got seven. CML's console server prints that line on every connect. Unicon's mock devices do not, so this is not what failed on the busy PC.
+
+What changed:
+
+- `connect_for_capture` adds the guard's patterns for the device's `os` to the Unicon setting `ESCAPE_CHAR_PROMPT_PATTERN`, which names the output at which Unicon presses no return at that step. Unicon's own value, or the testbed's, is kept and comes first. The guard then refuses the prompt with nothing typed. A testbed value the guard's patterns cannot follow, one under the flag `(?x)`, stays as it is: with the rows behind it, it was no pattern any more and Unicon would have raised.
+- The testbeds in `tests/test_live_unicon.py` make Unicon wait five minutes for a first output. The tests still ask for not one byte typed.
+- `docs/LIVE.md`, "What the guard does not stop", gives each return Unicon can press before a prompt is on the screen, with the measured times. It had said "somewhere between 10 and 25 seconds", and that nothing is sent when the prompt is already on the screen, which was not always true.
+
+How it was checked, all offline:
+
+- The end-to-end test of the held return does not depend on timing. It wraps Unicon's wait at that step: the console shows its prompt once Unicon is there, and Unicon looks with the prompt on the screen. It fails on a copy of `live.py` without the setting, with one return typed after the prompt was shown, and passes now, also with the console 0 to 6 seconds late on purpose. The builder's first form printed the prompt 1.2 seconds after the escape line. With the fix in place, a script 0.36 to 0.38 seconds late failed it with that same return, so it was rewritten in review.
+- Another test runs Unicon's own step at every example output the guard refuses.
+- With the mock devices 16 seconds late, the same 16 tests pass. With four rows taken out of a copy of the guard, their four tests still fail.
+- A healthy stand-in behind CML's three lines got the same keys in the same time with the old and the new code, on `iosxe`, `nxos` and `ios`. Three rows hold a healthy console that is silent until a return, behind those lines, with prompt recovery off; one is on `iosxe`. On a copy that held every return they fail. With prompt recovery on, two of them had passed on that copy after a minute, because prompt recovery's return stood in. A test that needs no Unicon holds that the pattern finds nothing in a console server's lines alone, with blank lines, a syslog line, or a healthy prompt below.
+- Both suites pass, also on the branch merged into `main` at `ae886dd` (4146 tests in WSL). The added lines hold no login value.
+
+Tried and dropped:
+
+- Refusing a silent console instead. In all 29 console extracts of 2026-12-19 the router showed one prompt after the escape line and Unicon went on about 3.0 seconds after it started `ssh`. A stand-in that prints nothing until a return behaves the same way, so R1, R2 and R3 were most likely silent until Unicon's return. The extracts do not show the return itself. Refusing would have failed those captures.
+- Waiting longer before the return. An idle router prints nothing however long ncv waits.
+- Allowing one return in the mock tests. At `Enable the SNMP port?` a broken guard types exactly that.
+
+What stays open:
+
+- A device that sits quietly at a guarded prompt behind the CML console server still gets one return before ncv refuses it. At a question with a default in brackets, that takes the default, as the question reads.
+- When Unicon reads CML's `Connected to CML terminalserver.` line before the escape line has arrived, it presses return at once. The setting does not hold that return.
+- At a ROMMON or mode prompt with a blank line below it, which the guard does not refuse, the return is now held. The connect waits for `connection_timeout`. Then, with prompt recovery on, it gets one return and the refusal; with it off, Unicon's own `failed to connect` and no keystroke. Before, it got a return and the refusal in about 3 seconds. Measured again in review at a timeout of 20: 20.2 to 20.9 seconds, against 2.8 to 3.6 before.
+- A mock device that stays alive and prints nothing now holds its test for about seven minutes, and no runner has a timeout. One that exits still fails at once.
+- The two rows of a console that has printed nothing at all keep prompt recovery on, because the tap drops a return typed before it has started. They would also pass if Unicon's first return never came.
+
+For the next lab session: this change has met no real device. In the transcripts the session makes anyway, R1, R2 and R3 should still connect in about 3 seconds with one prompt after the escape line. A testbed cannot switch the setting off, and a PR here lands as one commit, so there is no commit to revert for the connect change alone. To switch it off, change one line of `connect_for_capture` in `src/ncv/live.py`: `unicons_held_return = _unicons_held_return()` becomes `unicons_held_return = None`. A copy with that line connected healthy stand-ins with the same keys in the same time. The tests of the setting then fail, as they should: five in `tests/test_live.py`, and in `tests/test_live_unicon.py` the two end-to-end rows and the three rows of Unicon's own step.
+
+Places in HANDOFF.md to update:
+
+- "Current state", the PR #18 bullet: "(a console that prints nothing still gets one return)". Point to `docs/LIVE.md`, "What the guard does not stop", for when and how many.
+- "Open": "The guard also cannot stop the return Unicon presses on a console that prints nothing". Still true. Add that the return after the escape line is now held where a guarded prompt is already on the screen, and point to the same place.
+- "Invariants", after the `operating_mode` sentence: `connect_for_capture` also adds the guard's rows to Unicon's `ESCAPE_CHAR_PROMPT_PATTERN`; without that, Unicon presses return at a guarded prompt that comes up while it waits after the console server's escape line.
+- The note on the first WSL run of `d10322b` says a slow mock device makes Unicon's prompt recovery press return. It is Unicon's wait for a first output, not prompt recovery.
+
+Keep: the return itself, since the real consoles most likely needed it; `TRANSITION_WAIT` high and "nothing typed" in the mock tests; prompt recovery off in the rows behind a console server's lines, so that no later return can stand in; and no inline flag at the start of a guard row and no numbered back-reference in one, since each row is also a part of the longer pattern.
+
+### PR #55, the two status reasons of the SR Linux run
+
+**What changed.** `scripts/lab/srlinux/expect-srlinux.txt` now predicts the reasons of its two `V_OPER` findings word for word, in two `WHY` lines. The run disables srl1's port `ethernet-1/1`, so that reason ends "the post snapshot marks it administratively down or deleted". srl2's port only loses its link, so that reason ends "the post snapshot does not mark it administratively down". The lab's README and the header of `run-srlinux.sh` say that the run checks the reasons too. No command in the script changed. In `scripts/lab/README.md`, the sentence that only the admin-state file holds `WHY` lines now says "of the files here", and the next sentence names `NOTE` lines where it said "them".
+
+**Why.** Before this, the script compared findings by rule, router, and path only. A run whose two endings were swapped would have exited 0. The prediction may be corrected before a recorded run and never after one, so the lines had to come first.
+
+**Where the words come from.** They were not typed. A replay of the answers in `tests/data/srlinux-26.7.2` through `ncv diff` gave both lines, and the review's own replay gave the same two. Those answers are development data. The change report of the fourth rehearsal (`srlinux-rehearsal4-change/report.json`, in the WSL clone of the srl-state branch) holds the same two reasons, but the lines were added after it, so no rehearsal was checked against them. The expect file and the README say so.
+
+**How it was checked.** `tests/test_srlinux_lab.py` holds the file's `WHY` lines to the reasons the replay gives. It also wants `2 reasons, word for word as predicted` from the checker and from the whole script, which runs under bash with a stand-in `docker`. `check_inputs.py` accepts the intent and the new file. The review added two tests, 29 in that file now. One runs the whole script from a copy whose expect file has the two endings swapped: exit 3, two `missing: WHY` and two `unexpected: WHY` lines in the output and the log, and the lab still destroyed. No test of this script ended with exit 3 before, and a scratch copy of the script that ends with `exit 0` in place of `lab_finish` fails only this test. The other holds the sentence in `scripts/lab/README.md` to the files. In scratch runs, a file without `WHY` lines exits 0 and reads no reason, one differing reason gives one pair of lines and exit 3, and a `WHY` line for a router the file does not predict, and one that starts with `why`, are each refused with exit 2 before `docker` is called. Both suites pass on the committed head, 75772a8: 3729 passed and 357 skipped on Windows, 4086 passed in WSL.
+
+**Tried and dropped.** Nothing. The builder had left the swapped-endings run of the whole script out of the tests, because `tests/test_check_findings.py` has that case for the checker. The review added it, because nothing held this script to exit 3.
+
+**Open.** The SR Linux lab has no recorded run. The first one should be made from merged `main` with this file as merged. If it ends a reason another way it exits 3: record that, and do not change the file afterwards. The README of the lab still says "No recorded run has shown either ending yet.", and `NOT_YET_CAPTURED` in `tests/test_lab_scripts.py` holds that sentence. It speaks of every recorded run, so publishing the admin-state run makes it false too, not only an SR Linux run. Two lines may conflict with the publish branch: that sentence's line in `scripts/lab/srlinux/README.md`, whose end this branch changed, and the expect-file row of the table in `scripts/lab/README.md`. In both, keep this branch's words about `WHY` lines and take the other branch's edits around them.
+
+Paradigm: FP. No code unit changed: the prediction is data, and check_findings.py reads it as it is.
+
 ## Test count
 
 **1800 tests.** The 50 that existed at `11ee5bd` all survive the reorganization, plus
@@ -3350,7 +3553,7 @@ error, and the dangling link. In `tests/test_second_reading.py` and `tests/test_
 `tests/test_lab_evidence.py`, 1: the usage examples held to the run count, the tables from 2
 to 20, and the scripts' new lines by their text. That made 2964.
 
-PRs #41 to #47 add 694, which makes 3658. Each PR's note above says which tests it brought.
+PRs #41 to #55 add 1184, which makes 4148. Each PR's note above says which tests it brought.
 
 ## Verify
 
@@ -3358,8 +3561,8 @@ PRs #41 to #47 add 694, which makes 3658. Each PR's note above says which tests 
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # on Windows: 3380 passed, 278 skipped;
-                                       # with the lab extra installed, in WSL: 3658 passed
+python3 -m pytest                      # on Windows: 3770 passed, 378 skipped;
+                                       # with the lab extra installed, in WSL: 4148 passed
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
