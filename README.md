@@ -677,7 +677,8 @@ What the lab evidence covers, and what it does not:
   on ports 22 and 23 over the VPN. On 2026-12-19, in a new reservation, they answered ping and
   port 23 and refused port 22. On 2026-12-20, in the same reservation, the probe read the
   same. Each time the routers reported SSH disabled with no host keys, so the SSH run was not
-  started.
+  started. The r3-ssh run has not run either: it is prepared to capture a third router over SSH, one
+  the lab scripts build with SSH on ([scripts/lab](scripts/lab/README.md)).
 
 ## Development
 

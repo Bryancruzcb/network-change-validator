@@ -46,6 +46,8 @@
 #   ssh-path                    run-ssh-path.sh: only once the probe says port 22 answers
 #   second-platform:<platform>  run-second-platform.sh <platform>: only once the probe says R1
 #                               Ethernet0/3 is free and the platform has an image
+#   r3-ssh                      run-r3-ssh.sh: right after second-platform:cat8000v, whose R3 it
+#                               captures over SSH. It has not run in a lab
 #   reset                       labctl.py reset on R1 and R2; R3 stays (remove-r3 takes it out)
 #   remove-r3                   cml_lab.py remove-r3: R3 and its link out of the lab; between two
 #                               second-platform runs, since add-r3 refuses an R3 of another platform
@@ -57,8 +59,9 @@
 # beyond the three logins the earlier runs used. ssh-path and second-platform are named on
 # purpose, because each needs something the probe has to confirm first.
 #
-# A run that fails does not stop the session: every run script starts with labctl.py reset, so
-# the next one starts clean. Two things do stop it, because every later run would fail the same
+# A run that fails does not stop the session: every run script but run-r3-ssh.sh starts with
+# labctl.py reset, so the next one starts clean. r3-ssh uses what second-platform left, resets
+# nothing, and says so when there is nothing to use. Two things do stop it, because every later run would fail the same
 # way: a run that could not start (exit 2: the VPN dropped, a testbed file or a login is
 # missing) and a probe that failed (the CML login, a console connection, or the enable
 # password). It then prints the names still to run as a ready command; Ctrl-C prints the table
@@ -90,12 +93,13 @@ usage() {
   cat >&2 <<'EOF'
 usage: run-session.sh [name ...]
 names: probe, ospf-deadtimer, ibgp, bgp-vrf, admin-state, ssh-path,
-  second-platform:<platform>, reset, remove-r3, enable-retry
+  second-platform:<platform>, r3-ssh, reset, remove-r3, enable-retry
   with no names: probe ospf-deadtimer ibgp bgp-vrf reset
   ssh-path needs the probe to say the management addresses answer on port 22, and
   testbeds/lab-ssh.yaml; second-platform:<platform> (nxosv9000, cat8000v, or iosv) needs the
   probe to say R1 Ethernet0/3 is free and the platform has an image, and testbeds/lab-r3.yaml
   with R3's entry for that platform.
+  r3-ssh goes right after second-platform:cat8000v and uses the R3 it leaves.
   reset does not remove R3: remove-r3 does. enable-retry has R2 refuse a login on purpose, to
   time a retry: name it last. -h prints what this script does.
 EOF
@@ -112,6 +116,7 @@ session_script() {
     admin-state) echo "run-admin-state.sh" ;;
     ssh-path) echo "run-ssh-path.sh" ;;
     second-platform:*) echo "run-second-platform.sh ${1#second-platform:}" ;;
+    r3-ssh) echo "run-r3-ssh.sh" ;;
     reset) echo "labctl.py reset" ;;
     remove-r3) echo "cml_lab.py remove-r3" ;;
     enable-retry) echo "labctl.py enable-retry" ;;
@@ -141,6 +146,8 @@ meaning() {
     remove-r3:0) echo "R3 and its link are out of the lab, or were not there" ;;
     enable-retry:0) echo "R2 took the right enable password again after each refusal: read each try in this log" ;;
     ssh-path:0) echo "both comparisons gave exit 0: the two paths gave the same data" ;;
+    r3-ssh:0) echo "both comparisons gave exit 0: R3 gave the same data over the console and over SSH" ;;
+    r3-ssh:4) echo "R3's management address does not accept TCP port 22 (a result)" ;;
     *:0) echo "every comparison gave the predicted exit and the change comparison gave exactly the predicted findings" ;;
     *:3) echo "ran to the end, but a comparison, the findings, or the notes differed from the prediction: read the report" ;;
     *:1) echo "stopped early" ;;
@@ -274,7 +281,7 @@ print_table() {
 
 go_on_hint() {  # <index of the first name still to run>
   echo "to go on once the cause is fixed: bash scripts/lab/run-session.sh ${names[*]:$1}"
-  echo "the next run's labctl.py reset clears whatever the stopped run left."
+  echo "the next labctl.py reset clears whatever the stopped run left on R1 and R2."
 }
 
 finish() {  # <session exit> [<index of the first name still to run>]

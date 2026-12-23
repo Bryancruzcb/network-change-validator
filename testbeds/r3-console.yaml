@@ -1,0 +1,28 @@
+# R3 alone, through the CML console server, for scripts/lab/run-r3-ssh.sh. Ready to use as it is, and
+# committed: cml_lab.py add-r3 builds R3, so nothing here depends on your copy of the lab. It is R3's
+# entry for a Catalyst 8000V in cml-console-r3.yaml.example, with no other router beside it.
+#
+# The run captures R3 once through this file and once through r3-ssh.yaml, and compares the two.
+# %ENV{} reads the environment when the file is loaded; the run script asks for the three logins.
+# Never point this at a work production network.
+
+testbed:
+  name: cml-console-r3-alone
+  credentials:
+    default:
+      username: "%ENV{NCV_CML_USER}"
+      password: "%ENV{NCV_CML_PASS}"
+    enable:
+      password: "%ENV{NCV_LAB_PASS}"
+
+devices:
+  R3:
+    os: iosxe
+    type: router
+    connections:
+      cli:
+        command: 'ssh -tt -o StrictHostKeyChecking=accept-new %ENV{NCV_CML_USER}@10.10.20.161 "open /default-lab/R3/0"'
+        arguments:
+          learn_hostname: true
+          prompt_recovery: true
+          connection_timeout: 120

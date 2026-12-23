@@ -30,7 +30,7 @@ import subprocess
 import sys
 
 import pytest
-from built_captures import admin_state
+from built_captures import admin_state, r3_ssh
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32" or shutil.which("bash") is None,
@@ -642,6 +642,7 @@ NO_ARGUMENT_SCRIPTS = (
     "run-bgp-vrf.sh",
     "run-admin-state.sh",
     "run-ssh-path.sh",
+    "run-r3-ssh.sh",
 )
 
 
@@ -705,6 +706,7 @@ SESSION_RUNS = {
     "run-admin-state.sh": "admin-state",
     "run-ssh-path.sh": "ssh-path",
     "run-second-platform.sh": "second-platform",
+    "run-r3-ssh.sh": "r3-ssh",
 }
 STAND_IN_RUN = """#!/usr/bin/env bash
 set_logins="$NCV_CML_USER/${{NCV_CML_PASS:+set}}/${{NCV_LAB_PASS:+set}}/${{NCV_SSH_PASS:+set}}"
@@ -958,7 +960,7 @@ def test_the_session_stops_at_the_first_exit_2_and_prints_the_rest_as_a_command(
     hint = f"to go on once the cause is fixed: {command}"
     for text in (result.stdout, logged):
         assert hint in text
-        assert "the next run's labctl.py reset clears whatever the stopped run left." in text
+        assert "the next labctl.py reset clears whatever the stopped run left on R1 and R2." in text
 
 
 def test_a_failed_probe_stops_the_session(root, tmp_path):
@@ -1002,6 +1004,19 @@ def test_ssh_path_and_second_platform_get_what_they_need_and_exit_4_is_a_result(
     assert "log: output/lab/second-platform-t-2.log" in logged
     for secret in SECRETS:  # bash -x traced the whole session script
         assert secret not in result.stdout + result.stderr + logged
+
+
+def test_r3_ssh_needs_no_ssh_login_and_its_exit_4_names_r3(root, tmp_path):
+    """Its login is R3's admin user with the enable password, so the session asks for three logins
+    and no more, and its exit 4 is about R3's address, not the routers'."""
+    result, calls, logged = _session(root, tmp_path, ["r3-ssh", "r3-ssh"], {"r3-ssh": 4})
+    assert result.returncode == 3
+    assert calls[1:] == [
+        "r3-ssh  stamp=t-1 logins=developer/set/set/",
+        "r3-ssh  stamp=t-2 logins=developer/set/set/",
+    ]
+    said = "R3's management address does not accept TCP port 22 (a result)"
+    assert _row(logged, "r3-ssh", 4).endswith(said)
 
 
 def test_ctrl_c_prints_the_table_so_far_and_the_command_to_go_on(root, tmp_path):
@@ -1504,15 +1519,22 @@ def test_the_probe_scans_its_log_once_through_its_exit_trap(root, tmp_path, leak
 # labctl.py, cml_lab.py, and cml_capture.py log the call to $T_CALLS and exit 0, or with the code in
 # $T_CODES/<command>, or in $T_CODES/<command>-<n> for the nth call of it, first printing the enable
 # password when T_LEAK is set, as a tool's error text might. `ncv snapshot` copies that stage of the
-# captures in $T_CAPTURES, or in its folder of the run's name when it has one, and
-# `cml_capture.py stop <file>` copies $T_PCAP to the file. What needs no lab runs for real:
-# cml_lab.py platform-os, ncv diff, check_findings.py, check_inputs.py, bgp_pcap.py, and
-# keep_transcripts.py.
+# captures in $T_CAPTURES, or in its folder of the run's name when it has one, and writes the testbed
+# it was given to $T_CALLS.testbeds. `cml_capture.py stop <file>` copies $T_PCAP to the file. What
+# needs no lab runs for real: cml_lab.py platform-os, ncv diff, check_findings.py, check_inputs.py,
+# bgp_pcap.py, compare_captures.py, and keep_transcripts.py.
 LAB_PYTHON = """#!/usr/bin/env bash
 if [ "$1" = -m ]; then
   [ "$3" = snapshot ] || exec "$T_REAL_PY" "$@"
-  while [ $# -gt 1 ]; do [ "$1" != --output ] || stage=$2; shift; done
+  while [ $# -gt 1 ]; do
+    [ "$1" != --output ] || stage=$2
+    [ "$1" != --testbed ] || testbed=$2
+    shift
+  done
   echo "ncv snapshot $stage" >> "$T_CALLS"
+  [ ! -f output/lab/known_hosts ] || testbed="$testbed with a known_hosts"
+  echo "$stage $testbed" >> "$T_CALLS.testbeds"
+  echo "a made-up key" > output/lab/known_hosts
   run=${stage%/*} run=${run##*/} captures=$T_CAPTURES
   [ ! -d "$captures/${run%-t*}" ] || captures=$captures/${run%-t*}
   mkdir -p "$stage" && cp -r "$captures/${stage##*/}/." "$stage"
@@ -1521,7 +1543,7 @@ fi
 tool=${1##*/}
 case "$tool $2" in
   "cml_lab.py platform-os" | "check_findings.py "* | "check_inputs.py "* | "bgp_pcap.py "* | \
-"keep_transcripts.py "*)
+"compare_captures.py "* | "keep_transcripts.py "*)
     exec "$T_REAL_PY" "$@" ;;
 esac
 shift
@@ -1597,23 +1619,25 @@ LIVE_STAND_INS = {
 
 
 def _clone(root, tmp_path):
-    """A copy of scripts/lab with the two console testbeds in place, R3 a Catalyst 8000V."""
+    """A copy of scripts/lab with the two console testbeds in place, R3 a Catalyst 8000V, and the two
+    committed ones of R3 alone."""
     clone = tmp_path / "clone"
     shutil.copytree(root / "scripts" / "lab", clone / "scripts" / "lab")
     (clone / "testbeds").mkdir()
     testbeds = {**_lab_testbed(root), "lab-r3.yaml": _testbeds(root, r3_os="iosxe")["lab-r3.yaml"]}
     for name, text in testbeds.items():
         (clone / "testbeds" / name).write_text(text, encoding="utf-8")
+    for name in ("r3-console.yaml", "r3-ssh.yaml"):
+        shutil.copy(root / "testbeds" / name, clone / "testbeds" / name)
     return clone
 
 
-def _live_run(root, tmp_path, run, captures, codes=None, **extra):
+def _live_run(root, tmp_path, run, captures, codes=None, stand_ins=None, **extra):
     """scripts/lab/run-<run>.sh alone, from start to end, with the logins typed in and only the lab
-    replaced, as in _live_session. Returns (process, calls, the log's lines)."""
-    clone = _clone(root, tmp_path)
-    env = _without_the_lab(
-        root, tmp_path, LIVE_STAND_INS, codes, NCV_STAMP="t", T_CAPTURES=str(captures), **extra
-    )
+    replaced, as in _live_session, or by `stand_ins` too. Returns (process, calls, the log's
+    lines)."""
+    clone, stand_ins = _clone(root, tmp_path), {**LIVE_STAND_INS, **(stand_ins or {})}
+    env = _without_the_lab(root, tmp_path, stand_ins, codes, NCV_STAMP="t", T_CAPTURES=str(captures), **extra)
     command = ["bash", str(clone / "scripts" / "lab" / f"run-{run}.sh")]
     result = subprocess.run(command, input=TYPED, capture_output=True, text=True, env=env, timeout=60)
     log = (clone / "output" / "lab" / f"{run}-t.log").read_text(encoding="utf-8").splitlines()
@@ -1801,6 +1825,83 @@ def test_an_admin_state_wait_that_times_out_after_the_change_is_said_and_the_run
     text = "\n".join(log)
     assert "R1 does not show Tunnel100 up with its line protocol down, capturing anyway" in text
     assert "Tunnel100 is not back up yet, capturing anyway" in text
+
+
+# run-r3-ssh.sh. `timeout` stands in for the TCP connect of lab_tcp, and R3's two captures are one
+# published capture twice (tests/built_captures.py), so nothing here went over SSH.
+PORT = {
+    "open": "exit 0",
+    "refused": 'echo "bash: connect: Connection refused" >&2; exit 1',
+    "no answer": "exit 124",
+    "no route": 'echo "bash: connect: No route to host" >&2; exit 1',
+}
+R3_SSH_CALLS = [
+    "cml_lab.py r3-management",
+    "ncv snapshot captures/r3-ssh-t/console",
+    "ncv snapshot captures/r3-ssh-t/ssh",
+]
+KEY_LINE = "answers and refuses TCP port 22, so R3's SSH server is off: the day-0 key line did not take"
+NO_WAY = "nothing accepts TCP port 22 at R3's management address: its address, its link, or the route back"
+
+
+def _r3_ssh(root, tmp_path, port="open", codes=None, captures=None):
+    captures = captures or r3_ssh(root, tmp_path / "built")
+    stand_ins = {"timeout": f"#!/bin/sh\n{PORT[port]}\n"}
+    return _live_run(root, tmp_path, "r3-ssh", captures, codes, stand_ins)
+
+
+def test_the_r3_ssh_run_minus_the_lab_captures_r3_through_both_testbeds_and_exits_0(root, tmp_path):
+    """Each stand-in capture leaves a known_hosts behind, and the SSH one must not find the first's: a
+    new R3 has a new host key, and ssh refuses a changed one."""
+    result, calls, log = _r3_ssh(root, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == R3_SSH_CALLS
+    assert (tmp_path / "calls.txt.testbeds").read_text(encoding="utf-8").splitlines() == [
+        "captures/r3-ssh-t/console testbeds/r3-console.yaml",
+        "captures/r3-ssh-t/ssh testbeds/r3-ssh.yaml",
+    ]
+    assert "10.10.20.190 port 22: open" in log
+    same = "captures/r3-ssh-t/console and captures/r3-ssh-t/ssh hold the same data"
+    assert _in_order(log, [same, "same-data exit=0", "access-path exit=0"])
+    for secret in SECRETS:
+        assert secret not in "\n".join([result.stdout, result.stderr, *log])
+
+
+@pytest.mark.parametrize(
+    ("port", "said", "never"),
+    [("refused", KEY_LINE, NO_WAY), ("no answer", NO_WAY, KEY_LINE), ("no route", NO_WAY, KEY_LINE)],
+)
+def test_the_r3_ssh_run_exits_4_with_what_the_port_check_met_before_any_capture(
+    root, tmp_path, port, said, never
+):
+    result, calls, log = _r3_ssh(root, tmp_path, port)
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert calls == R3_SSH_CALLS[:1]
+    assert said in log[-1] and log[-1].endswith("; the console stays the only path")
+    assert never not in "\n".join(log)
+
+
+def test_the_r3_ssh_run_types_nothing_at_an_address_cml_does_not_show_as_r3s(root, tmp_path):
+    """add-r3 makes R3's management link only when nobody answered at the address. Without it, a
+    machine that accepts port 22 there is not R3, and R3's login must not be typed at it."""
+    result, calls, log = _r3_ssh(root, tmp_path, "open", {"r3-management": 1})
+    assert result.returncode == 1
+    assert calls == R3_SSH_CALLS[:1]
+    assert "nothing was typed at 10.10.20.190: R3 has no management link that CML shows" in log[-1]
+    assert not any("port 22: " in line for line in log)
+
+
+def test_the_r3_ssh_run_exits_3_when_the_two_paths_give_other_data(root, tmp_path):
+    captures = r3_ssh(root, tmp_path / "built")
+    path = captures / "ssh" / "interface.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["R3"]["interfaces"]["GigabitEthernet1"]["in_errors"] = 7
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result, calls, log = _r3_ssh(root, tmp_path, captures=captures)
+    assert (result.returncode, calls) == (3, R3_SSH_CALLS)
+    assert "interface.R3.interfaces.GigabitEthernet1.in_errors: 0 != 7" in log
+    assert _in_order(log, ["same-data exit=1", "same-data: expected exit 0", "access-path exit=1"])
+    assert UNPREDICTED in log[-1]
 
 
 # Every call run-bgp-holdtimer.sh makes to the lab, in order.

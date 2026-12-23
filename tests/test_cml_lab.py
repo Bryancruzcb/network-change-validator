@@ -17,6 +17,7 @@ import http.client
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -109,6 +110,7 @@ def no_network(monkeypatch):
         pytest.fail("a test tried to reach a CML controller")
 
     monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("a test tried to run a program"))
 
 
 @pytest.fixture
@@ -427,6 +429,40 @@ def _unread(reason):
     )
 
 
+MANAGEMENT_LINK = f"/labs/{LAB}/links/l4"
+
+
+def _with_the_management_switch(inventory, ports=3, used=2, outside=1):
+    """The part of default-lab R3's management interface joins, in the shape the sandbox's CML listed
+    it on 2026-12-22: an unmanaged switch, an external connector on its port0, and R1's and R2's
+    management ports on the ones after that. `outside` is how many such switches there are."""
+    topology = inventory[TOPOLOGY]
+    for n in range(outside):
+        switch, connector = f"s{n}", f"x{n}"
+        slots = [{"id": f"{switch}-{p}", "label": f"port{p}", "slot": p} for p in range(ports)]
+        topology["nodes"] += [
+            {
+                "id": switch,
+                "label": f"unmanaged-switch-{n}",
+                "node_definition": "unmanaged_switch",
+                # listed out of order, as CML may
+                "interfaces": slots[::-1],
+            },
+            {
+                "id": connector,
+                "label": f"ext-conn-{n}",
+                "node_definition": "external_connector",
+                "interfaces": [{"id": f"{connector}-0", "label": "port", "slot": 0}],
+            },
+        ]
+        ends = [f"{connector}-0", *(f"r{p}-2" for p in range(1, used))]
+        topology["links"] += [
+            {"id": f"m{n}-{p}", "interface_a": f"{switch}-{p}", "interface_b": end}
+            for p, end in enumerate(ends)
+        ]
+    return inventory
+
+
 def _r3_inventory():
     """INVENTORY plus what add-r3 reads: an nxosv9000 definition with its RAM, its boot section,
     and an image, and the controller's memory in bytes (32 GiB, 8 GiB used)."""
@@ -451,7 +487,8 @@ class FakeCML:
     `as_files`, the node keeps its configuration as a list of named files, the other form CML may
     store it in. R3's console log is `console`, a healthy one unless a test gives another; bytes
     are sent as they are, for a reply that is not JSON. The statistics come from `stats` in turn;
-    by default R3, the link's end B, has sent 12 packets."""
+    by default R3, the link's end B, has sent 12 packets. A second link, R3's management one, is
+    `l4`, and its state answers come from `management_states`."""
 
     def __init__(
         self,
@@ -463,8 +500,10 @@ class FakeCML:
         as_files=False,
         console=HEALTHY_LOG,
         stats=R3_SENDS,
+        management_states=("STARTED",),
     ):
         self.table = inventory or _r3_inventory()
+        self.management_states = list(management_states)
         self.states, self.link_states = list(states), list(link_states)
         self.errors, self.keeps, self.as_files = errors or {}, keeps, as_files
         self.console = console
@@ -483,7 +522,10 @@ class FakeCML:
                 "id": "n3",
                 "label": "R3",
                 "node_definition": definition,
-                "interfaces": [{"id": "i3-0", "label": "mgmt0"}, {"id": "i3-1", "label": first}],
+                "interfaces": [
+                    {"id": "i3-0", "label": "GigabitEthernet2" if definition == "cat8000v" else "mgmt0"},
+                    {"id": "i3-1", "label": first},
+                ],
             }
         )
         if linked:
@@ -513,16 +555,21 @@ class FakeCML:
             if self.as_files:
                 config = [{"name": "Main", "content": config}]
             self.table[READBACK] = {"id": "n3", "label": "R3", "configuration": config}
-            self.add_r3_node(body["node_definition"], linked=False)
+            firsts = {"cat8000v": "GigabitEthernet1", "iosv": "GigabitEthernet0/0"}
+            definition = body["node_definition"]
+            self.add_r3_node(definition, firsts.get(definition, "Ethernet1/1"), linked=False)
             return {"id": "n3", "label": "R3", "configuration": body["configuration"]}  # an echo
         if (method, path) == ("POST", f"/labs/{LAB}/links"):
-            link = {"id": "l3", "interface_a": body["src_int"], "interface_b": body["dst_int"]}
+            link_id = "l3" if body["src_int"] == "i1-3" else "l4"
+            link = {"id": link_id, "interface_a": body["src_int"], "interface_b": body["dst_int"]}
             self.topology["links"].append(link)
-            return {"id": "l3", "label": "i1-3-i3-1"}
+            return {"id": link_id, "label": f"{body['src_int']}-{body['dst_int']}"}
         if method == "GET" and path == R3_STATE:
             return {"state": self._next(self.states)}
         if method == "GET" and path == f"/labs/{LAB}/links/l3":
             return {"id": "l3", "state": self._next(self.link_states)}
+        if method == "GET" and path == MANAGEMENT_LINK:
+            return {"id": "l4", "state": self._next(self.management_states)}
         if method == "GET" and path == CONSOLE_LOG:
             return self.console
         if method == "GET" and path == STATS:
@@ -550,13 +597,15 @@ class Clock:
 
 @pytest.fixture
 def r3_env(cml_lab, monkeypatch):
+    """With NCV_LAB_PASS set, and the ping that looks for a taken address answered by nobody."""
     monkeypatch.setenv("NCV_LAB_PASS", LAB_PASS)
+    monkeypatch.setattr(cml_lab, "answers_ping", lambda address: False)
     return cml_lab
 
 
-def _r3(cml_lab, fake, *args):
+def _r3(cml_lab, fake, *args, answers=None):
     clock = Clock()
-    code = cml_lab.main(["cml_lab.py", *args], fake.request, clock.sleep, clock.time)
+    code = cml_lab.main(["cml_lab.py", *args], fake.request, clock.sleep, clock.time, answers)
     return code, clock
 
 
@@ -675,6 +724,335 @@ def test_add_r3_issues_the_calls_in_order_with_the_right_bodies(r3_env, capsys):
     assert out.endswith(
         f"R3 BOOTED after 30 s\n{BOOT_LINE_SAID}\nthe R1-R3 link is STARTED\n{SENT}\n{LINKED}"
     )
+
+
+# R3's management interface, on a Catalyst 8000V only, and SSH on it. Everything here is a stand-in:
+# no R3 has had a management link, and no Catalyst 8000V has been given the key line.
+MANAGEMENT_LINES = [
+    "vrf definition NCV-MGMT",
+    " address-family ipv4",
+    " exit-address-family",
+    "interface GigabitEthernet2",
+    " vrf forwarding NCV-MGMT",
+    " ip address 10.10.20.190 255.255.255.0",
+    " no shutdown",
+    "ip route vrf NCV-MGMT 0.0.0.0 0.0.0.0 10.10.20.254",
+    "ip domain name ncv.example",
+    "crypto key generate rsa modulus 2048",
+]
+# iosv's day-0 configuration, whole, as it was before R3 could have a management address.
+IOSV_DAY0 = f"""\
+hostname R3
+username admin privilege 15 secret {LAB_PASS}
+interface Loopback0
+ ip address 3.3.3.3 255.255.255.255
+interface Loopback1
+ ip address 172.16.3.1 255.255.255.0
+interface GigabitEthernet0/0
+ ip address 10.1.3.3 255.255.255.0
+ ip ospf hello-interval 1
+ no shutdown
+router ospf 1
+ router-id 3.3.3.3
+ network 10.1.3.0 0.0.0.255 area 0
+ network 3.3.3.3 0.0.0.0 area 0
+router bgp 65003
+ bgp router-id 3.3.3.3
+ bgp log-neighbor-changes
+ neighbor 10.1.3.1 remote-as 65001
+ neighbor 10.1.3.1 timers 3 9
+ address-family ipv4
+  network 172.16.3.0 mask 255.255.255.0
+  neighbor 10.1.3.1 activate
+ exit-address-family
+line vty 0 4
+ login local
+ transport input ssh telnet
+"""
+
+
+def test_only_the_catalyst_8000v_gets_a_management_address_and_its_key_line_is_last(r3_env):
+    """The key line comes last, so trouble there cannot cost an OSPF or a BGP line."""
+    assert r3_env.day0_config("iosv", LAB_PASS) == IOSV_DAY0
+    shared = IOSV_DAY0.replace("GigabitEthernet0/0", "GigabitEthernet1").splitlines()
+    assert r3_env.day0_config("cat8000v", LAB_PASS).splitlines() == [*shared, *MANAGEMENT_LINES]
+    assert "10.10.20." not in r3_env.day0_config("nxosv9000", LAB_PASS)
+    managed = {name: p.management for name, p in r3_env.PLATFORM_TABLE.items()}
+    assert managed == {"nxosv9000": None, "cat8000v": "GigabitEthernet2", "iosv": None}
+
+
+def _port_on(cml_lab, inventory):
+    return cml_lab.management_port(*cml_lab._parts(inventory[TOPOLOGY]))
+
+
+def test_the_management_port_is_the_lowest_free_one_of_the_switch_with_the_outside_link(cml_lab):
+    assert _port_on(cml_lab, _with_the_management_switch(_r3_inventory())) == "s0-2"
+    assert _port_on(cml_lab, _with_the_management_switch(_r3_inventory(), ports=12, used=9)) == "s0-9"
+    # port10 comes after port9, and a port whose slot is no number is left alone
+    odd = _with_the_management_switch(_r3_inventory(), ports=11, used=9)
+    odd[TOPOLOGY]["nodes"][-2]["interfaces"].append({"id": "s0-x", "label": "port", "slot": None})
+    odd[TOPOLOGY]["links"].append({"id": "m", "interface_a": "s0-9", "interface_b": "z"})
+    assert _port_on(cml_lab, odd) == "s0-10"
+
+
+def test_there_is_no_management_port_without_exactly_one_such_switch_with_a_free_port(cml_lab):
+    assert _port_on(cml_lab, _r3_inventory()) is None  # no switch at all
+    assert _port_on(cml_lab, _with_the_management_switch(_r3_inventory(), ports=2)) is None  # full
+    assert _port_on(cml_lab, _with_the_management_switch(_r3_inventory(), outside=2)) is None
+    inside = _with_the_management_switch(_r3_inventory())
+    inside[TOPOLOGY]["links"] = [ln for ln in inside[TOPOLOGY]["links"] if ln["id"] != "m0-0"]
+    assert _port_on(cml_lab, inside) is None  # a switch with no way out of the lab
+    nodes, interfaces, _ = cml_lab._parts(inside[TOPOLOGY])
+    assert cml_lab.management_port(nodes, interfaces, None) is None
+
+
+LINKED_MANAGEMENT = (
+    "R3 gets a management address, 10.10.20.190: linked its GigabitEthernet2 to unmanaged-switch-0 port2\n"
+)
+NO_MANAGEMENT = "no management link for R3, so r3-ssh cannot reach it; going on\n"
+CAT_LINKED = LINKED.replace("Ethernet1/1", "GigabitEthernet1")
+
+
+def test_add_r3_on_a_catalyst_8000v_also_links_its_management_interface(r3_env, capsys):
+    fake = FakeCML(_with_the_management_switch(_r3_inventory()))
+    asked = []
+
+    def answers(address):
+        asked.append((address, _writes(fake)))
+        return False
+
+    assert _r3(r3_env, fake, "add-r3", "cat8000v", answers=answers)[0] == 0
+    # asked once, once R3 exists and before it could take the address itself
+    assert asked == [("10.10.20.190", [("POST", NODES), ("POST", f"/labs/{LAB}/links")])]
+    assert _calls(fake)[-9:] == [
+        ("GET", TOPOLOGY),
+        ("POST", f"/labs/{LAB}/links"),
+        ("POST", f"/labs/{LAB}/links"),
+        ("PUT", R3_START),
+        ("GET", R3_STATE),
+        ("GET", CONSOLE_LOG),
+        ("GET", f"/labs/{LAB}/links/l3"),
+        ("GET", MANAGEMENT_LINK),
+        ("GET", STATS),
+    ]
+    links = [body for method, path, body in fake.sent if (method, path) == ("POST", f"/labs/{LAB}/links")]
+    assert links == [{"src_int": "i1-3", "dst_int": "i3-1"}, {"src_int": "s0-2", "dst_int": "i3-0"}]
+    out = capsys.readouterr().out
+    assert f"linked R1 Ethernet0/3 to R3 GigabitEthernet1\n{LINKED_MANAGEMENT}started R3;" in out
+    assert out.endswith(f"the R1-R3 link is STARTED\n{SENT}\n{CAT_LINKED}")  # a good link says no more
+    assert "  crypto key generate rsa modulus 2048\n" in out and LAB_PASS not in out
+
+
+@pytest.mark.parametrize("platform", ["nxosv9000", "iosv"])
+def test_no_other_platform_is_linked_to_the_management_switch_or_pinged_for(r3_env, capsys, platform):
+    fake = FakeCML(_with_the_management_switch(_r3_inventory()))
+    fake.table["/node_definitions/"] = [
+        *(d for d in fake.table["/node_definitions/"] if d != "iosv"),
+        {"id": "iosv", "sim": {"linux_native": {"ram": 512}}},
+    ]
+    fake.table["/image_definitions/"].append({"id": "iosv-1", "node_definition_id": "iosv"})
+    answers = lambda address: pytest.fail("it asked whether an address was in use")  # noqa: E731
+    assert _r3(r3_env, fake, "add-r3", platform, answers=answers)[0] == 0
+    assert _writes(fake).count(("POST", f"/labs/{LAB}/links")) == 1
+    assert "management" not in capsys.readouterr().out
+
+
+def _raises(error):
+    def answers(address):
+        raise error
+
+    return answers
+
+
+def _refused_management_link(fake):
+    """CML takes the link to R1 and refuses the second one."""
+    answer = fake._answer
+
+    def refusing(method, path, body):
+        if (method, path) == ("POST", f"/labs/{LAB}/links") and body["src_int"] != "i1-3":
+            raise urllib.error.HTTPError("https://cml", 400, "refused", None, None)
+        return answer(method, path, body)
+
+    fake._answer = refusing
+
+
+def _cut_short(fake):
+    """The reply to the second link breaks off, which http.client raises as no OSError."""
+    answer = fake._answer
+
+    def cut(method, path, body):
+        if (method, path) == ("POST", f"/labs/{LAB}/links") and body["src_int"] != "i1-3":
+            raise http.client.IncompleteRead(b"x", 9)
+        return answer(method, path, body)
+
+    fake._answer = cut
+
+
+def _no_link_id(fake):
+    answer = fake._answer
+
+    def silent(method, path, body):
+        reply = answer(method, path, body)
+        return {} if (method, path) == ("POST", f"/labs/{LAB}/links") and body["src_int"] != "i1-3" else reply
+
+    fake._answer = silent
+
+
+@pytest.mark.parametrize(
+    ("inventory", "change", "answers", "why"),
+    [
+        (_with_the_management_switch, None, lambda a: True, "10.10.20.190 already answers a ping"),
+        (
+            _with_the_management_switch,
+            None,
+            _raises(FileNotFoundError("ping")),
+            "whether 10.10.20.190 is in use could not be checked (FileNotFoundError)",
+        ),
+        (
+            _with_the_management_switch,
+            None,
+            _raises(subprocess.TimeoutExpired("ping", 10)),
+            "whether 10.10.20.190 is in use could not be checked (TimeoutExpired)",
+        ),
+        (lambda i: i, None, None, "no free port on one switch that leads out of the lab"),
+        (
+            _with_the_management_switch,
+            _refused_management_link,
+            None,
+            f"POST /labs/{LAB}/links: HTTP 400",
+        ),
+        (_with_the_management_switch, _no_link_id, None, f"POST /labs/{LAB}/links gave no link id"),
+        (_with_the_management_switch, _cut_short, None, "IncompleteRead"),
+    ],
+    ids=["taken", "no ping", "ping hangs", "no port", "refused", "no id", "a reply cut short"],
+)
+def test_a_management_link_that_cannot_be_made_is_said_and_add_r3_goes_on(
+    r3_env, capsys, inventory, change, answers, why
+):
+    fake = FakeCML(inventory(_r3_inventory()))
+    if change:
+        change(fake)
+    assert _r3(r3_env, fake, "add-r3", "cat8000v", answers=answers)[0] == 0
+    out = capsys.readouterr().out
+    assert f"linked R1 Ethernet0/3 to R3 GigabitEthernet1\n{why}: {NO_MANAGEMENT}started R3;" in out
+    assert out.endswith(f"the R1-R3 link is STARTED\n{SENT}\n{CAT_LINKED}")
+    assert ("GET", MANAGEMENT_LINK) not in _calls(fake)
+
+
+def test_an_r3_without_its_management_interface_gets_no_management_link(r3_env, capsys):
+    fake = FakeCML(_with_the_management_switch(_r3_inventory()))
+    add = fake.add_r3_node
+
+    def without(*args, **kwargs):
+        add(*args, **kwargs)
+        fake.topology["nodes"][-1]["interfaces"].pop(0)
+
+    fake.add_r3_node = without
+    assert _r3(r3_env, fake, "add-r3", "cat8000v")[0] == 0
+    assert f"R3 has no interface GigabitEthernet2: {NO_MANAGEMENT}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("states", "error", "said"),
+    [
+        (("DEFINED_ON_CORE", "STARTED"), None, ""),
+        (
+            ("STOPPED",),
+            None,
+            "r3-ssh may not reach R3: R3's management link is still STOPPED after a start; going on\n",
+        ),
+        (("STOPPED",), 500, f"r3-ssh may not reach R3: GET {MANAGEMENT_LINK}: HTTP 500; going on\n"),
+        (
+            ("STOPPED",),
+            http.client.IncompleteRead(b"x", 9),
+            "r3-ssh may not reach R3: IncompleteRead; going on\n",
+        ),
+    ],
+)
+def test_a_management_link_that_is_not_started_is_started_once_and_never_stops_add_r3(
+    r3_env, capsys, states, error, said
+):
+    fake = FakeCML(
+        _with_the_management_switch(_r3_inventory()),
+        management_states=states,
+        errors={("GET", MANAGEMENT_LINK): error} if error else None,
+    )
+    assert _r3(r3_env, fake, "add-r3", "cat8000v")[0] == 0
+    started = _writes(fake).count(("PUT", f"{MANAGEMENT_LINK}/state/start"))
+    assert started == (0 if error else 1)
+    out = capsys.readouterr().out
+    assert out.endswith(f"the R1-R3 link is STARTED\n{said}{SENT}\n{CAT_LINKED}")
+
+
+def test_remove_r3_deletes_the_management_link_with_the_other(r3_env, capsys):
+    fake = FakeCML(_with_the_management_switch(_r3_inventory()), states=("STOPPED",))
+    fake.add_r3_node("cat8000v", "GigabitEthernet1")
+    fake.topology["links"].append({"id": "l4", "interface_a": "s0-2", "interface_b": "i3-0"})
+    assert _r3(r3_env, fake, "remove-r3")[0] == 0
+    deleted = [path for method, path in _writes(fake) if method == "DELETE"]
+    assert deleted == [f"/labs/{LAB}/links/l3", MANAGEMENT_LINK, f"/labs/{LAB}/nodes/n3"]
+
+
+def test_answers_ping_sends_two_and_raises_when_ping_itself_fails(cml_lab, monkeypatch):
+    """ping exits 0 on a reply, 1 on none, and 2 on anything else, which says nothing of the address."""
+    sent, code = [], [0]
+
+    def run(command, **kwargs):
+        sent.append((command, kwargs["timeout"]))
+        return subprocess.CompletedProcess(command, code[0])
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert cml_lab.answers_ping("192.0.2.1") is True
+    code[0] = 1
+    assert cml_lab.answers_ping("192.0.2.1") is False
+    code[0] = 2
+    with pytest.raises(OSError, match="ping exited 2"):
+        cml_lab.answers_ping("192.0.2.1")
+    assert sent == [(["ping", "-n", "-c", "2", "-W", "2", "192.0.2.1"], 10)] * 3
+
+
+# r3-management: what run-r3-ssh.sh asks before it types R3's password at that address.
+
+
+def test_r3_management_says_the_link_and_exits_0_when_cml_shows_one(r3_env, capsys):
+    fake = FakeCML(_with_the_management_switch(_r3_inventory()))
+    fake.add_r3_node("cat8000v", "GigabitEthernet1")
+    fake.topology["links"].append({"id": "l4", "interface_a": "s0-2", "interface_b": "i3-0"})
+    assert _r3(r3_env, fake, "r3-management")[0] == 0
+    said = "R3's management address is 10.10.20.190: link unmanaged-switch-0 port2 - R3 GigabitEthernet2\n"
+    assert capsys.readouterr().out == said
+    assert _writes(fake) == []
+
+
+@pytest.mark.parametrize(
+    ("node", "said"),
+    [
+        (None, "no node labelled R3 in default-lab\n"),
+        (
+            ("cat8000v", "GigabitEthernet1"),
+            "R3 has no management link: add-r3 says why when it makes R3, and 10.10.20.190 may be another"
+            " machine's\n",
+        ),
+        (
+            ("iosv", "GigabitEthernet0/0"),
+            "R3 has no management link: add-r3 says why when it makes R3, and 10.10.20.190 may be another"
+            " machine's\n",
+        ),
+    ],
+)
+def test_r3_management_exits_1_without_an_r3_or_its_link(r3_env, capsys, node, said):
+    fake = FakeCML(_with_the_management_switch(_r3_inventory()))
+    if node:
+        fake.add_r3_node(*node)
+    assert _r3(r3_env, fake, "r3-management")[0] == 1
+    assert capsys.readouterr().out == said
+    assert _writes(fake) == []
+
+
+def test_r3_management_exits_1_when_the_topology_cannot_be_read(r3_env, capsys):
+    fake = FakeCML(errors={("GET", TOPOLOGY): 503})
+    assert _r3(r3_env, fake, "r3-management")[0] == 1
+    assert capsys.readouterr().out == f"GET {TOPOLOGY}: HTTP 503\n"
 
 
 def _no_image(fake):
@@ -1410,7 +1788,9 @@ def test_remove_r3_that_will_not_stop_gives_up_after_3_minutes(r3_env, capsys):
     assert "did not stop within 3 minutes (last state BOOTED)" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("args", [["add-r3"], ["add-r3", "csr1000v"], ["remove-r3", "now"]])
+@pytest.mark.parametrize(
+    "args", [["add-r3"], ["add-r3", "csr1000v"], ["remove-r3", "now"], ["r3-management", "now"]]
+)
 def test_add_and_remove_bad_usage_exits_2_before_any_call(r3_env, capsys, args):
     fake = FakeCML()
     assert r3_env.main(["cml_lab.py", *args], fake.request) == 2

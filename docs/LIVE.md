@@ -306,6 +306,9 @@ The first real run followed this runbook with a few differences worth knowing:
   - Not shown: a start right after a refusal whose password is accepted, since no start that
     day had its password accepted; a retry sooner than about 46 s after a refusal; and
     anything on R3, on IOSv, or on NX-OS.
+- The r3-ssh run has not run. It is prepared to capture R3, a Catalyst 8000V that the lab scripts
+  build with SSH on, once through the console server and once over SSH, and to compare the two
+  ([scripts/lab](../scripts/lab/README.md)).
 - The scripts that drove the runs, and the sanitizer that prepared their evidence for
   publishing, are in [scripts/lab](../scripts/lab/README.md).
 

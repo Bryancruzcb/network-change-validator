@@ -39,6 +39,21 @@ def tunnel_record(up: bool) -> dict:
     return {"oper_status": "up" if up else "down", "enabled": True, "in_errors": 0, "crc": 0}
 
 
+CAT8000V_RUN = Path("fixtures", "lab-2026-12-20", "second-platform-cat8000v")
+
+
+def r3_ssh(root: Path, folder: Path) -> Path:
+    """The r3-ssh run's two captures in `folder`: R3 alone out of the 2026-12-20 pre capture, twice.
+    That the second one came over SSH is made up; no capture did."""
+    for stage in ("console", "ssh"):
+        shutil.copytree(root / CAT8000V_RUN / "pre", folder / stage)
+        for path in (folder / stage).glob("*.json"):
+            if path.name != "SOURCE.json":
+                data = json.loads(path.read_text(encoding="utf-8"))
+                path.write_text(json.dumps({"R3": data["R3"]}, indent=2), encoding="utf-8")
+    return folder
+
+
 def admin_state(root: Path, folder: Path) -> Path:
     """The admin-state run's three stages in `folder`: the 2026-09-12 static-route run, whose change
     was the same `shutdown` on R1 Ethernet0/1, with two things made up. R1 gets Tunnel100, its

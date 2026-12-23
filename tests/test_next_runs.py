@@ -12,7 +12,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
-from built_captures import TUNNEL_CONFIG, admin_state, tunnel_record
+from built_captures import CAT8000V_RUN, TUNNEL_CONFIG, admin_state, r3_ssh, tunnel_record
 from test_lab_scripts import _load_script
 
 from ncv.cli import main
@@ -131,3 +131,28 @@ def test_genies_parser_gives_the_record_the_rehearsal_uses_for_the_tunnel(state)
     learned = parser.ShowInterfaces(device=Mock()).cli(output=TUNNEL_TEXT.format(state=state))
     records = normalize_learn("R1", "interface", learned)["R1"]["interfaces"]
     assert records == {"Tunnel100": tunnel_record(state == "up")}
+
+
+def test_the_r3_ssh_intent_replayed_on_r3s_published_capture_gives_no_finding(root, tmp_path):
+    """What step 6 compares, with one published capture of R3 standing in for both paths. The capture
+    is from before R3 had a management address, and no rule names one."""
+    run = r3_ssh(root, tmp_path / "run")
+    code, report = _diff(root, tmp_path, run, "console", "ssh", "intent-r3-ssh.yaml")
+    assert code == 0
+    assert json.loads(report.read_text(encoding="utf-8"))["findings"] == []
+
+
+def test_the_r3_ssh_intent_gives_findings_when_r1_left_the_link_shut(root, tmp_path):
+    """After a second-platform run that stopped with R1 Ethernet0/3 shut, both paths still give the
+    same data, and R3's rules do not hold. That is the exit 3 the run's header says to read at
+    compare_captures.py first."""
+    run = r3_ssh(root, tmp_path / "run")
+    for path in (root / CAT8000V_RUN / "post").glob("*.json"):
+        if path.name != "SOURCE.json":
+            r3 = json.dumps({"R3": json.loads(path.read_text(encoding="utf-8"))["R3"]})
+            for stage in ("console", "ssh"):
+                (run / stage / path.name).write_text(r3, encoding="utf-8")
+    code, _ = _diff(root, tmp_path, run, "console", "ssh", "intent-r3-ssh.yaml")
+    assert code == 1
+    compare = _load_script(root, "compare_captures.py")
+    assert compare.main(["compare_captures.py", str(run / "console"), str(run / "ssh")]) == 0

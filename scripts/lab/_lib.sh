@@ -53,6 +53,7 @@
 # step <text>                          a timestamped line on the terminal and in the log
 # ctl <args>                           labctl.py, logged, returning its exit code
 # cap <args>                           cml_capture.py, logged, returning its exit code
+# cml <args>                           cml_lab.py, logged, returning its exit code
 # snap <name>                          ncv snapshot of $features into $run/<name>, logged
 # compare <before> <after> <label>     ncv diff of two captures against $intent, report in $out-<label>
 #   The calling script sets features and intent before it calls snap or compare; both refuse
@@ -133,9 +134,9 @@
 #   login is asked for.
 # lab_not_reachable <text>
 #   Logs the text and exits 4: a run whose devices cannot be reached on the path it tests
-#   (run-ssh-path.sh when the management addresses refuse or ignore port 22). That is a
-#   result about the sandbox, recorded before anything is captured or changed, not a run that
-#   stopped early, so a session table must not report it as exit 1 would be.
+#   (run-ssh-path.sh when the management addresses refuse or ignore port 22, and run-r3-ssh.sh when
+#   R3's does). That is a result about the lab, recorded before anything is captured or changed,
+#   not a run that stopped early, so a session table must not report it as exit 1 would be.
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   echo "scripts/lab/_lib.sh is sourced by the run scripts; it does nothing on its own." >&2
@@ -208,6 +209,7 @@ lab_init() {
 step() { echo "== $(date +%T) $*" | tee -a "$log"; }
 ctl() { "$py" "$here/labctl.py" "$@" 2>&1 | tee -a "$log"; return "${PIPESTATUS[0]}"; }
 cap() { "$py" "$here/cml_capture.py" "$@" 2>&1 | tee -a "$log"; return "${PIPESTATUS[0]}"; }
+cml() { "$py" "$here/cml_lab.py" "$@" 2>&1 | tee -a "$log"; return "${PIPESTATUS[0]}"; }
 snap() {
   : "${features:?set features before snap}" "${intent:?set intent before compare}"
   "$py" -m ncv snapshot --testbed "$testbed" --output "$run/$1" \

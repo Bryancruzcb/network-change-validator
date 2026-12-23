@@ -10,18 +10,20 @@ Usage, with the CML login in NCV_CML_USER and NCV_CML_PASS (probe.sh and the run
   cml_lab.py inspect [<output dir>]   read-only: print the inventory; with a directory, save each response
   cml_lab.py check-login              read-only: exit 0 when CML accepts the login, 1 when it does not
   cml_lab.py add-r3 <platform>        add R3 (nxosv9000, cat8000v, or iosv), link it to R1 Ethernet0/3, boot
-  cml_lab.py remove-r3                stop, wipe, and delete R3 and its link
+  cml_lab.py remove-r3                stop, wipe, and delete R3 and its links
+  cml_lab.py r3-management            read-only: exit 0 when CML shows a link on R3's management interface
   cml_lab.py platform-os <platform>   print the pyATS os of a platform's R3 (no login, no call)
 
 The controller is NCV_CML_HOST (default 10.10.20.161) and the lab NCV_CML_LAB (default
-default-lab), read the way cml_capture.py reads them. `inspect` and `check-login` only read:
-after the login (a POST to /authenticate), every call is a GET. Node configurations hold the
-routers' passwords, so the inventory asks for the topology without them, never calls
-/labs/{id}/nodes/{id}, and drops `configuration`, notes, descriptions, canvas annotations, and
-VNC keys from every response before anything is printed or saved; the /authenticate response is
-never saved. Several response shapes are documented nowhere this repository can check, so every
-field is read as optional and printed as unknown when it is absent. A call that fails is
-reported and skipped; the exit code is 1 only when the login or finding the lab fails.
+default-lab), read the way cml_capture.py reads them. `inspect`, `check-login`, and
+`r3-management` only read: after the login (a POST to /authenticate), every call is a GET.
+Node configurations hold the routers' passwords, so the inventory asks for the topology without
+them, never calls /labs/{id}/nodes/{id}, and drops `configuration`, notes, descriptions, canvas
+annotations, and VNC keys from every response before anything is printed or saved; the
+/authenticate response is never saved. Several response shapes are documented nowhere this
+repository can check, so every field is read as optional and printed as unknown when it is
+absent. A call that fails is reported and skipped; the exit code is 1 only when the login or
+finding the lab fails.
 
 `add-r3` and `remove-r3` change the lab's topology, the only scripts here that do. add-r3 gives
 R3 a day-0 configuration with an admin login whose password is NCV_LAB_PASS; that value is
@@ -43,8 +45,14 @@ the log's count beside that boot line: 11670 characters besides whitespace. The 
 characters, the 404 case, and the branches for a log with no boot line or one that cannot be read
 are still UNVERIFIED on a real CML (see SILENT_CHARACTERS). Last, add-r3 reads the link's packet
 counts from CML's statistics and says in one line whether R3 has sent any. That line never stops
-it, and this script has not made that call to a real CML yet (see _check_packets). Exit 2 is bad
-usage or a missing login. Standard library only, and outside ncv like the rest of scripts/lab.
+it, and this script has not made that call to a real CML yet (see _check_packets).
+
+A Catalyst 8000V R3 also gets a management address and an SSH host key in its day-0 configuration,
+and add-r3 links that interface to the lab's management switch, where R1's and R2's management
+ports are, so that run-r3-ssh.sh can capture R3 over SSH. When the address already answers a ping,
+or the link cannot be made, add-r3 says why in one line and goes on: that link never fails the
+second-platform run. None of this has run on a device or a real CML. Exit 2 is bad usage or a
+missing login. Standard library only, and outside ncv like the rest of scripts/lab.
 """
 
 from __future__ import annotations
@@ -52,6 +60,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -73,7 +82,7 @@ import labctl  # noqa: E402
 
 USAGE = (
     "usage: cml_lab.py inspect [<output dir>] | check-login | add-r3 <platform> | remove-r3"
-    " | platform-os <platform>"
+    " | r3-management | platform-os <platform>"
 )
 # A node's configuration holds the routers' passwords, sample labs write access details into
 # notes and descriptions, a topology's text annotations are free text its author wrote on the
@@ -410,6 +419,16 @@ def describe_inventory(data: dict) -> list[str]:
 # 172.16.3.1/24 on Loopback1 (originated into BGP); the link is labctl's.
 R3 = "R3"
 R3_LOOPBACKS = {"Loopback0": f"{labctl.R3_RID}/32", "Loopback1": "172.16.3.1/24"}
+# How a Catalyst 8000V R3 is reached over SSH: an interface in a VRF of its own, so that no route the
+# second-platform run compares can use it, on the subnet of R1's and R2's management ports. The
+# default lab's own nodes are said to use .170 to .178 there. That is a community answer and not
+# Cisco's documentation, so add-r3 pings the address before it links the interface.
+R3_MANAGEMENT = {
+    "interface": "GigabitEthernet2",
+    "address": "10.10.20.190/24",
+    "gateway": "10.10.20.254",
+    "vrf": "NCV-MGMT",
+}
 # Where R3 is drawn on the lab's canvas; cosmetic.
 R3_POSITION = (0, 300)
 REMOVED = "<removed>"
@@ -535,15 +554,39 @@ def ios_day0(password: str, interface: str) -> list[str]:
     ]
 
 
+def cat8000v_day0(password: str, interface: str) -> list[str]:
+    """R3's day-0 configuration on Catalyst 8000V: ios_day0's, then the management interface in its
+    VRF, and last the SSH host key, so that trouble there cannot cost an OSPF or a BGP line. SSH needs
+    a host key, and a key is not in a running config. The key line is what vrnetlab's C8000V reads
+    from its first-boot configuration. UNVERIFIED on a device: whether IOS XE 17.15.1 takes it from
+    the day-0 configuration CML gives it."""
+    address, vrf = ip_interface(R3_MANAGEMENT["address"]), R3_MANAGEMENT["vrf"]
+    return [
+        *ios_day0(password, interface),
+        f"vrf definition {vrf}",
+        " address-family ipv4",
+        " exit-address-family",
+        f"interface {R3_MANAGEMENT['interface']}",
+        f" vrf forwarding {vrf}",
+        f" ip address {address.ip} {address.netmask}",
+        " no shutdown",
+        f"ip route vrf {vrf} 0.0.0.0 0.0.0.0 {R3_MANAGEMENT['gateway']}",
+        "ip domain name ncv.example",
+        "crypto key generate rsa modulus 2048",
+    ]
+
+
 class Platform(NamedTuple):
     """One platform R3 can be built from: its CML node definition, the pyATS `os` its testbed
-    entry needs, the label of its first data interface (the one linked to R1), and the builder
-    of its day-0 configuration from (password, that interface)."""
+    entry needs, the label of its first data interface (the one linked to R1), the builder of its
+    day-0 configuration from (password, that interface), and the label of the management interface
+    that configuration sets up, if it does."""
 
     node_definition: str
     os: str
     first_interface: str
     day0: Callable[[str, str], list[str]]
+    management: str | None = None
 
 
 # In the order the inventory's answers list them. The node definition ids and interface labels
@@ -554,7 +597,9 @@ class Platform(NamedTuple):
 PLATFORM_TABLE = MappingProxyType(
     {
         "nxosv9000": Platform("nxosv9000", "nxos", "Ethernet1/1", nxos_day0),
-        "cat8000v": Platform("cat8000v", "iosxe", "GigabitEthernet1", ios_day0),
+        "cat8000v": Platform(
+            "cat8000v", "iosxe", "GigabitEthernet1", cat8000v_day0, R3_MANAGEMENT["interface"]
+        ),
         "iosv": Platform("iosv", "ios", "GigabitEthernet0/0", ios_day0),
     }
 )
@@ -715,6 +760,42 @@ def packet_line(counts: tuple[int, int], r3_is_a: bool, waited: float) -> str:
     )
 
 
+def management_port(nodes: dict, interfaces: dict, links: list | None) -> str | None:
+    """The id of the switch port R3's management interface can take: the free one with the lowest
+    slot, on the one unmanaged switch that is linked to an external connector. None when there is
+    not exactly one such switch, or it has no free port. On the sandbox's default-lab, R1's and R2's
+    management ports are on that switch."""
+
+    def kind(iface_id):
+        return _dig(nodes.get(_dig(interfaces.get(iface_id), "node")), "node_definition")
+
+    ends = [(link.get("interface_a"), link.get("interface_b")) for link in links or []]
+    switches = {
+        interfaces[here]["node"]
+        for here, there in [*ends, *((b, a) for a, b in ends)]
+        if kind(here) == "unmanaged_switch" and kind(there) == "external_connector"
+    }
+    used = _linked(links or [])
+    free = [
+        (iface["slot"], iface_id)
+        for iface_id, iface in interfaces.items()
+        if iface.get("node") in switches and iface_id not in used and type(iface.get("slot")) is int
+    ]
+    return min(free)[1] if len(switches) == 1 and free else None
+
+
+def answers_ping(address: str) -> bool:
+    """Whether `address` answers one of two pings. Raises when ping itself fails, which says nothing
+    of the address: OSError when it cannot run or exits with anything but 0 and 1, and
+    SubprocessError when it does not end."""
+    command = ["ping", "-n", "-c", "2", "-W", "2", address]
+    silent = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)
+    code = subprocess.run(command, timeout=10, check=False, **silent).returncode
+    if code not in (0, 1):
+        raise OSError(f"ping exited {code}")
+    return code == 0
+
+
 class Refusal(Exception):
     """add-r3 or remove-r3 met something not as it needs: the message says what, in one line."""
 
@@ -792,11 +873,11 @@ def _free_spare(nodes: dict, interfaces: dict, links) -> str:
     return found[0]["id"]
 
 
-def _first_interface(interfaces: dict, node_id: str, platform: Platform) -> list:
+def _labelled_interface(interfaces: dict, node_id: str, label: str | None) -> list:
     return [
         iface_id
         for iface_id, iface in interfaces.items()
-        if iface.get("node") == node_id and iface.get("label") == platform.first_interface
+        if iface.get("node") == node_id and iface.get("label") == label
     ]
 
 
@@ -804,7 +885,7 @@ def _existing_link(nodes, interfaces, links, node_id: str, platform: Platform):
     """(the id of the link from R1 Ethernet0/3 to R3's first data interface, whether R3 is its end
     A), or None."""
     spare = {iface["id"] for iface in _spare_interfaces(nodes, interfaces)}
-    ours = set(_first_interface(interfaces, node_id, platform))
+    ours = set(_labelled_interface(interfaces, node_id, platform.first_interface))
     for link in links or []:
         ends = {link.get("interface_a"), link.get("interface_b")}
         if ends & spare and ends & ours:
@@ -845,9 +926,8 @@ def _create_node(call, lab_id: str, title: str, name: str, password: str) -> str
     return node_id
 
 
-def _r3_interface(call, lab_id: str, node_id: str, platform: Platform) -> str:
-    _, interfaces, _ = _read_topology(call, lab_id)
-    found = _first_interface(interfaces, node_id, platform)
+def _r3_interface(interfaces: dict, node_id: str, platform: Platform) -> str:
+    found = _labelled_interface(interfaces, node_id, platform.first_interface)
     if len(found) != 1:
         labels = sorted(str(i.get("label")) for i in interfaces.values() if i.get("node") == node_id)
         raise Refusal(
@@ -952,18 +1032,71 @@ def _check_console(call, lab_id: str, node_id: str, lines: tuple[str, ...] | Non
     say(line)
 
 
-def _start_link(call, lab_id: str, link_id: str, say) -> None:
-    """Make sure the R1-R3 link is STARTED: start it once if it is not, and refuse if it still
-    is not. A link added while R1 runs may stay down otherwise."""
+def _start_link(call, lab_id: str, link_id: str, say, link: str = f"the R1-{R3} link") -> None:
+    """Make sure a link, `link` in words, is STARTED: start it once if it is not, and refuse if it
+    still is not. A link added while R1 runs may stay down otherwise."""
     path = f"/labs/{lab_id}/links/{link_id}"
     state = _state_of(_ask(call, "GET", path))
     if state != "STARTED":
-        say(f"the R1-{R3} link is {state}; starting it")
+        say(f"{link} is {state}; starting it")
         _ask(call, "PUT", f"{path}/state/start")
         state = _state_of(_ask(call, "GET", path))
         if state != "STARTED":
-            raise Refusal(f"the R1-{R3} link is still {state} after a start")
-    say(f"the R1-{R3} link is STARTED")
+            raise Refusal(f"{link} is still {state} after a start")
+    say(f"{link} is STARTED")
+
+
+# What a management step must not let through: the second-platform run does not need that link, so
+# nothing that goes wrong with it may stop add-r3, a reply cut short or of another shape included.
+MANAGEMENT_ERRORS = (Refusal, http.client.HTTPException, *SHAPE_ERRORS)
+
+
+def _why(err: Exception) -> str:
+    return str(err) if isinstance(err, Refusal) else type(err).__name__
+
+
+def _link_management(
+    call, lab_id: str, topology, node_id: str, platform: Platform, say, answers
+) -> str | None:
+    """Link R3's management interface to the lab's management switch, and return the link's id. None,
+    with a line that says why, when the address is taken or the link cannot be made. Without the link
+    R3 has the address and nobody can reach it, so it cannot clash with the machine that answered the
+    ping. UNVERIFIED on a real CML: that it links a port of a running unmanaged switch."""
+    address = str(ip_interface(R3_MANAGEMENT["address"]).ip)
+    nodes, interfaces, links = topology
+    path = f"/labs/{lab_id}/links"
+    try:
+        ours = _labelled_interface(interfaces, node_id, platform.management)
+        if not ours:
+            raise Refusal(f"{R3} has no interface {platform.management}")
+        port = management_port(nodes, interfaces, links)
+        if port is None:
+            raise Refusal("no free port on one switch that leads out of the lab")
+        try:
+            taken = answers(address)
+        except (OSError, subprocess.SubprocessError) as err:
+            raise Refusal(
+                f"whether {address} is in use could not be checked ({type(err).__name__})"
+            ) from None
+        if taken:
+            raise Refusal(f"{address} already answers a ping")
+        link_id = _dig(_ask(call, "POST", path, {"src_int": port, "dst_int": ours[0]}), "id")
+        if not link_id:
+            raise Refusal(f"POST {path} gave no link id")
+    except MANAGEMENT_ERRORS as err:
+        say(f"{_why(err)}: no management link for {R3}, so r3-ssh cannot reach it; going on")
+        return None
+    end = _end(nodes, interfaces, port)
+    say(f"{R3} gets a management address, {address}: linked its {platform.management} to {end}")
+    return link_id
+
+
+def _start_management_link(call, lab_id: str, link_id: str, say) -> None:
+    """_start_link for R3's management link, which says nothing when all is well and never refuses."""
+    try:
+        _start_link(call, lab_id, link_id, lambda text: None, f"{R3}'s management link")
+    except MANAGEMENT_ERRORS as err:
+        say(f"r3-ssh may not reach {R3}: {_why(err)}; going on")
 
 
 def _check_packets(call, lab_id: str, link_id: str, r3_is_a: bool, say, sleep, now) -> None:
@@ -1025,10 +1158,20 @@ def _resume(call, lab_id: str, node_id: str, topology, platform: Platform, lines
     return 0
 
 
-def add_r3(call, title: str, name: str, password: str, say, sleep=time.sleep, now=time.monotonic) -> int:
+def add_r3(
+    call,
+    title: str,
+    name: str,
+    password: str,
+    say,
+    sleep=time.sleep,
+    now=time.monotonic,
+    answers=answers_ping,
+) -> int:
     """add-r3 <name>: R3 on that platform, linked to R1 Ethernet0/3 and BOOTED by CML's state.
     Exit 0 when R3 is BOOTED, its console not found silent, and its link STARTED, 1 at the first
-    thing that is not as needed. What CML counts on the link is printed and decides nothing."""
+    thing that is not as needed. What CML counts on the link is printed and decides nothing, and so
+    is what becomes of a Catalyst 8000V's management link. `answers(address)` is the ping."""
     platform = PLATFORM_TABLE[name]
     definition = platform.node_definition
     created = False
@@ -1070,13 +1213,19 @@ def add_r3(call, title: str, name: str, password: str, say, sleep=time.sleep, no
         if not kept_day0(_ask(call, "GET", readback)):
             raise Refusal("CML did not keep the day-0 configuration")
         say("CML kept the day-0 configuration")
-        link_id = _create_link(call, lab_id, spare, _r3_interface(call, lab_id, node_id, platform))
+        with_r3 = _read_topology(call, lab_id)
+        link_id = _create_link(call, lab_id, spare, _r3_interface(with_r3[1], node_id, platform))
         say(f"linked {SPARE[0]} {SPARE[1]} to {R3} {platform.first_interface}")
+        management = None
+        if platform.management:
+            management = _link_management(call, lab_id, with_r3, node_id, platform, say, answers)
         _ask(call, "PUT", f"{_node_path(lab_id, node_id)}/state/start")
         say(f"started {R3}; polling every {POLL_SECONDS} s for up to {BOOT_SECONDS // 60} minutes")
         _wait_booted(call, lab_id, node_id, say, sleep, now)
         _check_console(call, lab_id, node_id, lines, say)
         _start_link(call, lab_id, link_id, say)
+        if management:
+            _start_management_link(call, lab_id, management, say)
         # _create_link posts R1's interface as src_int, which CML makes the link's end A.
         _check_packets(call, lab_id, link_id, False, say, sleep, now)
         say(f"{R3} is BOOTED and linked to {SPARE[0]} {SPARE[1]}; cml_lab.py remove-r3 takes it out")
@@ -1141,11 +1290,37 @@ def remove_r3(call, title: str, say, sleep=time.sleep, now=time.monotonic) -> in
         return 1
 
 
+def r3_management(call, title: str, say) -> int:
+    """r3-management: exit 0 when CML shows a link on R3's management interface, else 1, with one line
+    that says which link or why not. add-r3 makes that link only when nobody answered a ping at the
+    address, so with it the address is taken to be R3's, and run-r3-ssh.sh types R3's password there. A
+    machine that answers no ping would be missed."""
+    address = ip_interface(R3_MANAGEMENT["address"]).ip
+    try:
+        lab_id = _find_lab(call, title)
+        nodes, interfaces, links = _read_topology(call, lab_id)
+        node_id = _labelled_r3(nodes)
+        if node_id is None:
+            raise Refusal(f"no node labelled {R3} in {title}")
+        ours = set(_labelled_interface(interfaces, node_id, R3_MANAGEMENT["interface"]))
+        found = [link for link in links or [] if ours & _linked([link])]
+        if not found:
+            raise Refusal(
+                f"{R3} has no management link: add-r3 says why when it makes {R3}, and {address} may be"
+                " another machine's"
+            )
+    except Refusal as why:
+        say(str(why))
+        return 1
+    say(f"{R3}'s management address is {address}: {_link_line(nodes, interfaces, found[0])}")
+    return 0
+
+
 def parse_args(argv: list[str]) -> tuple[str, str | None] | None:
     """(action, its argument: the output directory or the platform) from the command line, or
     None for bad usage, which includes a platform the table does not have."""
     args = argv[1:]
-    if args in (["check-login"], ["remove-r3"]):
+    if args in (["check-login"], ["remove-r3"], ["r3-management"]):
         return args[0], None
     if len(args) == 2 and args[0] in ("add-r3", "platform-os") and args[1] in PLATFORM_TABLE:
         return args[0], args[1]
@@ -1154,10 +1329,10 @@ def parse_args(argv: list[str]) -> tuple[str, str | None] | None:
     return None
 
 
-def main(argv: list[str], request=None, sleep=time.sleep, now=time.monotonic) -> int:
+def main(argv: list[str], request=None, sleep=time.sleep, now=time.monotonic, answers=None) -> int:
     """`request(host, method, path, token, body) -> bytes` is the transport, cml_capture's
     HTTPS call unless a test gives another; `sleep` and `now` are the clock the boot and stop
-    polls use."""
+    polls use; `answers(address) -> bool` is the ping, answers_ping unless a test gives another."""
     parsed = parse_args(argv)
     if parsed is None:
         print(USAGE)
@@ -1199,7 +1374,10 @@ def main(argv: list[str], request=None, sleep=time.sleep, now=time.monotonic) ->
         say("the CML login was accepted")
         return 0
     if action == "add-r3":
-        return add_r3(caller(request, host, token), title, argument, password, say, sleep, now)
+        ping = answers or answers_ping
+        return add_r3(caller(request, host, token), title, argument, password, say, sleep, now, ping)
+    if action == "r3-management":
+        return r3_management(caller(request, host, token), title, say)
     if action == "remove-r3":
         return remove_r3(caller(request, host, token), title, say, sleep, now)
     try:

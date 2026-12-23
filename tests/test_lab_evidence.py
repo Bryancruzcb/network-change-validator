@@ -950,10 +950,12 @@ def test_the_next_second_platform_runs_predict_r1s_status_and_only_admin_state_d
     have not run on a device: they are checked by replay and on synthetic snapshots only. The
     admin-state run predicts two of its own, and tests/test_next_runs.py holds those."""
     lab = root / "scripts" / "lab"
-    prepared = sorted(set(lab.glob("intent-*.yaml")) - {lab / "intent-admin-state.yaml"})
+    prepared = sorted(lab.glob("intent-second-platform-*.yaml"))
     assert [path.name for path in prepared] == [
         f"intent-second-platform-{platform}.yaml" for platform in ("cat8000v", "iosv", "nxosv9000")
     ]
+    naming = [p for p in lab.glob("intent-*.yaml") if any(r.oper_status for r in load_intent(p).interfaces)]
+    assert set(naming) == {*prepared, lab / "intent-admin-state.yaml"}
     for path in prepared:
         rules = load_intent(path).interfaces
         statuses = [(rule.device, rule.name, rule.oper_status, rule.counter_limits) for rule in rules]

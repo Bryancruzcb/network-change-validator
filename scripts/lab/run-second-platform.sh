@@ -16,9 +16,10 @@
 # configuration (OSPF on the link with a 1 s hello, eBGP AS 65003 to R1 with the hold-timer
 # run's timers, and an admin login whose password is NCV_LAB_PASS), links it, and boots it; it
 # refuses, changing nothing, when the platform has no image, when R1 Ethernet0/3 is in use, or
-# when memory is plainly short. labctl.py configures R1's side only; R3 is never configured
-# after its first boot. The run leaves R3 in the lab: scripts/lab/cml_lab.py remove-r3 takes it
-# out, and `bash scripts/lab/run-session.sh remove-r3` runs it with the CML login asked for.
+# when memory is plainly short. With cat8000v, R3 also gets a management address and SSH, which
+# run-r3-ssh.sh uses and this run does not. labctl.py configures R1's side only; R3 is never
+# configured after its first boot. The run leaves R3 in the lab: scripts/lab/cml_lab.py remove-r3
+# takes it out, and `bash scripts/lab/run-session.sh remove-r3` runs it with the CML login asked for.
 #
 # Checks the platform against cml_lab.py's table, that the testbed (NCV_TESTBED, default
 # testbeds/lab-r3.yaml, copied from testbeds/cml-console-r3.yaml.example) gives R3 that platform's
@@ -79,7 +80,6 @@ lab_second_platform_files "$platform" || exit 2
 lab_init second-platform
 features=ospf,bgp,routing,interface
 undo_hint="run scripts/lab/change.sh r3-undo, or let the next run's labctl.py reset remove it"
-cml() { "$py" "$here/cml_lab.py" "$@" 2>&1 | tee -a "$log"; return "${PIPESTATUS[0]}"; }
 
 step "1/11 reset R1 and R2 to the shipped configuration (a reused reservation may carry an earlier run)"
 lab_reset

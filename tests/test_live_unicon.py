@@ -14,6 +14,8 @@ so, and a mock device that starts that slowly makes a test here fail on that key
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
 import re
 import secrets
 import shlex
@@ -840,3 +842,58 @@ def test_the_rommon_row_follows_unicons_own_precedence(tmp_path, unicon_matcher,
         first_matches.add(first)
     # The outputs reach all three, so neither check above passed for want of a case.
     assert {"state rommon", "login_handler", "password_handler"} <= first_matches
+
+
+IOS_CONSOLE = Path(__file__).with_name("ios_console.py")
+
+
+@pytest.mark.parametrize(
+    ("name", "asked"),
+    [
+        ("r3-console.yaml", ["-tt", "made-up-user@192.0.2.161", "open /default-lab/R3/0"]),
+        ("r3-ssh.yaml", ["-l", "admin", "192.0.2.190", "-p", "22"]),
+    ],
+)
+def test_each_committed_r3_testbed_connects_a_capture_through_a_made_up_ssh(
+    root, monkeypatch, tmp_path, name, asked
+):
+    """The two testbeds run-r3-ssh.sh uses, loaded as a capture loads them. A made-up `ssh` first on
+    PATH writes down its arguments, asks for a password, and then acts as an IOS console already in
+    enable mode, as a user with privilege 15 should find R3. No R3 has been reached over SSH. The
+    addresses are changed to ones for documentation, so that a session that runs now cannot take the
+    transcript Unicon writes to /tmp for one of its own."""
+    logins = {"NCV_CML_USER": "made-up-user"}
+    logins |= {login: secrets.token_hex(8) for login in ("NCV_CML_PASS", "NCV_LAB_PASS")}
+    for variable, value in logins.items():
+        monkeypatch.setenv(variable, value)
+    password = logins["NCV_LAB_PASS" if name == "r3-ssh.yaml" else "NCV_CML_PASS"]
+    text = (root / "testbeds" / name).read_text(encoding="utf-8")
+    testbed = tmp_path / name
+    testbed.write_text(text.replace("10.10.20.", "192.0.2."), encoding="utf-8")
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"mode": "enable", "tries": 0, "since": 0.0}), encoding="utf-8")
+    console = shlex.join([sys.executable, str(IOS_CONSOLE), str(state), "R3", "unused", "30"])
+    ssh = tmp_path / "bin" / "ssh"
+    ssh.parent.mkdir()
+    ssh.write_text(
+        "#!/usr/bin/env bash\n"
+        f"printf '%s\\n' \"$@\" > {shlex.quote(str(tmp_path / 'arguments'))}\n"
+        'printf "R3\'s password: "; IFS= read -rs typed; echo\n'
+        f'[ "$typed" = {password} ] || {{ echo "Permission denied"; exit 1; }}\n'
+        f"exec {console}\n",
+        encoding="utf-8",
+    )
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{ssh.parent}:{os.environ['PATH']}")
+    device = _connected(testbed)
+    try:
+        assert device.state_machine.current_state == "enable"
+        device.execute("show clock")
+    finally:
+        device.settings.POST_DISCONNECT_WAIT_SEC = 0
+        device.disconnect()
+    arguments = (tmp_path / "arguments").read_text(encoding="utf-8").splitlines()
+    assert [argument for argument in arguments if argument in asked] == asked
+    assert "StrictHostKeyChecking=accept-new" in arguments
+    keys = "UserKnownHostsFile=output/lab/known_hosts"
+    assert (keys in arguments) is (name == "r3-ssh.yaml")

@@ -2827,6 +2827,95 @@ def test_the_r3_testbed_example_adds_r3_through_the_console_server_and_holds_no_
     assert "NCV_SSH_PASS" not in text
 
 
+CONSOLE_SERVER = "10.10.20.161"
+
+
+def _sandbox_addresses(text):
+    return set(re.findall(r"\b10\.10\.20\.\d+\b", text))
+
+
+def test_the_two_committed_r3_testbeds_hold_no_login_and_only_r3s_own_address(root):
+    """run-r3-ssh.sh uses them as they are, so they are committed and not copied. The address is in
+    cml_lab.py, which gives it to R3, and the script and the SSH testbed must name the same one.
+    lab_init asks for the routers' SSH login when a testbed names that variable, comments
+    included, and this run has no use for it."""
+    cml = _load_script(root, "cml_lab.py")
+    address = cml.R3_MANAGEMENT["address"].split("/")[0]
+    assert address == "10.10.20.190"
+    texts = {
+        name: (root / "testbeds" / name).read_text(encoding="utf-8")
+        for name in ("r3-console.yaml", "r3-ssh.yaml")
+    }
+    script = (root / "scripts" / "lab" / "run-r3-ssh.sh").read_text(encoding="utf-8")
+    assert _sandbox_addresses(texts["r3-ssh.yaml"]) == _sandbox_addresses(script) == {address}
+    assert f"\naddress={address}\n" in script
+    assert _sandbox_addresses(texts["r3-console.yaml"]) == {CONSOLE_SERVER}
+    ignored = (root / ".gitignore").read_text(encoding="utf-8").split()
+    for name, text in texts.items():
+        assert "NCV_SSH_PASS" not in text and "SENDLINE_AFTER_CRED" not in text, name
+        assert f"testbeds/{name}" not in ignored and not name.startswith("lab"), name
+        testbed = yaml.safe_load(text)
+        assert list(testbed["devices"]) == ["R3"]
+        assert testbed["devices"]["R3"]["os"] == cml.PLATFORM_TABLE["cat8000v"].os
+        passwords = _password_values(testbed)
+        assert len(passwords) == 2
+        assert all(re.fullmatch(r"%ENV\{NCV_\w+\}", value) for value in passwords), name
+    ssh = yaml.safe_load(texts["r3-ssh.yaml"])
+    example = yaml.safe_load((root / "testbeds" / "cml-ssh.yaml.example").read_text(encoding="utf-8"))
+    r1 = example["devices"]["R1"]["connections"]["cli"]
+    assert ssh["devices"]["R3"]["connections"]["cli"] == {**r1, "ip": address}
+    # the user of R3's day-0 configuration, whose password is the enable password
+    assert "username admin privilege 15 secret x" in cml.day0_config("cat8000v", "x").splitlines()
+    assert ssh["testbed"]["credentials"] == {
+        "default": {"username": "admin", "password": "%ENV{NCV_LAB_PASS}"},
+        "enable": {"password": "%ENV{NCV_LAB_PASS}"},
+    }
+    console = yaml.safe_load(texts["r3-console.yaml"])
+    as_r1 = yaml.safe_load((root / "testbeds" / "cml-console.yaml.example").read_text(encoding="utf-8"))
+    assert console["testbed"]["credentials"] == as_r1["testbed"]["credentials"]
+    r3, r1 = (bed["devices"][name]["connections"]["cli"] for bed, name in ((console, "R3"), (as_r1, "R1")))
+    assert r3["command"] == r1["command"].replace("/R1/", "/R3/")
+
+
+def test_the_r3_ssh_intent_is_r3s_part_of_the_cat8000v_one(root):
+    whole = load_intent(_second_platform_intent(root, "cat8000v"))
+    intent = load_intent(root / "scripts" / "lab" / "intent-r3-ssh.yaml")
+    assert (intent.intent_id, intent.devices) == ("devnet-default-lab-r3-ssh", ("R3",))
+    for rules in ("adjacencies", "routes", "interfaces"):
+        r3 = [rule for rule in getattr(whole, rules) if rule.device == "R3"]
+        assert r3 and list(getattr(intent, rules)) == r3, rules
+    assert list(intent.must_include) == [rule for rule in whole.must_include if rule.device == "R3"]
+
+
+def test_the_r3_ssh_run_looks_for_r3s_link_before_the_port_and_captures_both_paths_in_order(root):
+    text = (root / "scripts" / "lab" / "run-r3-ssh.sh").read_text(encoding="utf-8")
+    assert "It is prepared and has not run:" in text.splitlines()[1]
+    steps = [
+        "export NCV_TESTBED=testbeds/r3-console.yaml\nlab_init r3-ssh\nfeatures=",
+        "\nintent=scripts/lab/intent-r3-ssh.yaml\n",
+        "\ncml r3-management ",
+        'lab_tcp "$address" 22',
+        "snap console",
+        "\nrm -f output/lab/known_hosts\ntestbed=$ssh_testbed\nsnap ssh",
+        '"$here/compare_captures.py" "$run/console" "$run/ssh"',
+        "expect_exit same-data 0",
+        'compare console ssh access-path; expect_exit access-path 0 "$?"',
+        "\nlab_finish\n",
+    ]
+    positions = [text.index(step) for step in steps]
+    assert positions == sorted(positions)
+    assert "features=ospf,bgp,routing,interface\n" in text
+    assert text.count("lab_not_reachable ") == 2
+    # it changes nothing, so it can sit between the run that adds R3 and the ones that use it
+    code = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
+    for action in ("lab_reset", "ctl ", "add-r3", "remove-r3", "change.sh", "configure"):
+        assert action not in code, action
+    # step N in the log is step N in the header
+    assert re.findall(r'^step "(\d/6)', text, re.M) == [f"{n}/6" for n in range(1, 7)]
+    header = [line[4:6] for line in text.splitlines() if re.match(r"^#   \d\. ", line)]
+    assert header == [f"{n}." for n in range(1, 7)]
+
+
 def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the_reset(root):
     text = (root / "scripts" / "lab" / "run-second-platform.sh").read_text(encoding="utf-8")
     header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()[1:6])
@@ -2962,6 +3051,7 @@ BRANCH_RUNS = (
     "run-admin-state.sh",
     "run-ssh-path.sh",
     "run-second-platform.sh",
+    "run-r3-ssh.sh",
 )
 
 
@@ -2984,6 +3074,7 @@ def test_every_session_name_names_a_script_that_exists_and_every_lib_sh_run_has_
         "admin-state",
         "ssh-path",
         "second-platform:*",
+        "r3-ssh",
         "reset",
         "remove-r3",
         "enable-retry",
@@ -3250,6 +3341,8 @@ def test_each_configuration_block_in_the_readme_is_what_its_builder_sends(root):
         assert [line for line in lines if line != "exit"] in stripped, lines[0]
     day0 = cml.redact(cml.day0_config("nxosv9000", "not-a-real-password"), "not-a-real-password")
     assert day0.splitlines() in blocks
+    cat8000v = cml.day0_config("cat8000v", "x").splitlines()
+    assert cat8000v[len(cml.ios_day0("x", "GigabitEthernet1")) :] in blocks
 
 
 def _lib_function(root, name):
@@ -3539,6 +3632,26 @@ NOT_YET_CAPTURED = {
     ],
     "scripts/lab/srlinux/README.md": ["No recorded run has shown either ending yet."],
 }
+
+
+# Where the repository says that no capture has gone over SSH to R3. The first r3-ssh run that ends
+# makes each of these false.
+R3_SSH_CAVEATS = {
+    "scripts/lab/run-r3-ssh.sh": ["in one command. It is prepared and has not run:"],
+    "scripts/lab/intent-r3-ssh.yaml": ["This intent has not run in a lab."],
+    "scripts/lab/run-session.sh": ["captures over SSH. It has not run in a lab"],
+    "scripts/lab/cml_lab.py": ["None of this has run on a device or a real CML.", "UNVERIFIED on a device"],
+    "scripts/lab/README.md": ["The r3-ssh run has not run"],
+    "README.md": ["The r3-ssh run has not run"],
+    "docs/LIVE.md": ["The r3-ssh run has not run"],
+    "docs/EXPLAIN.md": ["the r3-ssh run, is prepared and has not run"],
+    "testbeds/r3-ssh.yaml": ["This file has not run against a device, only against a made-up ssh."],
+}
+
+
+@pytest.mark.parametrize("name", sorted(R3_SSH_CAVEATS))
+def test_the_sweep_finds_each_sentence_the_first_r3_ssh_run_makes_false(root, name):
+    _assert_the_sweep_finds(root, name, R3_SSH_CAVEATS[name])
 
 
 # Where the repository says that the admin-state run is prepared and has not run. Its first published

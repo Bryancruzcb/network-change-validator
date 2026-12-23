@@ -1,0 +1,35 @@
+# R3 alone, over SSH to its management address, for scripts/lab/run-r3-ssh.sh. Ready to use as it is,
+# and committed: cml_lab.py add-r3 cat8000v gives R3 this address, this user, and an SSH host key in
+# its day-0 configuration. This file has not run against a device, only against a made-up ssh.
+#
+# The login is the admin user of that configuration. Its password is NCV_LAB_PASS, the routers' enable
+# password, so the run asks for no login beyond the usual three. The user has privilege 15, so it
+# should land in enable mode; the enable credential is here in case it does not.
+#
+# Host keys go to output/lab/known_hosts, relative to the repository root and gitignored. Every new R3
+# has a new key and ssh refuses a changed one, so the run deletes that file first.
+# %ENV{} gives an empty string for a variable that is not set, so use this through the run script.
+# Never point this at a work production network.
+
+testbed:
+  name: r3-ssh
+  credentials:
+    default:
+      username: admin
+      password: "%ENV{NCV_LAB_PASS}"
+    enable:
+      password: "%ENV{NCV_LAB_PASS}"
+
+devices:
+  R3:
+    os: iosxe
+    type: router
+    connections:
+      cli:
+        protocol: ssh
+        ip: 10.10.20.190
+        port: 22
+        ssh_options: -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=output/lab/known_hosts -o ConnectTimeout=10
+        arguments:
+          learn_hostname: true
+          connection_timeout: 60
