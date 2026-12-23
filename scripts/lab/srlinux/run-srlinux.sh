@@ -8,7 +8,7 @@
 # intent-srlinux.yaml. Then the change: it disables port ethernet-1/1 on srl1 with SR Linux's own
 # CLI, outside ncv, which only reads. It waits until both routers lost both sessions, takes the
 # post capture, compares, enables the port again, waits, and takes the restored capture. At the
-# end, however it ends, it destroys the two routers. The predicted findings of the change
+# end, however it ends, it destroys the two routers. The predicted findings and notes of the change
 # comparison are in expect-srlinux.txt.
 #
 # Around each capture it logs when each router last changed its configuration, as the router says
@@ -16,9 +16,9 @@
 #
 # Set NCV_SRL_USER and NCV_SRL_PASS to the image's login first; README.md, beside this file, says
 # how. Captures go to captures/srlinux-<stamp>/, reports and the log to output/lab/. Exit 0 when
-# every comparison exits as predicted and the change comparison finds exactly the predicted
-# findings, 3 when the run went to the end but one did not, 1 when it stopped early, and 2 when it
-# could not start; then nothing was started. Run it from WSL or Linux.
+# every comparison exits as predicted and the change comparison gives exactly the predicted
+# findings and notes, 3 when the run went to the end but one did not, 1 when it stopped early, and
+# 2 when it could not start; then nothing was started. Run it from WSL or Linux.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../_lib.sh"

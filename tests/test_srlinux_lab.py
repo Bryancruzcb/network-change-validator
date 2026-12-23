@@ -11,6 +11,7 @@ jobs run them.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 import yaml
@@ -37,9 +39,18 @@ needs_bash = pytest.mark.skipif(
 )
 
 
-def _predicted(root):
-    lines = (root / LAB / "expect-srlinux.txt").read_text(encoding="utf-8").splitlines()
-    return [tuple(line.split(maxsplit=2)) for line in lines if line and not line.startswith("#")]
+EXPECT = f"{LAB}/expect-srlinux.txt"
+# What check_findings.py prints when a report is exactly what the expect file predicts.
+AS_PREDICTED = "13 findings and 3 notes, as {} predicts"
+
+
+def _check_findings(root):
+    """scripts/lab/check_findings.py, which the run script calls: the reader of an expect file."""
+    path = root / "scripts" / "lab" / "check_findings.py"
+    spec = importlib.util.spec_from_file_location("check_findings", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 # --- the files agree with each other -------------------------------------------------------
@@ -96,17 +107,45 @@ def test_the_intent_holds_before_the_change(root, tmp_path):
     assert (code, report["findings"]) == (0, [])
 
 
-def test_the_change_gives_the_predicted_findings_and_no_other(root, tmp_path):
-    predicted = _predicted(root)
-    assert len(predicted) == len(set(predicted)) == 13
+def test_the_change_gives_the_predicted_findings_and_notes_and_no_other(root, tmp_path, monkeypatch, capsys):
+    check = _check_findings(root)
+    text = (root / EXPECT).read_text(encoding="utf-8")
+    predicted = check.parse_expected(text, EXPECT)
+    assert len(predicted) == 13
+    # Named by no rule: the added line that says the port is disabled, and the subinterfaces.
+    assert check.parse_expected_notes(text, EXPECT) == {
+        ("NOTE", "srl1", "config", "+1", "-0"),
+        ("NOTE", "srl1", "status", "ethernet-1/1.0", "up", "down"),
+        ("NOTE", "srl2", "status", "ethernet-1/1.0", "up", "down"),
+    }
     code, report = _compare(root, tmp_path, replay("pre"), replay("post"))
     assert code == 1
-    found = [(item["policy_id"], item["device"], item["path"]) for item in report["findings"]]
-    assert sorted(found) == sorted(predicted)
-    # Named by no rule: the added line that says the port is disabled, and the subinterfaces.
-    text = (tmp_path / "report" / "report.md").read_text(encoding="utf-8")
-    assert "  - `srl1`: 1 added, 0 removed\n" in text
-    assert text.count("    - `ethernet-1/1.0`: was `up`, is `down`\n") == 2
+    found = {(item["policy_id"], item["device"], item["path"]) for item in report["findings"]}
+    assert (found, len(report["findings"])) == (predicted, 13)
+    # The check the run script makes, on the same two files.
+    capsys.readouterr()
+    monkeypatch.chdir(root)
+    report_json = str(tmp_path / "report" / "report.json")
+    assert check.main(["check_findings.py", report_json, EXPECT]) == 0
+    assert capsys.readouterr().out == AS_PREDICTED.format(Path(EXPECT)) + "\n"
+    written = (tmp_path / "report" / "report.md").read_text(encoding="utf-8")
+    assert "  - `srl1`: 1 added, 0 removed\n" in written
+    assert written.count("    - `ethernet-1/1.0`: was `up`, is `down`\n") == 2
+
+
+def test_a_note_the_file_does_not_predict_fails_the_check(root, tmp_path, capsys):
+    """The same report against the file with one NOTE line taken out: the findings still match, and
+    the note that line predicted is now one too many."""
+    check = _check_findings(root)
+    _compare(root, tmp_path, replay("pre"), replay("post"))
+    line = "NOTE srl2 status ethernet-1/1.0 up down\n"
+    text = (root / EXPECT).read_text(encoding="utf-8")
+    assert text.count(line) == 1
+    fewer = tmp_path / "expect.txt"
+    fewer.write_text(text.replace(line, ""), encoding="utf-8")
+    capsys.readouterr()
+    assert check.main(["check_findings.py", str(tmp_path / "report" / "report.json"), str(fewer)]) == 1
+    assert capsys.readouterr().out.splitlines()[0] == f"unexpected: {line.strip()}"
 
 
 @pytest.mark.parametrize(("limit", "findings"), [(10, []), (0, [("V_ERR", "srl2")])])
@@ -268,7 +307,7 @@ def test_the_script_run_on_the_saved_answers_ends_with_the_prediction(lab):
     code, out, err = lab.run()
     assert code == 0, out + err
     assert err == ""
-    assert "13 findings, as scripts/lab/srlinux/expect-srlinux.txt predicts" in out
+    assert AS_PREDICTED.format(EXPECT) in out.splitlines()
     for line in ("baseline exit=0", "change exit=1", "restored exit=0"):
         assert line in out.splitlines()
     kept = re.findall(

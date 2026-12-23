@@ -1,5 +1,5 @@
-# The predicted findings of the first recorded SR Linux run: port ethernet-1/1 disabled on srl1,
-# compared with intent-srlinux.yaml. No run is recorded yet.
+# The predicted findings and notes of the first recorded SR Linux run: port ethernet-1/1 disabled
+# on srl1, compared with intent-srlinux.yaml. No run is recorded yet.
 # This was not written blind. Four development rehearsals on 2026-12-22, two of the script's draft
 # and two of the script as it is, gave these 13 findings. The path of the V_DRIFT line was corrected
 # after the first. It may be corrected before a recorded run, never after one.
@@ -17,3 +17,11 @@ V_ROUTE srl2 routing.vrfs.default.routes.172.16.1.0/24
 V_OPER srl1 interface.ethernet-1/1.oper_status
 V_OPER srl2 interface.ethernet-1/1.oper_status
 V_DRIFT srl1 config.running.must_include
+
+# The report's "Not checked by this intent" notes. With these lines any other note is unexpected
+# (scripts/lab/check_findings.py lists the forms). They are the one changed config line no rule
+# names, which says the port is disabled, and on each router the subinterface that went down with
+# its port. The report of each rehearsal of the script as it is held these three notes and no other.
+NOTE srl1 config +1 -0
+NOTE srl1 status ethernet-1/1.0 up down
+NOTE srl2 status ethernet-1/1.0 up down
