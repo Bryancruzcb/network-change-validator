@@ -176,6 +176,109 @@ def test_every_line_after_a_password_prompt_is_hidden_until_a_known_one(tool):
     ]
 
 
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "+++ R2 with via 'cli' and alias 'other': executing command 'show running-config' +++",
+        "+++ R2(alias=R2) with via 'cli': executing command 'show running-config' +++",
+        "+++ R2 with alias 'other': configure +++",
+        "+++ R2: executing command 'show running-config' +++",
+        "+++  with via 'cli': ping +++",
+        "+++ R2 with via 'cli': executing command 'show connection to nowhere' +++",
+    ],
+)
+def test_a_service_marker_in_any_of_unicons_forms_closes_the_section(tool, marker):
+    """Unicon 26.8 writes this line with a via, with an alias, with both, or with neither, and
+    with no host name before one is learned. The lab's transcripts hold the first form only, so
+    the others are made up from Unicon's code. A form this did not know would leave the section
+    open, and what a capture's command printed would be kept."""
+    printed = "username someone password 0 kept-out\r\nR2(config)#kept-out too\r\nR2#\r\n"
+    lines = tool.extract(CONNECT + f"{_stamp(4)}{marker}\n" + printed)
+    assert lines[-1] == f"{_stamp(4)}{marker}"
+    assert "kept-out" not in "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    "marker", ["+++ R2 with via 'cli' and alias 'other': enable +++", "+++ R2: disable +++"]
+)
+def test_enable_and_disable_open_the_section_in_every_form_of_the_marker(tool, marker):
+    raw = _via(4, "configure") + "R2(config)#end\r\n" + f"{_stamp(5)}{marker}\n" + "typed\r\nR2#\r\n"
+    assert tool.extract(raw)[1:] == [f"{_stamp(5)}{marker}", "typed", "R2#"]
+
+
+# Unicon's own report of an `expect` that timed out, as Unicon 26.8 wrote it behind a made-up
+# console when enable-retry's made-up answer was taken. Its lines are no marker lines, and
+# `Command sent` quotes the last text Unicon sent, here an answer at a password prompt.
+TIMEOUT = (
+    _via(6, "disable") + "disable\r\nR2>\r\nenable\r\nPassword: \r\nPassword: \r\nR2#\r\n"
+    f"{_stamp(16, 'ERROR')}Timeout occurred : Timeout value : 10\n"
+    " Target: R2\n"
+    " Command sent: typed-at-the-prompt\r\n"
+    " Pattern: ['Password: ?']\n"
+    " Got: '\\r\\nR2# what the console showed'\n"
+    f"madeupuser@{ADDRESS}'s password: \r\n" + _spawn()
+)
+
+
+def test_unicons_timeout_report_never_shows_what_was_sent_or_what_the_console_showed(tool):
+    """No login value is given: the text typed at the prompt is hidden without knowing it. The
+    report's `Pattern` line holds the word password and is no prompt, so what follows it is not
+    hidden as an answer would be."""
+    assert tool.extract(TIMEOUT)[6:] == [
+        "R2#",
+        f"{_stamp(16, 'ERROR')}Timeout occurred : Timeout value : 10",
+        " Target: R2",
+        f" Command sent: {tool.HIDDEN}",
+        " Pattern: ['Password: ?']",
+        f" Got: {tool.HIDDEN}",
+        f"madeupuser@{ADDRESS}'s password: {tool.HIDDEN}",
+        _spawn().rstrip("\n"),
+    ]
+
+
+def test_a_timeout_report_that_ends_early_hides_every_line_up_to_the_next_marker(tool):
+    """A command that held a line break puts lines of its own into the report."""
+    raw = (
+        f"{_stamp(16, 'ERROR')}Timeout occurred : Timeout value : 10\n"
+        " Target: R2\n Command sent: first-line\nsecond-line\nthird-line\n"
+        + _via(17, "enable")
+        + "enable\nR2#\n"
+    )
+    assert tool.extract(raw)[1:] == [
+        " Target: R2",
+        f" Command sent: {tool.HIDDEN}",
+        tool.HIDDEN,
+        tool.HIDDEN,
+        _via(17, "enable").rstrip("\n"),
+        "enable",
+        "R2#",
+    ]
+
+
+def test_a_timeout_report_in_a_section_that_is_left_out_is_left_out_too(tool):
+    raw = (
+        _via(4, "executing command 'show running-config'")
+        + f"{_stamp(16, 'ERROR')}Timeout occurred : Timeout value : 60\n"
+        " Target: R2\n Command sent: show running-config\r\n Pattern: ['R2#']\n"
+        " Got: 'enable password kept-out'\n"
+    )
+    assert tool.extract(raw) == [
+        _via(4, "executing command 'show running-config'").rstrip("\n"),
+        f"{_stamp(16, 'ERROR')}Timeout occurred : Timeout value : 60",
+    ]
+
+
+def test_the_console_servers_own_prompt_is_shown_whole_after_a_prompt_that_was_left_open(tool):
+    """One device object writes all its connects into one transcript, so the next connect's ssh
+    prompt follows the password prompt enable-retry left open. Text in front of any other prompt
+    there can be the echo of an answer, and stays hidden."""
+    ssh = f"madeupuser@{ADDRESS}'s password:"
+    assert tool.extract(f"Password: \n{ssh} \n") == ["Password: <hidden>", f"{ssh} <hidden>"]
+    assert tool.extract(f"Password: \n{ssh} typed\n") == ["Password: <hidden>", "<hidden> password: <hidden>"]
+    for echoed in ("echoed's password: ", f"madeupuser@{ADDRESS}'s Password: ", "a b@c's password: "):
+        assert tool.extract(f"Password: \n{echoed}\n")[1].startswith("<hidden> "), echoed
+
+
 def test_the_line_ios_prints_when_a_password_prompt_times_out_is_kept(tool):
     text = "enable\nPassword: \n% Password:  timeout expired!\nR2>\n"
     assert tool.extract(text) == ["enable", "Password: <hidden>", "% Password:  timeout expired!", "R2>"]

@@ -1524,9 +1524,10 @@ Unicon writes everything a console shows during a connection to a transcript in 
 empties `/tmp` when it restarts. A transcript is the only record of what a router printed at a
 password prompt. So on every way out after the login prompts, a failed check and Ctrl-C included,
 the session's exit trap runs `keep_transcripts.py`, which writes a masked extract of each of this
-session's transcripts to `output/lab/session-<stamp>-unicon` and says so in one line:
+session's transcripts to `output/lab/session-<stamp>-unicon` and says so in one line of this
+form:
 
-    kept 6 masked console transcripts in output/lab/session-20261222-1937-unicon (newer ones left out: 9 not spawned by ssh)
+    kept 6 masked console transcripts in output/lab/session-<stamp>-unicon (newer ones left out: 9 not spawned by ssh)
 
 - **Which transcripts.** The stamp in the name is at or after the session's start, Unicon spawned
   the console with ssh, and that ssh went to an address a testbed names (`testbeds/*.yaml`, and
@@ -1535,13 +1536,19 @@ session's transcripts to `output/lab/session-<stamp>-unicon` and says so in one 
   ones it left out, and why. It cannot tell a transcript that something else wrote through ssh to
   a lab address during the session. When the count is not what the session did, copy
   `/tmp/R*-cli-*.log` aside before WSL restarts.
-- **What an extract holds.** Every line Unicon wrote itself, and what the console showed while it
-  was opened, at `enable` and `disable`, and at the two connect-time commands. What any other
-  command printed is left out, `show running-config` included.
+- **What an extract holds.** Every marker line Unicon wrote itself, and what the console showed
+  while it was opened, at `enable` and `disable`, and at the two connect-time commands. What any
+  other command printed is left out, `show running-config` included: the marker line of any other
+  service closes the kept part, in each of the forms Unicon writes that line.
 - **What is hidden.** Every login value, the user names included, reads `<hidden>`, and so does
   whatever follows a password prompt, whether or not anything was typed there. After a password
   prompt a line the script does not know is hidden too, so a `<hidden>` alone on a line can be a
-  console message that is no secret: the transcript in `/tmp` still has it.
+  console message that is no secret: the transcript in `/tmp` still has it. When an `expect` times
+  out, Unicon writes a report of its own under its marker line, and the report quotes the last
+  text Unicon sent and what the console showed after it: `Command sent` and `Got` read `<hidden>`
+  there. `enable-retry` is the one command here that calls `expect`, so the text sent would be a
+  made-up answer, but an extract shows no answer at a password prompt, whatever it was. That
+  report was seen on the stand-in console only, when it was made to take a made-up answer.
 - **The check.** Before it writes, the script looks for every login value in the masked text,
   also over line breaks. If one is left it keeps nothing for the whole session, and says so
   without printing it.

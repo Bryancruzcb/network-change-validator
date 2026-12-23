@@ -20,12 +20,16 @@ the rules cannot tell: a transcript that another process wrote through ssh to a 
 the session ran, since nothing in a transcript names the session. The line counts the newer
 transcripts that were left out and why.
 
-What an extract holds: every line Unicon wrote itself, and what the console printed while it was
-opened, at `enable` and `disable`, and at the two connect-time commands. What any other command
-printed, a `show running-config` above all, is left out. After a password prompt every line is
-`<hidden>` until one this knows comes (a device prompt, a refusal, a console-server line), so a
-typed password that a device echoed is not kept, and neither is an unknown line that is no secret.
-Whether anything was typed at a prompt is not shown. IOS's `% Password:  timeout expired!` is kept.
+What an extract holds: every marker line Unicon wrote itself, and what the console printed while
+it was opened, at `enable` and `disable`, and at the two connect-time commands. What any other
+command printed, a `show running-config` above all, is left out: a marker line of any other
+service closes the kept part, in each form Unicon writes that line. After a password prompt every
+line is `<hidden>` until one this knows comes (a device prompt, a refusal, a console-server line),
+so a typed password that a device echoed is not kept, and neither is an unknown line that is no
+secret. Whether anything was typed at a prompt is not shown. IOS's `% Password:  timeout expired!`
+is kept. When an `expect` times out, Unicon writes a report under its marker line that quotes the
+last text it sent and what the console showed; both read `<hidden>`, since the text sent can be an
+answer at a password prompt.
 
 Then every login value is masked, user names included, sanitize_capture.py's rules are applied,
 and the result is checked: when a login value is still there, also when two lines hold it
@@ -77,7 +81,10 @@ _SPAWNED = "%UNICON-INFO: +++ connection to spawn: ssh "
 _ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # all but a tab and a line feed
 _MARKER = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}: %UNICON-[A-Z]+: ")
-_ACTION = re.compile(r" via '[^']*': (.*?)(?: \+\+\+)?$")
+# A service's line, after the stamp: `+++ <host> with via '<via>': <action> +++`. Unicon also
+# writes it with an alias, with both, and with neither, so the host part is not read.
+_SERVICE = re.compile(r"\+\+\+ [^:]*: (.*?) \+\+\+")
+_CONNECTION = ("+++ connection to ", "connection to ")
 # The actions whose device output is kept.
 _SHOWN = (
     "enable",
@@ -87,6 +94,14 @@ _SHOWN = (
 )
 _ASKED = re.compile(r"(?P<before>.*?)(?P<prompt>password[^:]*:)", re.IGNORECASE)
 _TIMED_OUT = re.compile(r"% Password:\s+timeout expired!")
+# ssh's own prompt, whole. In a transcript of several connects it can follow a prompt left open.
+_SSH_ASKED = re.compile(r"[\w.-]+@[\w.:-]+'s password:")
+# Unicon's report of an `expect` that timed out: plain lines under its marker line, ending with
+# `Got`. `Command sent` quotes the last text Unicon sent, which can be an answer at a password
+# prompt, and `Got` what the console showed after it.
+_TIMEOUT = "Timeout occurred"
+_REPORTED = re.compile(r" (Target|Command sent|Pattern|Got):")
+_QUOTED = ("Command sent", "Got")
 _KNOWN = re.compile(
     r"enable|Permission denied.*|Connecting to console for \S+|Connected to CML terminalserver\."
     r"|Escape character is .*"
@@ -122,18 +137,31 @@ def extract(text: str) -> list[str]:
     login value is needed for that; mask takes those out afterwards."""
     kept: list[str] = []
     shown, asked = True, False  # whether device output is kept, and whether a prompt is unanswered
+    report = False  # whether the lines are those of Unicon's timeout report
     for raw in text.splitlines():
         line = _CONTROL.sub("", _ESCAPE.sub("", raw)).rstrip()
         if not line:
             continue
-        if _MARKER.match(line):
-            action = _ACTION.search(line)
-            if action:
-                shown = action[1] in _SHOWN
-            elif " connection to " in line:
+        marker = _MARKER.match(line)
+        if marker:
+            said = line[marker.end() :]
+            service = _SERVICE.fullmatch(said)
+            if said.startswith(_CONNECTION):
                 shown = True
-            asked = False
+            elif service:
+                shown = service[1] in _SHOWN
+            asked, report = False, said.startswith(_TIMEOUT)
             kept.append(line)
+            continue
+        if report:
+            field = _REPORTED.match(line)
+            report = not (field and field[1] == "Got")
+            if not shown:
+                continue
+            if field and field[1] not in _QUOTED:
+                kept.append(line)
+            else:
+                kept.append(f" {field[1]}: {HIDDEN}" if field else HIDDEN)
             continue
         if not shown:
             continue
@@ -143,7 +171,8 @@ def extract(text: str) -> list[str]:
             kept.append(line)
         elif prompt:
             # Text in front of a prompt that follows another one can be the echo of an answer.
-            before = f"{HIDDEN} " if asked and prompt["before"] else prompt["before"]
+            echo = asked and prompt["before"] and not _SSH_ASKED.fullmatch(line)
+            before = f"{HIDDEN} " if echo else prompt["before"]
             asked = True
             kept.append(f"{before}{prompt['prompt']} {HIDDEN}")
         elif refusal:
