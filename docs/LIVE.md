@@ -309,6 +309,9 @@ The first real run followed this runbook with a few differences worth knowing:
 - The r3-ssh run has not run. It is prepared to capture R3, a Catalyst 8000V that the lab scripts
   build with SSH on, once through the console server and once over SSH, and to compare the two
   ([scripts/lab](../scripts/lab/README.md)).
+- The link-stop run has not run. It is prepared to stop the R1-R3 link through the CML API, with no
+  command on any router. Cisco's CML 2.7 page on IOL nodes says that a stopped link does not take the
+  interface down, so the run predicts lost adjacencies and routes and no interface that is down.
 - The scripts that drove the runs, and the sanitizer that prepared their evidence for
   publishing, are in [scripts/lab](../scripts/lab/README.md).
 

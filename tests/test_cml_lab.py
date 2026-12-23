@@ -1055,6 +1055,66 @@ def test_r3_management_exits_1_when_the_topology_cannot_be_read(r3_env, capsys):
     assert capsys.readouterr().out == f"GET {TOPOLOGY}: HTTP 503\n"
 
 
+# stop-r3-link and start-r3-link, for run-link-stop.sh. The two paths are virl2_client 2.7's. No
+# script here has stopped a link of a real CML.
+R3_LINK_PATH = f"/labs/{LAB}/links/l3"
+
+
+@pytest.mark.parametrize(
+    ("command", "verb", "state"),
+    [("stop-r3-link", "stop", "STOPPED"), ("start-r3-link", "start", "STARTED")],
+)
+def test_the_r3_link_commands_send_one_change_and_read_the_state_back(r3_env, capsys, command, verb, state):
+    fake = FakeCML(_with_the_management_switch(_r3_inventory()), link_states=(state,))
+    fake.add_r3_node("cat8000v", "GigabitEthernet1")
+    # R3's management link is left alone
+    fake.topology["links"].append({"id": "l4", "interface_a": "s0-2", "interface_b": "i3-0"})
+    code, clock = _r3(r3_env, fake, command)
+    assert (code, clock.sleeps) == (0, [])
+    assert _writes(fake) == [("PUT", f"{R3_LINK_PATH}/state/{verb}")]
+    assert _calls(fake)[-1] == ("GET", R3_LINK_PATH)
+    assert capsys.readouterr().out == f"the R1-R3 link is {state}\n"
+
+
+def test_a_link_that_takes_a_moment_to_stop_is_read_again_and_one_that_never_does_exits_1(r3_env, capsys):
+    fake = FakeCML(link_states=("STARTED", "STARTED", "STOPPED"))
+    fake.add_r3_node()
+    code, clock = _r3(r3_env, fake, "stop-r3-link")
+    assert (code, clock.sleeps) == (0, [3, 3])
+    assert _writes(fake) == [("PUT", f"{R3_LINK_PATH}/state/stop")]
+    capsys.readouterr()
+    fake = FakeCML(link_states=("STARTED",))
+    fake.add_r3_node()
+    code, clock = _r3(r3_env, fake, "stop-r3-link")
+    assert (code, clock.now) == (1, 15)
+    assert capsys.readouterr().out == "the R1-R3 link is still STARTED 15 s after a stop\n"
+
+
+@pytest.mark.parametrize("command", ["stop-r3-link", "start-r3-link"])
+@pytest.mark.parametrize(
+    ("setup", "said"),
+    [
+        (lambda fake: None, "no node labelled R3 in default-lab\n"),
+        (lambda fake: fake.add_r3_node(linked=False), "no link joins R1 Ethernet0/3 and R3\n"),
+        (lambda fake: fake.add_r3_node("csr1000v"), "no link joins R1 Ethernet0/3 and R3\n"),
+    ],
+    ids=["no R3", "no link", "a node definition add-r3 does not use"],
+)
+def test_the_r3_link_commands_change_nothing_without_r3s_link(r3_env, capsys, command, setup, said):
+    fake = FakeCML()
+    setup(fake)
+    assert _r3(r3_env, fake, command)[0] == 1
+    assert _writes(fake) == []
+    assert capsys.readouterr().out == said
+
+
+def test_a_stop_cml_refuses_exits_1_with_the_call_and_its_code(r3_env, capsys):
+    fake = FakeCML(errors={("PUT", f"{R3_LINK_PATH}/state/stop"): 403})
+    fake.add_r3_node()
+    assert _r3(r3_env, fake, "stop-r3-link")[0] == 1
+    assert capsys.readouterr().out == f"PUT {R3_LINK_PATH}/state/stop: HTTP 403\n"
+
+
 def _no_image(fake):
     images = fake.table["/image_definitions/"]
     fake.table["/image_definitions/"] = [image for image in images if "nxos" not in image["id"]]
@@ -1789,7 +1849,15 @@ def test_remove_r3_that_will_not_stop_gives_up_after_3_minutes(r3_env, capsys):
 
 
 @pytest.mark.parametrize(
-    "args", [["add-r3"], ["add-r3", "csr1000v"], ["remove-r3", "now"], ["r3-management", "now"]]
+    "args",
+    [
+        ["add-r3"],
+        ["add-r3", "csr1000v"],
+        ["remove-r3", "now"],
+        ["r3-management", "now"],
+        ["stop-r3-link", "now"],
+        ["start-r3-link", "now"],
+    ],
 )
 def test_add_and_remove_bad_usage_exits_2_before_any_call(r3_env, capsys, args):
     fake = FakeCML()

@@ -340,7 +340,7 @@ def test_every_policy_id_in_a_checked_in_report_or_an_expect_file_is_one_of_the_
     expect_files = sorted(
         [*(root / "fixtures").glob("lab-*/expect-*.txt"), *(root / "scripts" / "lab").glob("expect-*.txt")]
     )
-    assert len(reports) == 11 and len(expect_files) == 12
+    assert len(reports) == 11 and len(expect_files) == 13
     seen = {}
     for path in reports:
         report = json.loads(path.read_text(encoding="utf-8"))

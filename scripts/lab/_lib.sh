@@ -121,17 +121,23 @@
 #   True when the R3 testbed (NCV_TESTBED, default testbeds/lab-r3.yaml) exists and gives R3
 #   that os; otherwise says which of the two is wrong on stderr and returns 1.
 #   run-second-platform.sh and run-session.sh both call it before any login is asked for.
+# lab_inputs_fit <run> <intent> <expect file>
+#   True when both files exist, read from the repository root, and can be read, and the expect
+#   file's OSPF lines are paths the intent's rules give: check_inputs.py loads the intent with
+#   ncv's loader and reads the expect file with check_findings.py's reader. Otherwise it returns
+#   1: a missing file is named on stderr, with the run that needs it, and nothing is read, and a
+#   file that cannot be read or does not match gets check_inputs.py's line, which names the file and
+#   the reason and quotes nothing from it. When check_inputs.py cannot run at all, one line says so.
 # lab_second_platform_files <platform>
-#   True when scripts/lab/intent-second-platform-<platform>.yaml and
-#   scripts/lab/expect-second-platform-<platform>.txt both exist, read from the repository
-#   root, and can be read, and the expect file's OSPF lines are paths the intent's rules give:
-#   check_inputs.py loads the intent with ncv's loader and reads the expect file with
-#   check_findings.py's reader. Otherwise it returns 1: a missing file is named on stderr and
-#   nothing is read, and a file that cannot be read or does not match gets check_inputs.py's line,
-#   which names the file and the reason and quotes nothing from it. When check_inputs.py cannot
-#   run at all, one line says so. The run first reads them after R3 has booted, so
-#   run-second-platform.sh and run-session.sh both call it after lab_r3_testbed_fits, before any
+#   lab_inputs_fit on scripts/lab/intent-second-platform-<platform>.yaml and
+#   scripts/lab/expect-second-platform-<platform>.txt. The run first reads them after R3 has booted,
+#   so run-second-platform.sh and run-session.sh both call it after lab_r3_testbed_fits, before any
 #   login is asked for.
+# lab_link_stop_fits
+#   True when run-link-stop.sh has what it needs: an R3 testbed for a Catalyst 8000V, whose
+#   interface the expect file names, and its intent and expect file, as lab_inputs_fit reads them.
+#   run-link-stop.sh and run-session.sh both call it before any login is asked for: a run that finds
+#   this out later exits 2 in the middle of a session and stops it.
 # lab_not_reachable <text>
 #   Logs the text and exits 4: a run whose devices cannot be reached on the path it tests
 #   (run-ssh-path.sh when the management addresses refuse or ignore port 22, and run-r3-ssh.sh when
@@ -275,19 +281,27 @@ lab_r3_testbed_fits() {
   fi
 }
 
-lab_second_platform_files() {
-  local platform=$1 file missing=0
-  for file in "scripts/lab/intent-second-platform-$platform.yaml" "scripts/lab/expect-second-platform-$platform.txt"; do
-    [ -f "$file" ] || { echo "$file is missing, and the $platform run needs it; nothing was changed." >&2; missing=1; }
+lab_inputs_fit() {
+  local name=$1 intent_file=$2 expect_file=$3 file missing=0
+  for file in "$intent_file" "$expect_file"; do
+    [ -f "$file" ] || { echo "$file is missing, and the $name run needs it; nothing was changed." >&2; missing=1; }
   done
   [ "$missing" -eq 0 ] || return 1
-  "${py:-${NCV_PYTHON:-.venv/bin/python}}" "$here/check_inputs.py" \
-    "scripts/lab/intent-second-platform-$platform.yaml" "scripts/lab/expect-second-platform-$platform.txt"
+  "${py:-${NCV_PYTHON:-.venv/bin/python}}" "$here/check_inputs.py" "$intent_file" "$expect_file"
   case $? in
     0) return 0 ;;
     2) return 1 ;;
     *) echo "could not run scripts/lab/check_inputs.py; is the .venv set up?" >&2; return 1 ;;
   esac
+}
+
+lab_second_platform_files() {
+  lab_inputs_fit "$1" "scripts/lab/intent-second-platform-$1.yaml" "scripts/lab/expect-second-platform-$1.txt"
+}
+
+lab_link_stop_fits() {
+  lab_r3_testbed_fits cat8000v iosxe &&
+    lab_inputs_fit link-stop scripts/lab/intent-second-platform-cat8000v.yaml scripts/lab/expect-link-stop.txt
 }
 
 lab_not_reachable() {

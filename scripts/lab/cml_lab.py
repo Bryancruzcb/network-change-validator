@@ -12,6 +12,8 @@ Usage, with the CML login in NCV_CML_USER and NCV_CML_PASS (probe.sh and the run
   cml_lab.py add-r3 <platform>        add R3 (nxosv9000, cat8000v, or iosv), link it to R1 Ethernet0/3, boot
   cml_lab.py remove-r3                stop, wipe, and delete R3 and its links
   cml_lab.py r3-management            read-only: exit 0 when CML shows a link on R3's management interface
+  cml_lab.py stop-r3-link             stop the R1-R3 link, so that it carries nothing
+  cml_lab.py start-r3-link            start it again
   cml_lab.py platform-os <platform>   print the pyATS os of a platform's R3 (no login, no call)
 
 The controller is NCV_CML_HOST (default 10.10.20.161) and the lab NCV_CML_LAB (default
@@ -25,7 +27,8 @@ repository can check, so every field is read as optional and printed as unknown 
 absent. A call that fails is reported and skipped; the exit code is 1 only when the login or
 finding the lab fails.
 
-`add-r3` and `remove-r3` change the lab's topology, the only scripts here that do. add-r3 gives
+`add-r3` and `remove-r3` change the lab's topology, the only scripts here that do, and
+`stop-r3-link` and `start-r3-link` change the state of one link of it. add-r3 gives
 R3 a day-0 configuration with an admin login whose password is NCV_LAB_PASS; that value is
 never printed, saved, or logged: the configuration is echoed as it would be with "<removed>"
 for the password, the node POST's response is never printed, and every message this script
@@ -51,8 +54,9 @@ A Catalyst 8000V R3 also gets a management address and an SSH host key in its da
 and add-r3 links that interface to the lab's management switch, where R1's and R2's management
 ports are, so that run-r3-ssh.sh can capture R3 over SSH. When the address already answers a ping,
 or the link cannot be made, add-r3 says why in one line and goes on: that link never fails the
-second-platform run. None of this has run on a device or a real CML. Exit 2 is bad usage or a
-missing login. Standard library only, and outside ncv like the rest of scripts/lab.
+second-platform run. None of this has run on a device or a real CML, and neither has a link stop.
+Exit 2 is bad usage or a missing login. Standard library only, and outside ncv like the rest of
+scripts/lab.
 """
 
 from __future__ import annotations
@@ -82,7 +86,7 @@ import labctl  # noqa: E402
 
 USAGE = (
     "usage: cml_lab.py inspect [<output dir>] | check-login | add-r3 <platform> | remove-r3"
-    " | r3-management | platform-os <platform>"
+    " | r3-management | stop-r3-link | start-r3-link | platform-os <platform>"
 )
 # A node's configuration holds the routers' passwords, sample labs write access details into
 # notes and descriptions, a topology's text annotations are free text its author wrote on the
@@ -461,6 +465,10 @@ SILENT_CHARACTERS = 100
 # Still QUEUED, DEFINED_ON_CORE, or STOPPED this long after the start: R3 will not boot.
 NOT_STARTED_SECONDS = 3 * 60
 STOP_SECONDS = 3 * 60
+# How long stop-r3-link and start-r3-link read the link's state for the one they asked for, and how
+# often. CML's client has a wait of its own after both calls, so the state may lag.
+LINK_SECONDS = 15
+LINK_POLL_SECONDS = 3
 # How long add-r3 waits for a first packet on the R1-R3 link before it says that it saw none.
 PACKET_SECONDS = 60
 NOT_STARTED = ("QUEUED", "DEFINED_ON_CORE")
@@ -1316,11 +1324,49 @@ def r3_management(call, title: str, say) -> int:
     return 0
 
 
+def set_r3_link(call, title: str, verb: str, say, sleep=time.sleep, now=time.monotonic) -> int:
+    """stop-r3-link and start-r3-link: the one change `verb` to the R1-R3 link, then its state, read
+    until it is the one asked for, for at most LINK_SECONDS. Exit 1, with one line, when there is no
+    such link, CML refuses, or the state does not come. A stop that was sent may have been taken even
+    then, so a script that sends one must start the link again whatever this returns. The paths are
+    virl2_client 2.7's. UNVERIFIED on a real CML: the stop, and its state's name, STOPPED."""
+    wanted = {"stop": "STOPPED", "start": "STARTED"}[verb]
+    try:
+        lab_id = _find_lab(call, title)
+        nodes, interfaces, links = _read_topology(call, lab_id)
+        node_id = _labelled_r3(nodes)
+        if node_id is None:
+            raise Refusal(f"no node labelled {R3} in {title}")
+        definition = nodes[node_id].get("node_definition")
+        found = [
+            link
+            for platform in PLATFORM_TABLE.values()
+            if platform.node_definition == definition
+            and (link := _existing_link(nodes, interfaces, links, node_id, platform))
+        ]
+        if not found:
+            raise Refusal(f"no link joins {SPARE[0]} {SPARE[1]} and {R3}")
+        path = f"/labs/{lab_id}/links/{found[0][0]}"
+        _ask(call, "PUT", f"{path}/state/{verb}")
+        began = now()
+        while (state := _state_of(_ask(call, "GET", path))) != wanted:
+            waited = now() - began
+            if waited >= LINK_SECONDS:
+                raise Refusal(f"the R1-{R3} link is still {state} {waited:.0f} s after a {verb}")
+            sleep(LINK_POLL_SECONDS)
+    except Refusal as why:
+        say(str(why))
+        return 1
+    say(f"the R1-{R3} link is {wanted}")
+    return 0
+
+
 def parse_args(argv: list[str]) -> tuple[str, str | None] | None:
     """(action, its argument: the output directory or the platform) from the command line, or
     None for bad usage, which includes a platform the table does not have."""
     args = argv[1:]
-    if args in (["check-login"], ["remove-r3"], ["r3-management"]):
+    alone = ("check-login", "remove-r3", "r3-management", "stop-r3-link", "start-r3-link")
+    if len(args) == 1 and args[0] in alone:
         return args[0], None
     if len(args) == 2 and args[0] in ("add-r3", "platform-os") and args[1] in PLATFORM_TABLE:
         return args[0], args[1]
@@ -1378,6 +1424,9 @@ def main(argv: list[str], request=None, sleep=time.sleep, now=time.monotonic, an
         return add_r3(caller(request, host, token), title, argument, password, say, sleep, now, ping)
     if action == "r3-management":
         return r3_management(caller(request, host, token), title, say)
+    if action in ("stop-r3-link", "start-r3-link"):
+        verb = action.split("-")[0]
+        return set_r3_link(caller(request, host, token), title, verb, say, sleep, now)
     if action == "remove-r3":
         return remove_r3(caller(request, host, token), title, say, sleep, now)
     try:

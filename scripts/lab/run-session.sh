@@ -17,9 +17,9 @@
 # connects found `#` and only one was asked. Earlier that day a wrong enable password stopped
 # three starts at the probe; with no probe first, each run could fail in turn at its own
 # labctl.py reset. The check runs before probe too, through NCV_TESTBED when it is set, else
-# testbeds/lab-r3.yaml when the first name that reaches a router is second-platform:<platform>,
-# else testbeds/lab.yaml. It is skipped when every name is remove-r3, and, with a step that says
-# so, when that file is missing. Run by hand on Unicon's mock devices, the check took 25 to
+# testbeds/lab-r3.yaml when the first name that reaches a router is second-platform:<platform>
+# or link-stop, else testbeds/lab.yaml. It is skipped when every name is remove-r3, and, with a
+# step that says so, when that file is missing. Run by hand on Unicon's mock devices, the check took 25 to
 # 29 s, most of it Unicon's 10 s wait after each disconnect, and a mock device that refused was
 # left in user mode at its password prompt. It first ran against the lab on 2026-12-20: it
 # printed that the enable password was accepted, once for R1 and once for R2. It first met a
@@ -32,9 +32,10 @@
 # Every name is checked before any prompt. For second-platform:<platform> that is the platform,
 # the testbed file it needs (R3's os included), and the platform's intent and expect file in
 # scripts/lab, which must exist and which check_inputs.py must be able to read, with the expect
-# file's OSPF lines at paths the intent's rules give; for ssh-path,
-# testbeds/lab-ssh.yaml. The logins last only while this script runs, so the follow-up commands
-# that need them are names here too: reset and remove-r3. So is enable-retry.
+# file's OSPF lines at paths the intent's rules give; for link-stop, the same testbed for a
+# Catalyst 8000V and its own expect file; for ssh-path, testbeds/lab-ssh.yaml. The logins last
+# only while this script runs, so the follow-up commands that need them are names here too: reset
+# and remove-r3. So is enable-retry.
 # -h prints this header.
 #
 # Names, run in the order given:
@@ -48,6 +49,8 @@
 #                               Ethernet0/3 is free and the platform has an image
 #   r3-ssh                      run-r3-ssh.sh: right after second-platform:cat8000v, whose R3 it
 #                               captures over SSH. It has not run in a lab
+#   link-stop                   run-link-stop.sh: after second-platform:cat8000v too, before any
+#                               reset or remove-r3. Optional. It has not run in a lab
 #   reset                       labctl.py reset on R1 and R2; R3 stays (remove-r3 takes it out)
 #   remove-r3                   cml_lab.py remove-r3: R3 and its link out of the lab; between two
 #                               second-platform runs, since add-r3 refuses an R3 of another platform
@@ -59,20 +62,20 @@
 # beyond the three logins the earlier runs used. ssh-path and second-platform are named on
 # purpose, because each needs something the probe has to confirm first.
 #
-# A run that fails does not stop the session: every run script but run-r3-ssh.sh starts with
-# labctl.py reset, so the next one starts clean. r3-ssh uses what second-platform left, resets
-# nothing, and says so when there is nothing to use. Two things do stop it, because every later run would fail the same
-# way: a run that could not start (exit 2: the VPN dropped, a testbed file or a login is
-# missing) and a probe that failed (the CML login, a console connection, or the enable
-# password). It then prints the names still to run as a ready command; Ctrl-C prints the table
-# so far and the same command.
+# A run that fails does not stop the session: every run script but run-r3-ssh.sh and
+# run-link-stop.sh starts with labctl.py reset, so the next one starts clean. Those two use what
+# second-platform left, reset nothing, and say so when there is nothing to use. Two things do stop
+# it, because every later run would fail the same way: a run that could not start (exit 2: the VPN
+# dropped, a testbed file or a login is missing) and a probe that failed (the CML login, a console
+# connection, or the enable password). It then prints the names still to run as a ready command;
+# Ctrl-C prints the table so far and the same command.
 #
 # Each run gets its own NCV_STAMP (<session stamp>-<n>), so its log is
 # output/lab/<run>-<session stamp>-<n>.log. At the end a table goes to the screen and to
 # output/lab/session-<stamp>.log: each name, its exit status and what it means, where it
 # stopped when it stopped early (the last step before what a run's exit trap adds: a capture
-# cleanup and a password warning), and where its log is; reset, remove-r3, and enable-retry write
-# into the session log.
+# cleanup, a link started again, and a password warning), and where its log is; reset, remove-r3,
+# and enable-retry write into the session log.
 #
 # On every way out after the login prompts, a failed check and Ctrl-C included, an exit trap runs
 # keep_transcripts.py. It keeps masked extracts of the console transcripts Unicon wrote during
@@ -93,13 +96,13 @@ usage() {
   cat >&2 <<'EOF'
 usage: run-session.sh [name ...]
 names: probe, ospf-deadtimer, ibgp, bgp-vrf, admin-state, ssh-path,
-  second-platform:<platform>, r3-ssh, reset, remove-r3, enable-retry
+  second-platform:<platform>, r3-ssh, link-stop, reset, remove-r3, enable-retry
   with no names: probe ospf-deadtimer ibgp bgp-vrf reset
   ssh-path needs the probe to say the management addresses answer on port 22, and
   testbeds/lab-ssh.yaml; second-platform:<platform> (nxosv9000, cat8000v, or iosv) needs the
   probe to say R1 Ethernet0/3 is free and the platform has an image, and testbeds/lab-r3.yaml
   with R3's entry for that platform.
-  r3-ssh goes right after second-platform:cat8000v and uses the R3 it leaves.
+  r3-ssh and link-stop go right after second-platform:cat8000v and use the R3 it leaves.
   reset does not remove R3: remove-r3 does. enable-retry has R2 refuse a login on purpose, to
   time a retry: name it last. -h prints what this script does.
 EOF
@@ -117,6 +120,7 @@ session_script() {
     ssh-path) echo "run-ssh-path.sh" ;;
     second-platform:*) echo "run-second-platform.sh ${1#second-platform:}" ;;
     r3-ssh) echo "run-r3-ssh.sh" ;;
+    link-stop) echo "run-link-stop.sh" ;;
     reset) echo "labctl.py reset" ;;
     remove-r3) echo "cml_lab.py remove-r3" ;;
     enable-retry) echo "labctl.py enable-retry" ;;
@@ -189,6 +193,7 @@ for name in "${names[@]}"; do
         *) echo "run-session.sh: could not run scripts/lab/cml_lab.py; is the .venv set up?" >&2; exit 2 ;;
       esac
       ;;
+    link-stop) lab_link_stop_fits || exit 2 ;;
   esac
 done
 
@@ -226,7 +231,7 @@ check_testbed=
 for name in "${names[@]}"; do
   case $name in
     remove-r3) continue ;;
-    second-platform:*) check_testbed=testbeds/lab-r3.yaml ;;
+    second-platform:* | link-stop) check_testbed=testbeds/lab-r3.yaml ;;
     *) check_testbed=testbeds/lab.yaml ;;
   esac
   break
@@ -253,9 +258,11 @@ row_log() {  # <name> <n>: the run's own log, or this session's log for a tool
 
 # The step a run stopped at: the last "== " line of its log before lab_cleanup's own steps,
 # which the run's exit trap writes after the step that failed: the capture cleanup when a packet
-# capture was running, then the password warning when a password value reached the log.
+# capture was running, or the start of the R1-R3 link when link-stop had stopped it, then the
+# password warning when a password value reached the log.
 stopped_at() {  # <run log>
   sed -e '/^== [0-9:]* the run stopped with a packet capture running/,$d' \
+    -e '/^== [0-9:]* the run stopped with the R1-R3 link stopped/,$d' \
     -e '/^== [0-9:]* a password value appears in /d' "$1" | grep '^== ' | tail -n 1
 }
 

@@ -30,7 +30,7 @@ import subprocess
 import sys
 
 import pytest
-from built_captures import admin_state, r3_ssh
+from built_captures import R1_END, R3_END, admin_state, link_stop, r3_ssh
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32" or shutil.which("bash") is None,
@@ -643,6 +643,7 @@ NO_ARGUMENT_SCRIPTS = (
     "run-admin-state.sh",
     "run-ssh-path.sh",
     "run-r3-ssh.sh",
+    "run-link-stop.sh",
 )
 
 
@@ -707,6 +708,7 @@ SESSION_RUNS = {
     "run-ssh-path.sh": "ssh-path",
     "run-second-platform.sh": "second-platform",
     "run-r3-ssh.sh": "r3-ssh",
+    "run-link-stop.sh": "link-stop",
 }
 STAND_IN_RUN = """#!/usr/bin/env bash
 set_logins="$NCV_CML_USER/${{NCV_CML_PASS:+set}}/${{NCV_LAB_PASS:+set}}/${{NCV_SSH_PASS:+set}}"
@@ -776,12 +778,14 @@ def _session(
     without=(),
     files=None,
     transcripts=None,
+    runs=None,
 ):
     """Run a copy of run-session.sh with stand-ins; returns (process, calls, session log).
     `testbeds` maps a file name to the text to put in the copy's testbeds/; without a
     `lab.yaml` there, a session whose first run reaches R1 and R2 through it skips the enable
     check. `extra_env` adds to the environment. `without` names files left out of the copy's
-    scripts/lab, and `files` maps a file name to the text to put there in its place.
+    scripts/lab, `files` maps a file name to the text to put there in its place, and `runs` maps a
+    run script to the text of a stand-in of the test's own.
     `transcripts` maps a file name to the text to put in the folder the session looks for
     Unicon's transcripts in, empty by default, so that no test reads the real /tmp. Only
     `platform-os`, check_inputs.py, and keep_transcripts.py reach the real scripts, and the calls
@@ -793,15 +797,16 @@ def _session(
         (tmp_path / "testbeds" / name).write_text(text, encoding="utf-8")
     for name in ("run-session.sh", "_lib.sh"):
         shutil.copy(root / "scripts" / "lab" / name, lab / name)
-    # what a second-platform name needs before any prompt, as the session checks it
-    for pattern in ("intent-second-platform-*.yaml", "expect-second-platform-*.txt"):
+    # what a second-platform name and link-stop need before any prompt, as the session checks it
+    for pattern in ("intent-second-platform-*.yaml", "expect-second-platform-*.txt", "expect-link-stop.txt"):
         for path in (root / "scripts" / "lab").glob(pattern):
             if path.name not in without:
                 shutil.copy(path, lab / path.name)
     for name, text in (files or {}).items():
         (lab / name).write_text(text, encoding="utf-8")
     for script, run in SESSION_RUNS.items():
-        (lab / script).write_text(STAND_IN_RUN.format(run=run), encoding="utf-8")
+        text = (runs or {}).get(script, STAND_IN_RUN.format(run=run))
+        (lab / script).write_text(text, encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, text in (("ip", f"#!/bin/sh\nexit {0 if vpn else 1}\n"), ("python", STAND_IN_PYTHON)):
@@ -1042,6 +1047,12 @@ def test_ctrl_c_prints_the_table_so_far_and_the_command_to_go_on(root, tmp_path)
             "testbeds/lab-r3.yaml is missing: copy testbeds/cml-console-r3.yaml.example to it, "
             "with R3's entry for iosv.",
         ),
+        (
+            ["probe", "admin-state", "link-stop", "remove-r3", "reset", "enable-retry"],
+            "lab-r3.yaml",
+            "testbeds/lab-r3.yaml is missing: copy testbeds/cml-console-r3.yaml.example to it, "
+            "with R3's entry for cat8000v.",
+        ),
     ],
 )
 def test_the_session_refuses_a_missing_testbed_before_any_prompt(root, tmp_path, names, missing, message):
@@ -1125,6 +1136,60 @@ def test_the_session_refuses_a_second_platform_run_whose_files_cannot_be_read_or
         " scripts/lab/expect-second-platform-cat8000v.txt",
     ]
     assert not (tmp_path / "output").exists()
+
+
+LINK_STOP_INPUTS = [
+    pytest.param(
+        "ios", {}, (), "gives R3 os ios, but cat8000v needs os iosxe: use R3's entry", id="another R3"
+    ),
+    pytest.param(
+        "iosxe",
+        {},
+        ("expect-link-stop.txt",),
+        "scripts/lab/expect-link-stop.txt is missing, and the link-stop run needs it; nothing was changed.",
+        id="no expect file",
+    ),
+    pytest.param(
+        "iosxe",
+        {"expect-link-stop.txt": "V_ADJ R3 ospf.interfaces.Gi9.neighbors.1.1.1.1\n"},
+        (),
+        "scripts/lab/expect-link-stop.txt: does not match scripts/lab/intent-second-platform-cat8000v.yaml"
+        " (no OSPF rule there gives the path at line 1)",
+        id="an interface the intent does not name",
+    ),
+]
+
+
+@pytest.mark.parametrize(("r3_os", "files", "without", "said"), LINK_STOP_INPUTS)
+def test_the_session_refuses_link_stop_without_its_testbed_or_files_before_any_prompt(
+    root, tmp_path, r3_os, files, without, said
+):
+    """Left to the run, each would be an exit 2 in the middle of the session, and the names after it
+    would not run."""
+    names = ["probe", "link-stop", "remove-r3", "reset", "enable-retry"]
+    testbeds = {**_lab_testbed(root), "lab-r3.yaml": _testbeds(root, r3_os=r3_os)["lab-r3.yaml"]}
+    result, calls, logged = _session(root, tmp_path, names, testbeds=testbeds, files=files, without=without)
+    assert result.returncode == 2
+    assert said in result.stderr and result.stdout == ""
+    assert (calls, logged) == ([], "")
+    assert not (tmp_path / "output").exists()
+
+
+def test_a_link_stop_that_stopped_early_shows_the_failing_step_and_not_the_links_restart(root, tmp_path):
+    names = ["link-stop"]
+    testbeds = {**_lab_testbed(root), "lab-r3.yaml": _testbeds(root, r3_os="iosxe")["lab-r3.yaml"]}
+    tail = "== 12:00:02 the run stopped with the R1-R3 link stopped; starting it\n"
+    stand_in = (
+        "#!/usr/bin/env bash\nmkdir -p output/lab\n"
+        f"printf '== 12:00:01 post capture failed\\n{tail[:-1]}\\nthe R1-R3 link is STARTED\\n'"
+        " > output/lab/link-stop-$NCV_STAMP.log\nexit 1\n"
+    )
+    result, _, logged = _session(
+        root, tmp_path, names, testbeds=testbeds, runs={"run-link-stop.sh": stand_in}
+    )
+    assert result.returncode == 3
+    assert "enable-check read testbeds/lab-r3.yaml" in logged  # the testbed the run itself uses
+    assert _after(logged, _row(logged, "link-stop", 1)) == "where it stopped: 12:00:01 post capture failed"
 
 
 def test_remove_r3_runs_cml_lab_py_into_the_session_log(root, tmp_path):
@@ -1520,7 +1585,8 @@ def test_the_probe_scans_its_log_once_through_its_exit_trap(root, tmp_path, leak
 # $T_CODES/<command>, or in $T_CODES/<command>-<n> for the nth call of it, first printing the enable
 # password when T_LEAK is set, as a tool's error text might. `ncv snapshot` copies that stage of the
 # captures in $T_CAPTURES, or in its folder of the run's name when it has one, and writes the testbed
-# it was given to $T_CALLS.testbeds. `cml_capture.py stop <file>` copies $T_PCAP to the file. What
+# it was given to $T_CALLS.testbeds. The nth snapshot of a test exits with $T_CODES/snapshot-<n> and
+# copies nothing, when there is one. `cml_capture.py stop <file>` copies $T_PCAP to the file. What
 # needs no lab runs for real: cml_lab.py platform-os, ncv diff, check_findings.py, check_inputs.py,
 # bgp_pcap.py, compare_captures.py, and keep_transcripts.py.
 LAB_PYTHON = """#!/usr/bin/env bash
@@ -1537,6 +1603,8 @@ if [ "$1" = -m ]; then
   echo "a made-up key" > output/lab/known_hosts
   run=${stage%/*} run=${run##*/} captures=$T_CAPTURES
   [ ! -d "$captures/${run%-t*}" ] || captures=$captures/${run%-t*}
+  code=$T_CODES/snapshot-$(grep -c "^ncv snapshot" "$T_CALLS")
+  [ ! -f "$code" ] || exit "$(cat "$code")"
   mkdir -p "$stage" && cp -r "$captures/${stage##*/}/." "$stage"
   exit
 fi
@@ -1902,6 +1970,110 @@ def test_the_r3_ssh_run_exits_3_when_the_two_paths_give_other_data(root, tmp_pat
     assert "interface.R3.interfaces.GigabitEthernet1.in_errors: 0 != 7" in log
     assert _in_order(log, ["same-data exit=1", "same-data: expected exit 0", "access-path exit=1"])
     assert UNPREDICTED in log[-1]
+
+
+# run-link-stop.sh, on captures built from the 2026-12-20 ones: no link was stopped anywhere.
+LINK_STOP_CALLS = [
+    "labctl.py wait-r3-up 60",
+    "ncv snapshot captures/link-stop-t/pre",
+    "cml_lab.py stop-r3-link",
+    "labctl.py wait-r3-down 60",
+    "ncv snapshot captures/link-stop-t/post",
+    "cml_lab.py start-r3-link",
+    "labctl.py wait-r3-up 120",
+]
+RESTARTED = "the run stopped with the R1-R3 link stopped; starting it"
+
+
+def test_the_link_stop_run_minus_the_lab_gives_its_prediction_and_starts_the_link_again(root, tmp_path):
+    result, calls, log = _live_run(root, tmp_path, "link-stop", link_stop(root, tmp_path / "built"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == LINK_STOP_CALLS
+    verdict = "8 findings and 1 note, as scripts/lab/expect-link-stop.txt predicts"
+    assert _in_order(log, ["baseline exit=0", "change exit=1", verdict])
+    testbeds = (tmp_path / "calls.txt.testbeds").read_text(encoding="utf-8").splitlines()
+    assert [line.split()[1] for line in testbeds] == ["testbeds/lab-r3.yaml"] * 2
+    assert not any(RESTARTED in line for line in log)
+    done = "done: captures in captures/link-stop-t, reports and log in output/lab/"
+    assert log[-1].endswith(done)
+
+
+@pytest.mark.parametrize("down", [R3_END, R1_END], ids=["R3's end down", "R1's end down"])
+def test_a_link_stop_with_another_outcome_exits_3_with_the_link_started(root, tmp_path, down):
+    captures = link_stop(root, tmp_path / "built", down)
+    result, calls, log = _live_run(root, tmp_path, "link-stop", captures)
+    assert (result.returncode, calls) == (3, LINK_STOP_CALLS)
+    assert f"unexpected: V_ROUTE {down[0]} routing.vrfs.default.routes.10.1.3.0/24" in log
+
+
+@pytest.mark.parametrize(
+    ("codes", "made", "started", "said"),
+    [
+        ({"wait-r3-up": 1}, 1, False, "R3 is not up as R1 sees it, stopping before any capture"),
+        # CML may have taken a stop it did not confirm
+        ({"stop-r3-link": 1}, 3, True, "the link did not stop as asked, stopping before the post capture"),
+        ({"snapshot-2": 1}, 5, True, "post capture failed"),
+        ({"start-r3-link-1": 1}, 6, True, "the link did not start"),
+    ],
+)
+@pytest.mark.parametrize("leak", [False, True])
+def test_the_link_stop_run_starts_the_link_on_each_early_way_out_and_still_scans_its_log(
+    root, tmp_path, codes, made, started, said, leak
+):
+    """Its exit trap replaces _lib.sh's, so the password scan has to be in it. With `leak` a tool prints
+    the enable password on its way to failing."""
+    captures = link_stop(root, tmp_path / "built")
+    extra = {"T_LEAK": "1"} if leak else {}
+    result, calls, log = _live_run(root, tmp_path, "link-stop", captures, codes, **extra)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert calls == [*LINK_STOP_CALLS[:made], *(["cml_lab.py start-r3-link"] if started else [])]
+    steps = [line for line in log if line.startswith("== ")]
+    warning = WARNING.format("output/lab/link-stop-t.log")
+    warned = [line for line in steps if line.endswith(warning)]
+    assert len(warned) == (1 if leak and "snapshot-2" not in codes else 0)
+    steps = [line for line in steps if line not in warned]
+    assert [RESTARTED in line for line in steps[-1:]] == [started]
+    assert said in steps[-2 if started else -1]
+    assert not warned or log[-1] == warned[0]
+
+
+def test_an_interrupted_link_stop_starts_the_link_before_it_dies(root, tmp_path):
+    """Ctrl-C while the run waits, after the stop. It goes to the whole process group, so the stand-in
+    for `sleep` sends it to the run's own shell and to itself: bash goes on when the program it waited
+    for did not die of the signal."""
+    captures = link_stop(root, tmp_path / "built")
+    interrupt = {"sleep": "#!/bin/sh\nkill -INT $PPID\nkill -INT $$\n"}
+    result, calls, log = _live_run(root, tmp_path, "link-stop", captures, None, interrupt)
+    assert result.returncode in (-signal.SIGINT, 128 + signal.SIGINT)
+    assert calls == [*LINK_STOP_CALLS[:4], "cml_lab.py start-r3-link"]
+    assert RESTARTED in [line for line in log if line.startswith("== ")][-1]
+
+
+def test_a_link_that_cannot_be_started_names_the_command_that_deletes_it(root, tmp_path):
+    captures = link_stop(root, tmp_path / "built")
+    result, calls, log = _live_run(root, tmp_path, "link-stop", captures, {"start-r3-link": 1})
+    assert result.returncode == 1
+    assert calls == [*LINK_STOP_CALLS[:6], "cml_lab.py start-r3-link"]
+    assert "bash scripts/lab/run-session.sh remove-r3 deletes it with R3" in log[-1]
+
+
+@pytest.mark.parametrize(("r3_os", "files", "without", "said"), LINK_STOP_INPUTS)
+def test_the_link_stop_run_itself_refuses_them_too_before_any_login(
+    root, tmp_path, r3_os, files, without, said
+):
+    clone = _clone(root, tmp_path)
+    testbed = _testbeds(root, r3_os=r3_os)["lab-r3.yaml"]
+    (clone / "testbeds" / "lab-r3.yaml").write_text(testbed, encoding="utf-8")
+    for name in without:
+        (clone / "scripts" / "lab" / name).unlink()
+    for name, text in files.items():
+        (clone / "scripts" / "lab" / name).write_text(text, encoding="utf-8")
+    env = _without_the_lab(root, tmp_path, LIVE_STAND_INS, None, T_CAPTURES="")
+    command = ["bash", str(clone / "scripts" / "lab" / "run-link-stop.sh")]
+    result = subprocess.run(command, input="", capture_output=True, text=True, env=env, timeout=60)
+    assert result.returncode == 2
+    assert said in result.stderr and "no answer for" not in result.stderr
+    assert not (clone / "output").exists()
 
 
 # Every call run-bgp-holdtimer.sh makes to the lab, in order.

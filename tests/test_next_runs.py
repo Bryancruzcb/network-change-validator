@@ -12,7 +12,16 @@ import json
 from unittest.mock import Mock
 
 import pytest
-from built_captures import CAT8000V_RUN, TUNNEL_CONFIG, admin_state, r3_ssh, tunnel_record
+from built_captures import (
+    CAT8000V_RUN,
+    R1_END,
+    R3_END,
+    TUNNEL_CONFIG,
+    admin_state,
+    link_stop,
+    r3_ssh,
+    tunnel_record,
+)
 from test_lab_scripts import _load_script
 
 from ncv.cli import main
@@ -156,3 +165,70 @@ def test_the_r3_ssh_intent_gives_findings_when_r1_left_the_link_shut(root, tmp_p
     assert code == 1
     compare = _load_script(root, "compare_captures.py")
     assert compare.main(["compare_captures.py", str(run / "console"), str(run / "ssh")]) == 0
+
+
+LINK_STOP = ("intent-second-platform-cat8000v.yaml", "expect-link-stop.txt")
+
+
+@pytest.mark.parametrize(
+    ("down", "code", "lines"),
+    [
+        (None, 0, ["8 findings and 1 note, as {expect} predicts"]),
+        (
+            R3_END,
+            1,
+            [
+                "unexpected: V_ROUTE R3 routing.vrfs.default.routes.10.1.3.0/24",
+                "unexpected: NOTE R3 status GigabitEthernet1 up down",
+                "9 findings and 2 notes in {report}; {expect} predicts 8 and 1",
+            ],
+        ),
+        (
+            R1_END,
+            1,
+            [
+                "unexpected: V_OPER R1 interface.Ethernet0/3.oper_status",
+                "unexpected: V_ROUTE R1 routing.vrfs.default.routes.10.1.3.0/24",
+                "10 findings and 1 note in {report}; {expect} predicts 8 and 1",
+            ],
+        ),
+    ],
+    ids=["both ends stay up", "R3's end reads down", "R1's end reads down"],
+)
+def test_the_link_stop_prediction_and_each_other_outcome_its_header_names(
+    root, tmp_path, capsys, down, code, lines
+):
+    """The predicted outcome matches, and each of the two others shows as exactly the lines the expect
+    file's header gives for it. All three post captures are made up."""
+    run = link_stop(root, tmp_path / "run", down)
+    intent, expect = LINK_STOP
+    assert _diff(root, tmp_path, run, "pre", "pre", intent)[0] == 0
+    exit_code, report = _diff(root, tmp_path, run, "pre", "post", intent)
+    assert exit_code == 1
+    capsys.readouterr()
+    assert _check(root, report, expect) == code
+    names = {"report": report, "expect": root / "scripts" / "lab" / expect}
+    assert capsys.readouterr().out.splitlines() == [line.format(**names) for line in lines]
+    header = (root / "scripts" / "lab" / expect).read_text(encoding="utf-8")
+    for line in lines[:-1]:
+        assert f"#      {line.removeprefix('unexpected: ')}\n" in header
+    if down == R1_END:
+        findings = json.loads(report.read_text(encoding="utf-8"))["findings"]
+        (why,) = [finding["why"] for finding in findings if finding["policy_id"] == "V_OPER"]
+        assert why == f"Ethernet0/3 must be up, is down{NOT_MARKED}"
+
+
+def test_the_link_stop_findings_are_the_shut_links_less_what_only_the_shut_end_loses(root):
+    """The same link goes away as in the second-platform run. What that run finds and this one does
+    not is R1's own interface and its connected route."""
+    check = _load_script(root, "check_findings.py")
+    predicted = {}
+    for name in ("expect-link-stop.txt", "expect-second-platform-cat8000v.txt"):
+        text = (root / "scripts" / "lab" / name).read_text(encoding="utf-8")
+        predicted[name] = check.parse_expected(text, name)
+    stopped, shut = predicted.values()
+    assert stopped < shut
+    assert sorted(shut - stopped) == [
+        ("V_OPER", "R1", "interface.Ethernet0/3.oper_status"),
+        ("V_ROUTE", "R1", "routing.vrfs.default.routes.10.1.3.0/24"),
+    ]

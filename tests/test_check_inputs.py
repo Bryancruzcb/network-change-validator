@@ -82,13 +82,15 @@ COMMITTED_PAIRS = {
         for platform in PLATFORMS
     },
     "scripts/lab/expect-admin-state.txt": "scripts/lab/intent-admin-state.yaml",
+    # the link-stop run uses the R3 a cat8000v run leaves, and its intent
+    "scripts/lab/expect-link-stop.txt": "scripts/lab/intent-second-platform-cat8000v.yaml",
 }
 
 
 def test_the_pairs_below_are_every_expect_file_in_the_repository(root):
     paths = [*root.glob("fixtures/lab-*/expect-*.txt"), *root.glob("scripts/lab/expect-*.txt")]
     assert {path.relative_to(root).as_posix() for path in paths} == set(COMMITTED_PAIRS)
-    assert len(COMMITTED_PAIRS) == 12
+    assert len(COMMITTED_PAIRS) == 13
 
 
 @pytest.mark.parametrize("expect", sorted(COMMITTED_PAIRS))

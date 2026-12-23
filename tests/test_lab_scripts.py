@@ -2916,6 +2916,40 @@ def test_the_r3_ssh_run_looks_for_r3s_link_before_the_port_and_captures_both_pat
     assert header == [f"{n}." for n in range(1, 7)]
 
 
+def test_the_link_stop_run_checks_its_files_before_any_login_and_starts_the_link_on_every_way_out(root):
+    text = (root / "scripts" / "lab" / "run-link-stop.sh").read_text(encoding="utf-8")
+    assert "It is prepared and has not run:" in text.splitlines()[1]
+    steps = [
+        'export NCV_TESTBED="${NCV_TESTBED:-testbeds/lab-r3.yaml}"\nlab_link_stop_fits || exit 2\n',
+        "\nlab_init link-stop\n",
+        "\ntrap start_link_then_cleanup EXIT\n",
+        "ctl wait-r3-up 60 ",
+        "snap pre ",
+        'compare pre pre baseline; rc=$?\nexpect_exit baseline 0 "$rc"',
+        "\nstopped=1 ",
+        "cml stop-r3-link ",
+        "ctl wait-r3-down 60 ",
+        "\nsleep 15\n",
+        "snap post ",
+        'compare pre post change; expect_exit change 1 "$?"',
+        'expect_findings change "$out-change" scripts/lab/expect-link-stop.txt',
+        'cml start-r3-link || { step "the link did not start"; exit 1; }\nstopped=0\n',
+        "ctl wait-r3-up 120 ",
+        "\nlab_finish\n",
+    ]
+    positions = [text.index(step) for step in steps]
+    assert positions == sorted(positions)
+    assert "\nintent=scripts/lab/intent-second-platform-cat8000v.yaml\n" in text
+    # the one trap ends with _lib.sh's own cleanup, which it replaces
+    code = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
+    assert re.findall(r"\btrap .*", code) == ["trap start_link_then_cleanup EXIT"]
+    body = code[code.index("start_link_then_cleanup() {") : code.index("\n}\n")]
+    assert body.endswith("\n  lab_cleanup") and "cml start-r3-link" in body and "exit" not in body
+    # no router gets a command, and it needs what the run before it left
+    for action in ("lab_reset", "ctl reset", "ctl setup", "shut", "add-r3", "cml remove-r3"):
+        assert action not in code, action
+
+
 def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the_reset(root):
     text = (root / "scripts" / "lab" / "run-second-platform.sh").read_text(encoding="utf-8")
     header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()[1:6])
@@ -3052,6 +3086,7 @@ BRANCH_RUNS = (
     "run-ssh-path.sh",
     "run-second-platform.sh",
     "run-r3-ssh.sh",
+    "run-link-stop.sh",
 )
 
 
@@ -3075,6 +3110,7 @@ def test_every_session_name_names_a_script_that_exists_and_every_lib_sh_run_has_
         "ssh-path",
         "second-platform:*",
         "r3-ssh",
+        "link-stop",
         "reset",
         "remove-r3",
         "enable-retry",
@@ -3286,6 +3322,22 @@ def test_each_readme_prediction_table_names_the_findings_in_its_expect_file(root
         assert COUNT_WORDS.get(count.group(1)) == len(expected), count.group(1)
 
 
+def test_the_readmes_link_stop_table_is_the_expect_file(root):
+    readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
+    section = readme[readme.index("## The link-stop run") :]
+    section = section[: section.index("\n## ", 1)]
+    rows = [line.split(" | ")[1:] for line in section.splitlines() if line.startswith("| pre vs")]
+    assert rows[0] == ["0", "none |"] and rows[1][0] == "1" and len(rows) == 2
+    expected = _expected(root, *NEXT, "expect-link-stop.txt")
+    cell = rows[1][1]
+    assert COUNT_WORDS[cell.split(":")[0]] == len(expected)
+    assert set(re.findall(ADDRESS, cell)) == {
+        re.search(ADDRESS + "$", path).group() for _, _, path in expected
+    }
+    assert set(re.findall(r"`(V_\w+)`", cell)) == {policy for policy, _, _ in expected}
+    assert "`NOTE R2 unlisted`" in section
+
+
 def test_the_readmes_admin_state_table_is_the_expect_file(root):
     """The three findings, in the change row, and the reasons under the table, word for word."""
     check = _load_script(root, "check_findings.py")
@@ -3446,6 +3498,10 @@ def test_one_function_warns_of_a_password_in_the_log_and_the_exit_trap_calls_it_
     (pattern,) = re.findall(r"-e '/(\^== \[0-9:\]\* a password value[^/]*)/d'", stopped_at)
     assert re.search(pattern, "== 12:00:05 " + message.replace("$log", "output/lab/ibgp-t-3.log"))
     assert "the run stopped with a packet capture running" in stopped_at
+    link_stop = texts["run-link-stop.sh"]
+    (message,) = re.findall(r'step "(the run stopped with [^"]+)"', link_stop)
+    assert re.search(r"the run stopped with the R1-R3 link stopped", message)
+    assert "-e '/^== [0-9:]* the run stopped with the R1-R3 link stopped/,$d'" in stopped_at
 
 
 def test_both_second_platform_entry_points_check_its_two_files_with_one_helper_before_any_login(root):
@@ -3453,9 +3509,13 @@ def test_both_second_platform_entry_points_check_its_two_files_with_one_helper_b
     check first, through the same helper, and a missing file costs no typed login."""
     lab = root / "scripts" / "lab"
     helper = _lib_function(root, "lab_second_platform_files")
-    assert '"scripts/lab/intent-second-platform-$platform.yaml"' in helper
-    assert '"scripts/lab/expect-second-platform-$platform.txt"' in helper
-    assert "is missing, and the $platform run needs it; nothing was changed." in helper
+    assert (
+        'lab_inputs_fit "$1" "scripts/lab/intent-second-platform-$1.yaml"'
+        ' "scripts/lab/expect-second-platform-$1.txt"\n' in helper
+    )
+    assert "is missing, and the $name run needs it; nothing was changed." in _lib_function(
+        root, "lab_inputs_fit"
+    )
     run = (lab / "run-second-platform.sh").read_text(encoding="utf-8")
     session = (lab / "run-session.sh").read_text(encoding="utf-8")
     call = 'lab_second_platform_files "$platform" || exit 2'
@@ -3467,18 +3527,31 @@ def test_both_second_platform_entry_points_check_its_two_files_with_one_helper_b
     assert 'expect_findings change "$out-change" "scripts/lab/expect-second-platform-$platform.txt"' in run
 
 
+def test_the_link_stop_run_and_the_session_check_its_testbed_and_files_with_one_helper(root):
+    """run-link-stop.sh would exit 2 for a missing testbed in the middle of a session, and a run that
+    exits 2 stops it. So the session asks the same question before the first prompt."""
+    lab = root / "scripts" / "lab"
+    helper = _lib_function(root, "lab_link_stop_fits")
+    platform = _load_script(root, "cml_lab.py").PLATFORM_TABLE["cat8000v"]
+    assert f"lab_r3_testbed_fits cat8000v {platform.os} &&" in helper
+    files = "scripts/lab/intent-second-platform-cat8000v.yaml scripts/lab/expect-link-stop.txt"
+    assert f"lab_inputs_fit link-stop {files}\n" in helper
+    session = (lab / "run-session.sh").read_text(encoding="utf-8")
+    run = (lab / "run-link-stop.sh").read_text(encoding="utf-8")
+    for text, before in ((session, "\nlab_vpn_up\n"), (run, "\nlab_init link-stop\n")):
+        assert text.count("lab_link_stop_fits || exit 2") == 1
+        assert text.index("lab_link_stop_fits || exit 2") < text.index(before)
+
+
 def test_the_second_platform_file_check_reads_both_files_with_check_inputs_once_both_exist(root):
     """The helper names a missing file and stops there, so a missing one is all stderr says, and
     reads both with check_inputs.py only when both exist. Exit 2 is check_inputs.py's refusal,
     whose lines are already on stderr; any other exit means it could not run."""
-    helper = _lib_function(root, "lab_second_platform_files")
+    helper = _lib_function(root, "lab_inputs_fit")
     found, read = helper.index('[ "$missing" -eq 0 ] || return 1\n'), helper.index('"$here/check_inputs.py"')
     assert found < read
-    assert '"${py:-${NCV_PYTHON:-.venv/bin/python}}" "$here/check_inputs.py" \\\n' in helper
-    assert (
-        '    "scripts/lab/intent-second-platform-$platform.yaml"'
-        ' "scripts/lab/expect-second-platform-$platform.txt"\n' in helper
-    )
+    call = '"${py:-${NCV_PYTHON:-.venv/bin/python}}" "$here/check_inputs.py" "$intent_file" "$expect_file"\n'
+    assert call in helper
     assert helper.endswith(
         "  case $? in\n"
         "    0) return 0 ;;\n"
@@ -3634,13 +3707,30 @@ NOT_YET_CAPTURED = {
 }
 
 
+# Where the repository says that no script here has stopped a link of a real CML, and that the
+# link-stop run has not run. Its first published run makes each of these false.
+LINK_STOP_CAVEATS = {
+    "scripts/lab/run-link-stop.sh": ["in one command. It is prepared and has not run:"],
+    "scripts/lab/expect-link-stop.txt": ["This prediction has not run in a lab, and no script here has"],
+    "scripts/lab/run-session.sh": ["remove-r3. Optional. It has not run in a lab"],
+    "scripts/lab/cml_lab.py": ["UNVERIFIED on a real CML: the stop"],
+    "scripts/lab/README.md": ["The link-stop run has not run"],
+    "docs/LIVE.md": ["The link-stop run has not run"],
+}
+
+
+@pytest.mark.parametrize("name", sorted(LINK_STOP_CAVEATS))
+def test_the_sweep_finds_each_sentence_the_first_link_stop_run_makes_false(root, name):
+    _assert_the_sweep_finds(root, name, LINK_STOP_CAVEATS[name])
+
+
 # Where the repository says that no capture has gone over SSH to R3. The first r3-ssh run that ends
 # makes each of these false.
 R3_SSH_CAVEATS = {
     "scripts/lab/run-r3-ssh.sh": ["in one command. It is prepared and has not run:"],
     "scripts/lab/intent-r3-ssh.yaml": ["This intent has not run in a lab."],
     "scripts/lab/run-session.sh": ["captures over SSH. It has not run in a lab"],
-    "scripts/lab/cml_lab.py": ["None of this has run on a device or a real CML.", "UNVERIFIED on a device"],
+    "scripts/lab/cml_lab.py": ["None of this has run on a device or a real CML", "UNVERIFIED on a device"],
     "scripts/lab/README.md": ["The r3-ssh run has not run"],
     "README.md": ["The r3-ssh run has not run"],
     "docs/LIVE.md": ["The r3-ssh run has not run"],

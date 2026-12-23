@@ -27,15 +27,16 @@ no recorded run yet. The rest of this page is about the Cisco lab.
 | `run-second-platform.sh` | The second-platform run, recorded on 2026-11-21 with R3 on IOSv (`fixtures/lab-2026-11-21/second-platform-iosv`) and on 2026-12-19 with R3 on Catalyst 8000V (`fixtures/lab-2026-12-19/second-platform-cat8000v`), and again on 2026-12-20, with a status rule on R1 Ethernet0/3 (`fixtures/lab-2026-12-20/second-platform-cat8000v`); an NX-OS attempt on 2026-11-21 stopped before any capture: `run-second-platform.sh nxosv9000\|cat8000v\|iosv` adds R3, a router of that platform, with `cml_lab.py add-r3`, links it to R1 Ethernet0/3, sets up OSPF and eBGP between R1 and R3, then the same sequence around `shutdown` on R1 Ethernet0/3, captured on all three routers. It reads every platform's intent and prediction for its next run from `scripts/lab`. It refuses an unknown platform, a testbed whose R3 has another `os`, or a platform whose intent or `expect-*.txt` file is missing, cannot be read, or does not match the other (`check_inputs.py`), before asking for any login. It sources `_lib.sh`, exits 0 only when every comparison exits as predicted and the change comparison finds exactly the findings, and any notes, its platform's `expect-*.txt` file predicts, and leaves R3 in the lab. |
 | `run-ssh-path.sh` | The SSH path run, prepared and not run (the 2026-11-21 probe found port 22 silent on both management addresses, and the 2026-12-19 and 2026-12-20 probes found it refused): captures the routers through the console server and then over SSH to their management addresses, and expects `compare_captures.py` and `ncv diff` against the shipped lab's intent to find no difference between the two. It exits 4, a result rather than a failure, when the management addresses do not both accept TCP port 22. Its only change to the lab is `labctl.py reset`. |
 | `run-r3-ssh.sh` | R3 over SSH, prepared and not run: right after a Catalyst 8000V second-platform run, it captures R3 through the console server and then over SSH to its management address, 10.10.20.190, and expects `compare_captures.py` and `ncv diff` against `intent-r3-ssh.yaml` to find no difference between the two. It stops before it types a password at that address when CML shows no link on R3's management interface, and exits 4, a result rather than a failure, when the address does not accept TCP port 22. It configures nothing and has no reset. |
+| `run-link-stop.sh` | The link-stop run, prepared, not run, and optional: after a Catalyst 8000V second-platform run, CML stops the link between R1 and R3 and no router gets a command, so the link should carry nothing while both ends still read up. It checks its testbed and files before asking for any login, takes a pre and a post capture, and checks the change comparison against `expect-link-stop.txt`. Once it has asked for the stop, every way out starts the link again. |
 | `probe.sh` | The read-only probe: from this machine, the VPN route, a TCP test of ports 22 and 23, and a ping to both management addresses; then `cml_lab.py inspect`; then `labctl.py probe` on both routers; then three answers, each with the line it came from. It changes nothing on any device or in CML. |
-| `run-session.sh` | A whole session with one login: `run-session.sh [name ...]` checks every name and the VPN, asks for the logins once (the routers' SSH login only when `ssh-path` is named), checks the CML login with `cml_lab.py check-login` and the enable password with `labctl.py enable-check`, then runs `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `admin-state`, `ssh-path`, `second-platform:<platform>`, `r3-ssh`, `reset`, `remove-r3`, or `enable-retry` in the order given (by default `probe ospf-deadtimer ibgp bgp-vrf reset`), and ends with a table of each run's exit status, what it means, and where its log is. On every way out after the logins, its exit trap keeps masked extracts of the session's console transcripts with `keep_transcripts.py`. Before any prompt it also checks the testbed file each named run needs and, for `second-platform:<platform>`, that platform's intent and `expect-*.txt` file exist, can be read, and match (`check_inputs.py`). `reset`, `remove-r3`, and `enable-retry` run `labctl.py reset`, `cml_lab.py remove-r3`, and `labctl.py enable-retry` with the logins it asked for. It drove the three sessions of 2026-11-21 and the sessions of 2026-12-19 and 2026-12-20. |
+| `run-session.sh` | A whole session with one login: `run-session.sh [name ...]` checks every name and the VPN, asks for the logins once (the routers' SSH login only when `ssh-path` is named), checks the CML login with `cml_lab.py check-login` and the enable password with `labctl.py enable-check`, then runs `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `admin-state`, `ssh-path`, `second-platform:<platform>`, `r3-ssh`, `link-stop`, `reset`, `remove-r3`, or `enable-retry` in the order given (by default `probe ospf-deadtimer ibgp bgp-vrf reset`), and ends with a table of each run's exit status, what it means, and where its log is. On every way out after the logins, its exit trap keeps masked extracts of the session's console transcripts with `keep_transcripts.py`. Before any prompt it also checks the testbed file each named run needs and, for `second-platform:<platform>` and `link-stop`, that the run's intent and `expect-*.txt` file exist, can be read, and match (`check_inputs.py`). `reset`, `remove-r3`, and `enable-retry` run `labctl.py reset`, `cml_lab.py remove-r3`, and `labctl.py enable-retry` with the logins it asked for. It drove the three sessions of 2026-11-21 and the sessions of 2026-12-19 and 2026-12-20. |
 | `capture.sh` | One capture (`pre`, `post`, or `restored`) for a run driven by hand. |
 | `change.sh` | The planned change by hand: `apply` shuts R1 Ethernet0/1 and `undo` brings it back; `bgp-apply` shuts the R1 peer and `bgp-undo` brings it back; `holdtimer-apply` adds the BGP ACL and `holdtimer-undo` removes it; `deadtimer-apply` adds the OSPF ACL and `deadtimer-undo` removes it; `vrf-apply` shuts R1 Ethernet0/1.100 and `vrf-undo` brings it back; `r3-apply` shuts R1 Ethernet0/3, the link to R3, and `r3-undo` brings it back. |
-| `_lib.sh` | Sourced, not run: what new run scripts share. `lab_init` checks the VPN and the testbed file, asks for each login that is not set (through `lab_vpn_up` and `lab_logins`, which `run-session.sh` uses too) (again until it is not empty, and without `bash -x` printing it; the routers' SSH login too when the testbed names `NCV_SSH_PASS`), sets the capture and report paths (`NCV_STAMP` fixes the stamp), and installs an exit trap that stops a packet capture an early exit left running and then, on every exit, warns if a password value reached the log (`lab_warn_if_log_holds_a_password`, which `run-session.sh` calls too, from an exit trap of its own). Then `step`, `ctl`, `cap`, `cml`, `snap`, `compare`, `lab_reset` (stops the run when `labctl.py reset` fails, naming `run-session.sh reset` as the way to retry it), `cap_start` and `cap_stop`, `expect_exit` and `expect_findings` (which then prints the report's "Not checked by this intent" section through `lab_report_notes`), `lab_tcp` (a 3 s TCP test whose four outcomes are `open`, `refused`, `unreachable (<bash's reason>)`, and `no answer in 3 s`), `lab_takes_no_arguments` (`-h` prints the script's header and exits 0, any other argument exits 2), `lab_testbed_os`, `lab_r3_testbed_fits`, and `lab_second_platform_files` (the R3 testbed and second-platform file checks `run-second-platform.sh` and `run-session.sh` share; the file check runs `check_inputs.py`), `lab_not_reachable` (exit 4: the devices cannot be reached on the path a run tests), and `lab_finish`, which ends a run with exit 0 when every comparison gave its predicted exit and the change comparison its predicted findings, and notes where the file predicts them, and 3 when one did not. The four runs recorded before `_lib.sh` existed keep their own copy, since they reproduce recorded runs. |
+| `_lib.sh` | Sourced, not run: what new run scripts share. `lab_init` checks the VPN and the testbed file, asks for each login that is not set (through `lab_vpn_up` and `lab_logins`, which `run-session.sh` uses too) (again until it is not empty, and without `bash -x` printing it; the routers' SSH login too when the testbed names `NCV_SSH_PASS`), sets the capture and report paths (`NCV_STAMP` fixes the stamp), and installs an exit trap that stops a packet capture an early exit left running and then, on every exit, warns if a password value reached the log (`lab_warn_if_log_holds_a_password`, which `run-session.sh` calls too, from an exit trap of its own). Then `step`, `ctl`, `cap`, `cml`, `snap`, `compare`, `lab_reset` (stops the run when `labctl.py reset` fails, naming `run-session.sh reset` as the way to retry it), `cap_start` and `cap_stop`, `expect_exit` and `expect_findings` (which then prints the report's "Not checked by this intent" section through `lab_report_notes`), `lab_tcp` (a 3 s TCP test whose four outcomes are `open`, `refused`, `unreachable (<bash's reason>)`, and `no answer in 3 s`), `lab_takes_no_arguments` (`-h` prints the script's header and exits 0, any other argument exits 2), `lab_testbed_os`, `lab_r3_testbed_fits`, and `lab_second_platform_files` (the R3 testbed and second-platform file checks `run-second-platform.sh` and `run-session.sh` share; the file check, `lab_inputs_fit`, runs `check_inputs.py`), `lab_link_stop_fits` (the same two checks for `run-link-stop.sh`), `lab_not_reachable` (exit 4: the devices cannot be reached on the path a run tests), and `lab_finish`, which ends a run with exit 0 when every comparison gave its predicted exit and the change comparison its predicted findings, and notes where the file predicts them, and 3 when one did not. The four runs recorded before `_lib.sh` existed keep their own copy, since they reproduce recorded runs. |
 | `check_findings.py` | Compares a report's findings, as (policy, device, path), with the expected file, and, when that file holds them, its `WHY` lines with the reasons of the findings they name, word for word, and its `NOTE` lines with the report's "Not checked by this intent" notes: exit 0 when they are the same, 1 with a `missing:` or `unexpected:` line for each difference, 2 on bad usage or input it cannot read. `_lib.sh`'s `expect_findings` runs it. |
-| `check_inputs.py` | Reads a run's intent with ncv's loader and its expect file with `check_findings.py`'s reader, then checks that each OSPF line that names an interface is a path the intent's rules give, and contacts nothing: exit 0 when both can be read and match, 2 with one line for each file that cannot be read or for a pair that does not match, naming the file and the reason and quoting nothing from it. `_lib.sh`'s `lab_second_platform_files` runs it before any login. |
+| `check_inputs.py` | Reads a run's intent with ncv's loader and its expect file with `check_findings.py`'s reader, then checks that each OSPF line that names an interface is a path the intent's rules give, and contacts nothing: exit 0 when both can be read and match, 2 with one line for each file that cannot be read or for a pair that does not match, naming the file and the reason and quoting nothing from it. `_lib.sh`'s `lab_inputs_fit` runs it before any login. |
 | `compare_captures.py` | Whether two snapshots hold the same data: exit 0 when they do, 1 with a `<section>.<path>: <a> != <b>` line per difference (at most 40, then the count), 2 on bad usage or a section file it cannot read. It ignores `SOURCE.json` and `raw/`, compares running configs line by line, and never prints a config line that may hold a secret. |
-| `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, `expect-admin-state.txt`, `expect-second-platform-<platform>.txt` | The predicted findings of each run's next change comparison, one `<policy> <device> <path>` per line, written before any capture exists. A path cannot hold a space, so a finding at a virtual or sham link, whose name holds one, cannot be written here. A line such as `NOTE R1 config +1 -0` predicts one note of the report's "Not checked by this intent" section, here one config line added on R1 that no rule names; `check_findings.py` lists the other forms. A file with one `NOTE` line predicts every note, and a file with none predicts findings only. A line `WHY <policy> <device> <path> <reason>` gives the reason of one finding the file predicts, word for word; only the admin-state file holds any. Every file here holds them but the nxosv9000 one, since no NX-OS capture shows what R3's notes would be. New captures key OSPF neighbors by interface, so each file is its recorded run's prediction with every OSPF path at the interface the intent names (for nxosv9000 and cat8000v, the IOSv run's, with R3's own interface). Each second-platform file also predicts `V_OPER R1 interface.Ethernet0/3.oper_status`, from its intent's status rule: ten findings where the 2026-11-21 and 2026-12-19 runs predicted and gave nine. The 2026-12-20 Catalyst 8000V run predicted and gave the ten. With an IOSv or NX-OS R3 that finding is checked on synthetic snapshots and by replay only. The run script checks its report against its file, and `tests/test_lab_scripts.py` reads the same file to pin the prediction and checks each OSPF line against the intent. A recorded run's prediction stays as made beside its evidence in `fixtures/lab-2026-11-21/`, `fixtures/lab-2026-12-19/`, or `fixtures/lab-2026-12-20/`. |
+| `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, `expect-admin-state.txt`, `expect-link-stop.txt`, `expect-second-platform-<platform>.txt` | The predicted findings of each run's next change comparison, one `<policy> <device> <path>` per line, written before any capture exists. A path cannot hold a space, so a finding at a virtual or sham link, whose name holds one, cannot be written here. A line such as `NOTE R1 config +1 -0` predicts one note of the report's "Not checked by this intent" section, here one config line added on R1 that no rule names; `check_findings.py` lists the other forms. A file with one `NOTE` line predicts every note, and a file with none predicts findings only. A line `WHY <policy> <device> <path> <reason>` gives the reason of one finding the file predicts, word for word; only the admin-state file holds any. Every file here holds them but the nxosv9000 one, since no NX-OS capture shows what R3's notes would be. New captures key OSPF neighbors by interface, so each file is its recorded run's prediction with every OSPF path at the interface the intent names (for nxosv9000 and cat8000v, the IOSv run's, with R3's own interface). Each second-platform file also predicts `V_OPER R1 interface.Ethernet0/3.oper_status`, from its intent's status rule: ten findings where the 2026-11-21 and 2026-12-19 runs predicted and gave nine. The 2026-12-20 Catalyst 8000V run predicted and gave the ten. With an IOSv or NX-OS R3 that finding is checked on synthetic snapshots and by replay only. The run script checks its report against its file, and `tests/test_lab_scripts.py` reads the same file to pin the prediction and checks each OSPF line against the intent. A recorded run's prediction stays as made beside its evidence in `fixtures/lab-2026-11-21/`, `fixtures/lab-2026-12-19/`, or `fixtures/lab-2026-12-20/`. |
 | `intent-admin-state.yaml` | The intent the admin-state run reads. It was written before any run of it, and may be corrected before a run, never after one. |
 | `intent-r3-ssh.yaml` | The intent `run-r3-ssh.sh` reads: R3's rules of the Catalyst 8000V one. The run predicts two exits of 0, so it has no expect file. |
 | `intent-second-platform-<platform>.yaml` | The intent each platform's next second-platform run reads. For cat8000v it is the intent the 2026-12-20 run read, whose copy stays beside that run's evidence. For iosv it is the recorded run's intent with one line added: `oper_status: up` on R1's Ethernet0/3 rule. The nxosv9000 one is a draft, written from Genie's NX-OS data with no capture to copy from, and names the same status. Each may be corrected before a run, never after one. |
@@ -47,7 +48,7 @@ no recorded run yet. The rest of this page is about the Cisco lab.
 | `link_pcap.py` | One timeline of the OSPF packets and BGP segments in a pcap of the lab link: each OSPF packet by type (a hello's timers, DR, BDR, and neighbor list; a database description's flags; an update's LSA count) and each BGP segment as `bgp_pcap.py` shows it, tagged with its VLAN when it has one. It reads no IPv4 fragment and ends with a line for each of TCP and OSPF that counts its fragments and gives their frame numbers, when there are any. |
 | `regen_summaries.py` | Checks or rewrites every published `summary.txt` with the tool that wrote it. Its table lists each `fixtures/lab-*/<run>-pcap` directory with that tool. `--check` exits 0 when each summary is what its tool reads from its `link.pcap`, and 1 naming each one that is not; without `--check` it rewrites only those. It exits 2, writing nothing, when a tool refuses a capture, a directory in the table has no `link.pcap`, or a `fixtures/lab-*/*-pcap` directory that holds a `link.pcap` is not in the table. |
 | `cml_capture.py` | Starts and saves a packet capture of the R1-R2 link through the CML API (`start [--filter "<bpf expression>"]`, default `tcp port 179`, and `stop <file.pcap>`), with the CML login the run scripts already hold. |
-| `cml_lab.py` | The CML side of the lab. `inspect [<output dir>]` and `check-login` only read: the inventory gives the controller's version, node and image definitions (with each node definition's boot timeout and boot lines), memory and CPU in use, and default-lab's nodes, interfaces, and links, ending with whether R1 Ethernet0/3 is free and which of `nxosv9000`, `cat8000v`, and `iosv` are available; after the login (a POST to `/authenticate`), every call is a GET, and configurations, notes, descriptions, canvas annotations, and VNC keys are dropped before anything is printed or saved. `check-login` exits 0 when CML accepts the login and 1 when it does not. `add-r3 <platform>` and `remove-r3` change the lab's topology: they add R3 with its day-0 configuration, link it to R1 Ethernet0/3, and boot it (`add-r3` then reads R3's console log once CML says it is `BOOTED`, and stops if that console is silent; last it says in one line how many packets CML counts from R3 on the link, which never stops it), or stop, wipe, and delete it and its links. A Catalyst 8000V R3 also gets a management link for SSH, whose failure is said in one line and never stops `add-r3`. `r3-management` only reads: it exits 0 when CML shows that link and 1 when it does not. `platform-os <platform>` prints the pyATS `os` R3's testbed entry needs, with no login and no call. |
+| `cml_lab.py` | The CML side of the lab. `inspect [<output dir>]` and `check-login` only read: the inventory gives the controller's version, node and image definitions (with each node definition's boot timeout and boot lines), memory and CPU in use, and default-lab's nodes, interfaces, and links, ending with whether R1 Ethernet0/3 is free and which of `nxosv9000`, `cat8000v`, and `iosv` are available; after the login (a POST to `/authenticate`), every call is a GET, and configurations, notes, descriptions, canvas annotations, and VNC keys are dropped before anything is printed or saved. `check-login` exits 0 when CML accepts the login and 1 when it does not. `add-r3 <platform>` and `remove-r3` change the lab's topology: they add R3 with its day-0 configuration, link it to R1 Ethernet0/3, and boot it (`add-r3` then reads R3's console log once CML says it is `BOOTED`, and stops if that console is silent; last it says in one line how many packets CML counts from R3 on the link, which never stops it), or stop, wipe, and delete it and its links. A Catalyst 8000V R3 also gets a management link for SSH, whose failure is said in one line and never stops `add-r3`. `r3-management` only reads: it exits 0 when CML shows that link and 1 when it does not. `stop-r3-link` and `start-r3-link` stop and start the R1-R3 link, and exit 1 when CML does not then show the state asked for. `platform-os <platform>` prints the pyATS `os` R3's testbed entry needs, with no login and no call. |
 
 Every recorded run keeps its intent beside its evidence
 (`fixtures/lab-2026-09-12/intent-routes.yaml` and `intent-ospf.yaml`,
@@ -1260,7 +1261,8 @@ with `NCV_TESTBED=testbeds/lab-ssh.yaml`, and `_lib.sh` then asks for the SSH lo
 gone over SSH yet. The others use their own testbed: `run-lab.sh`, `run-ospf.sh`, `run-bgp.sh`,
 `run-bgp-holdtimer.sh`, and `capture.sh` always capture through `testbeds/lab.yaml`,
 `run-ssh-path.sh` and `run-r3-ssh.sh` set their two testbeds themselves, and
-`run-second-platform.sh` needs a testbed with R3, which `lab-ssh.yaml` does not have.
+`run-second-platform.sh` and `run-link-stop.sh` need a testbed with R3, which `lab-ssh.yaml` does not
+have.
 
 The steps:
 
@@ -1360,6 +1362,56 @@ measurement. It rests on documents and stand-ins, and nothing of it has run on a
 If the key, the address, or the way back does not take, the run ends with exit 4 within a few seconds of
 its port check, and no other run is touched.
 
+## The link-stop run (prepared, not run)
+
+Each interface that went down in a published capture was one an operator shut. This run takes the link
+away instead: CML stops the link between R1 Ethernet0/3 and R3 GigabitEthernet1, and no router gets a
+command. The link-stop run has not run, and no script here has stopped a link of a real CML. It is
+optional: leave it out first when time is short.
+
+Do not expect an interface that is down. Cisco's CML 2.7 page on IOL nodes says that turning a link off
+"stops forwarding packets, but there's no link loss", and that the interface is still shown as up. So
+what the run is to show is the other half of the story: both ends read up, every interface rule passes,
+and only the adjacency and route rules see that the link is gone.
+
+`cml_lab.py stop-r3-link` finds R3 and its link to R1, sends `PUT /labs/{id}/links/{id}/state/stop`, and
+reads the link's state until it is `STOPPED`, for at most 15 s. `start-r3-link` does the same with
+`start` and `STARTED`. The paths are the ones Cisco's client virl2_client 2.7 uses.
+
+Run it after `second-platform:cat8000v`, before any `reset` or `remove-r3`: it uses the R3, the OSPF,
+and the BGP that run leaves, with that run's testbed and intent. It has no `labctl.py reset`, which
+would take them away.
+
+1. `wait-r3-up 60`: R1 must see R3 as its OSPF neighbor FULL and its BGP peer with a prefix learned. If
+   not, it stops with exit 1 before any capture.
+2. Pre capture of all three routers and the no-change check.
+3. The change: `cml_lab.py stop-r3-link`.
+4. `wait-r3-down 60`, then a fixed 15 s for R3's own timers.
+5. Post capture and compare, against `scripts/lab/expect-link-stop.txt`.
+6. `cml_lab.py start-r3-link`, then `wait-r3-up 120`. There is no restored capture.
+
+Once step 3 has asked for the stop, every way out starts the link again, a failed step and Ctrl-C
+included. If that fails too, `remove-r3` deletes the link with R3, and `add-r3` starts one that it finds
+stopped.
+
+| Comparison | Exit | Findings |
+|---|---|---|
+| pre vs pre | 0 | none |
+| pre vs post (the R1-R3 link stopped in CML) | 1 | eight: `V_ADJ` ospf and bgp on R1 (neighbors 3.3.3.3 and 10.1.3.3) and on R3 (neighbors 1.1.1.1 and 10.1.3.1); `V_ROUTE` R1 3.3.3.3/32 and 172.16.3.0/24; `V_ROUTE` R3 1.1.1.0/24 and 10.10.10.0/24 |
+
+and one note, `NOTE R2 unlisted`, since no config line changes on any router. Those are the
+second-platform run's ten less two, R1's `V_OPER` and its own connected 10.1.3.0/24.
+
+This prediction is weaker than the others. Cisco's page speaks for an IOL interface, which is R1's end.
+Of the others it says one sentence, that the behavior "matches that of other node types in CML", and R3
+is a virtual machine. So there are two more outcomes, and the header of `expect-link-stop.txt` gives the
+exact lines of each. R3's end can read down, the likelier surprise: one finding and one note more. Or
+R1's can: two findings more, one of them a `V_OPER` whose reason ends that the snapshot does not mark the
+interface administratively down. With either the run exits 3. That is a result, not a failed run.
+
+`tests/test_next_runs.py` checks all three outcomes on captures built from the 2026-12-20 ones. No
+capture of a stopped link exists.
+
 ## Running a session
 
 Run from WSL or Linux: pyATS does not install on native Windows, and the VPN check uses
@@ -1382,11 +1434,11 @@ directory works.
    its packet capture on the way out, and every exit after the logins scans the log for a
    password value. To run the newer runs one after another with one
    login, use `bash scripts/lab/run-session.sh` instead (see "A whole session with one login"
-   below). The seven run scripts that source `_lib.sh`, `probe.sh`, and `run-session.sh` print
+   below). The eight run scripts that source `_lib.sh`, `probe.sh`, and `run-session.sh` print
    their header with `-h` and start nothing; those that take no argument refuse any other with exit 2.
 
 `probe.sh` takes the same logins and is safe to run first on any reservation: it only reads.
-`run-r3-ssh.sh` needs the R3 that a Catalyst 8000V second-platform run leaves.
+`run-r3-ssh.sh` and `run-link-stop.sh` need the R3 that a Catalyst 8000V second-platform run leaves.
 `run-ssh-path.sh` also needs `testbeds/lab-ssh.yaml` and asks for the routers' SSH login, and
 its exit 4 means the management addresses do not both accept TCP port 22 in this sandbox, a
 result recorded
@@ -1426,14 +1478,14 @@ hidden prompt in an embedded terminal did not arrive, so each run cost several a
     bash scripts/lab/run-session.sh [name ...]
 
 The names are `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `admin-state`, `ssh-path`,
-`second-platform:<platform>`, `r3-ssh`, `reset`, `remove-r3`, and `enable-retry`. `reset` runs
+`second-platform:<platform>`, `r3-ssh`, `link-stop`, `reset`, `remove-r3`, and `enable-retry`. `reset` runs
 `labctl.py reset`, `remove-r3` runs `cml_lab.py remove-r3`, and `enable-retry` runs
 `labctl.py enable-retry`, each with the logins the session asked for, since the logins last only
 while a script runs. `enable-retry` is in no default and no run calls it; "What a retry soon
 after a refusal meets" below says what it does. Run it from the WSL clone
 (`~/network-change-validator`), which must be on current `main`, with `testbeds/lab.yaml` in place
-and `testbeds/lab-ssh.yaml` or `testbeds/lab-r3.yaml` copied there when `ssh-path` or
-`second-platform:<platform>` is named. It refuses an unknown name, a platform
+and `testbeds/lab-ssh.yaml` or `testbeds/lab-r3.yaml` copied there when `ssh-path`,
+`second-platform:<platform>`, or `link-stop` is named. It refuses an unknown name, a platform
 `cml_lab.py`'s table does not have, a missing `testbeds/lab-ssh.yaml` when `ssh-path` is named,
 a missing `testbeds/lab-r3.yaml` (or `NCV_TESTBED`) or one whose R3 has another `os` when
 `second-platform:<platform>` is named, and a
@@ -1441,7 +1493,8 @@ a missing `testbeds/lab-r3.yaml` (or `NCV_TESTBED`) or one whose R3 has another 
 `scripts/lab/expect-second-platform-<platform>.txt` for that platform that is missing or that
 `check_inputs.py` cannot read, or a pair whose OSPF lines do not match, all before any prompt,
 with the messages the run scripts
-themselves give. Then it checks the VPN, asks for `NCV_CML_USER`, `NCV_CML_PASS`, and
+themselves give. `link-stop` is refused in the same way without an R3 testbed for a Catalyst 8000V, or
+when its intent and expect file cannot be read or do not match. Then it checks the VPN, asks for `NCV_CML_USER`, `NCV_CML_PASS`, and
 `NCV_LAB_PASS` until each is not empty (and for `NCV_SSH_USER` and `NCV_SSH_PASS` only when
 `ssh-path` is named), and checks the CML login once with `cml_lab.py check-login`: that password
 is also the console server's login, so a wrong one would fail every run. Each run's own
@@ -1455,7 +1508,7 @@ connects found `#` and only one was asked for it. Earlier that day a wrong enabl
 stopped three starts at the probe; with no probe first, each run could have failed in turn at
 its own `labctl.py reset`. The check goes through `NCV_TESTBED` when it is set, else
 `testbeds/lab-r3.yaml` when the first name that reaches a router is
-`second-platform:<platform>`, else `testbeds/lab.yaml`. It runs before `probe` too. It is
+`second-platform:<platform>` or `link-stop`, else `testbeds/lab.yaml`. It runs before `probe` too. It is
 skipped when every name is `remove-r3`, and skipped with a step that says so when its testbed
 file is missing, since the runs that use that file cannot reach the routers either. For each
 router that passes it prints `R1: the enable password was accepted` (or `R2`). When either
@@ -1638,9 +1691,9 @@ run's OSPF and BGP configuration; `ssh-path` was not named, because the probe fo
 refused and SSH disabled. The 2026-12-20 session was the same command, again with no `reset` at
 its end. `ssh-path` was not named, and the probe again found port 22 refused and SSH disabled.
 
-A run that fails does not stop the session: every run script but `run-r3-ssh.sh` starts with
-`labctl.py reset`, so the next one starts clean. `r3-ssh` uses what the second-platform run left, resets
-nothing, and says so when there is nothing to use. Two things stop it, because every later run would fail the same way:
+A run that fails does not stop the session: every run script but `run-r3-ssh.sh` and
+`run-link-stop.sh` starts with `labctl.py reset`, so the next one starts clean. Those two use what the
+second-platform run left, reset nothing, and say so when there is nothing to use. Two things stop it, because every later run would fail the same way:
 a run that could not start (exit 2: the VPN dropped, or a testbed file or a login is missing)
 and a failed probe (the CML login, a console connection, or the enable password). The script
 then prints the names still to run as a ready command, for example
@@ -1657,7 +1710,7 @@ its log is:
 |---|---|
 | 0 | every comparison gave the predicted exit and the change comparison gave exactly the predicted findings (for `probe`: it finished, read its three answers; for `ssh-path` and `r3-ssh`: both comparisons gave exit 0; for `reset`: it sent what R1 and R2 needed; for `remove-r3`: R3 and its link are out of the lab, or were not there; for `enable-retry`: R2 took the right enable password again after each refusal) |
 | 3 | ran to the end, but a comparison, the findings, or the notes differed from the prediction: read the report |
-| 1 | stopped early, shown with where it stopped: the last `== ` line of its log before what the run's exit trap adds, the steps that stop a packet capture left running and the password warning (for `probe`: the CML login, a console connection, or the enable password failed; it ran to its end, so no line says where it stopped) |
+| 1 | stopped early, shown with where it stopped: the last `== ` line of its log before what the run's exit trap adds, the steps that stop a packet capture left running or start the link `link-stop` stopped, and the password warning (for `probe`: the CML login, a console connection, or the enable password failed; it ran to its end, so no line says where it stopped) |
 | 2 | could not start |
 | 4 | from `ssh-path`: the management addresses do not both accept TCP port 22 in this sandbox; from `r3-ssh`: R3's management address does not accept TCP port 22 (a result, both times) |
 | `interrupted` | Ctrl-C during that run |

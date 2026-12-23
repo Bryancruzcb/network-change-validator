@@ -54,6 +54,41 @@ def r3_ssh(root: Path, folder: Path) -> Path:
     return folder
 
 
+# Each end of the R1-R3 link: its interface and the routes it has while that is up.
+R1_END = ("R1", "Ethernet0/3", ("10.1.3.0/24", "10.1.3.1/32"))
+R3_END = ("R3", "GigabitEthernet1", ("10.1.3.0/24", "10.1.3.3/32"))
+
+
+def link_stop(root: Path, folder: Path, down=None) -> Path:
+    """The link-stop run's pre and post in `folder`, out of the 2026-12-20 run's. Post is that run's
+    own, where R1 Ethernet0/3 was shut and each end had dropped the other, with what a stopped link
+    would leave otherwise put back: no config line changed, and R1's interface up with its routes.
+    With `down`, R1_END or R3_END, that end reads down instead, nobody having shut it, and loses its
+    routes. No capture of a stopped link exists, so post is made up in all three forms."""
+    for stage in ("pre", "post"):
+        shutil.copytree(root / CAT8000V_RUN / stage, folder / stage)
+    post = folder / "post"
+    shutil.copy(folder / "pre" / "config.json", post / "config.json")
+    pre_routes = json.loads((folder / "pre" / "routing.json").read_text(encoding="utf-8"))
+
+    def interfaces(section):
+        for device, name, _ in (R1_END, R3_END):
+            status = "down" if down and down[0] == device else "up"
+            section[device]["interfaces"][name].update({"oper_status": status, "enabled": True})
+
+    def routes(section):
+        for device, _, prefixes in (R1_END, R3_END):
+            table = section[device]["vrfs"]["default"]["routes"]
+            for prefix in prefixes:
+                table.pop(prefix, None)
+                if not (down and down[0] == device):
+                    table[prefix] = pre_routes[device]["vrfs"]["default"]["routes"][prefix]
+
+    _edit(post / "interface.json", interfaces)
+    _edit(post / "routing.json", routes)
+    return folder
+
+
 def admin_state(root: Path, folder: Path) -> Path:
     """The admin-state run's three stages in `folder`: the 2026-09-12 static-route run, whose change
     was the same `shutdown` on R1 Ethernet0/1, with two things made up. R1 gets Tunnel100, its

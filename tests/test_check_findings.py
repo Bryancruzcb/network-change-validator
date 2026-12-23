@@ -154,6 +154,7 @@ def test_cli_unreadable_or_malformed_input_exits_2_naming_the_file(check, tmp_pa
         "scripts/lab/expect-ibgp.txt",
         "scripts/lab/expect-second-platform-iosv.txt",
         "scripts/lab/expect-admin-state.txt",
+        "scripts/lab/expect-link-stop.txt",
     ],
 )
 def test_each_expected_file_parses_and_says_it_is_a_prediction(check, root, name):
