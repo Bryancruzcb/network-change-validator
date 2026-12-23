@@ -264,13 +264,14 @@ def sanitize(text: str) -> tuple[str, int, int]:
             out.extend([line, CERT_REMOVED])
             cert_from = number
             continue
-        new = PEM_ON_ONE_LINE.sub(rf"\1{REMOVED}\2", line)
-        opened = before_pem_body(new)
+        closed = PEM_ON_ONE_LINE.sub(rf"\1{REMOVED}\2", line)
+        opened = before_pem_body(closed)
+        shown = closed if opened is None else opened
         if opened is not None:
-            cert_lines += int(opened != new)
-            pem_from, new, line = number, opened, opened
-        new = redact(new, parent)
-        secrets += int(new != line)
+            cert_lines += int(opened != closed)
+            pem_from = number
+        new = redact(shown, parent)
+        secrets += int(closed != line or new != shown)
         out.append(new)
         if pem_from:
             out.append(CERT_REMOVED)

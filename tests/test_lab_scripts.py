@@ -858,6 +858,13 @@ GONE = "  <certificate body removed>"
             1,
             id="indented end marker",
         ),
+        pytest.param(
+            f'a "{BEGIN}made-up-1{END}" b "{BEGIN}made-up-2\nmade-up-3\n{END}"\n',
+            f'a "{BEGIN}<removed>{END}" b "{BEGIN}\n{GONE}\n{END}"\n',
+            1,
+            2,
+            id="a whole block and the start of another on one line",
+        ),
     ],
 )
 def test_sanitizer_keeps_the_pem_markers_and_nothing_between_them(
