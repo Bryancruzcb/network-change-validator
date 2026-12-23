@@ -901,7 +901,8 @@ def test_a_longer_run_of_backticks_is_written_exactly_in_an_html_element(run):
     """GitHub reads no fence longer than 80 backticks, so a long run goes in a <code> element as
     entities, and the text on each side of it stays in code spans. A space next to the run needs a
     space of padding on each side of its span, since Markdown drops one from each end. A span that
-    holds only spaces needs none, since Markdown keeps those."""
+    holds only spaces needs none, since Markdown keeps those. A no-break space is not such a space,
+    so a span with one between two spaces is padded."""
     ticks, long = "`" * run, _long(run)
     written = {
         ticks: long,
@@ -910,6 +911,8 @@ def test_a_longer_run_of_backticks_is_written_exactly_in_an_html_element(run):
         f"{ticks} {ticks}": f"{long}` `{long}",
         f"{ticks}  {ticks}": f"{long}`  `{long}",
         f"{ticks}\u200b{ticks}": f"{long}` `{long}",
+        f"{ticks} \u00a0 {ticks}": f"{long}`  \u00a0  `{long}",
+        f"{ticks}\u00a0{ticks}": f"{long}`\u00a0`{long}",
         f"a {ticks} b": f"` a  `{long}`  b `",
         f"`a`{ticks[1:]}b": f"`` `a ``{long}`b`",
         f"`x` {ticks}": f"`` `x`  ``{long}",

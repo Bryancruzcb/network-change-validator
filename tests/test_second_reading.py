@@ -4,9 +4,9 @@ The second reading works out the not_checked notes, the V_OPER findings, and the
 from an intent and two snapshots by its own code. Three kinds of test hold ncv to it: seeded random
 cases in memory, seeded random cases through `ncv diff` with files, and a recount of every
 published run against its checked-in report and the tables pinned in tests/test_lab_evidence.py.
-Two more tests hold the two writers of a value to each other: on many more values with backticks,
-pipes, and characters that show nothing than the random snapshots hold, and on every character
-alone.
+Three more tests hold the two writers of a value to each other: on many more values with backticks,
+pipes, and characters that show nothing than the random snapshots hold, on every character alone,
+and on every character Unicode lists as shown as nothing.
 
 The random snapshots are ones the loader accepts. Their config text is made up, and no assertion
 here prints a config line: each one compares counts, names, statuses, or a case number.
@@ -503,6 +503,7 @@ SPAN_VALUES = [
     *(f"R{'`' * run}1" for run in (31, 32, 33, 34, 80, 1000)),
     *(f"{'`' * run} {'`' * run}" for run in (32, 33, 80)),
     *(f"{'`' * 40}{between}{'`' * 40}" for between in ("  ", " a", "a ", " a ", "|", " ` ")),
+    *(f"{'`' * 40}{between}{'`' * 40}" for between in (" \u00a0 ", "\u00a0", " \u3164 ", "\u00a0 ")),
     f"{'`' * 40}\u200b{'`' * 40}",
     f"a{'`' * 33}",
     f"{'`' * 33}a",
@@ -526,6 +527,34 @@ def test_the_two_readings_agree_on_every_character_that_shows_nothing():
     unseen = {chr(code) for first, last in second.SHOWS_NOTHING for code in range(first, last + 1)}
     assert len(unseen) == 4135 and {"\u3164", "\u2800"} <= unseen
     assert set(every) - shown == unseen | {char for char in every if char.isspace()}
+
+
+# Unicode's Default_Ignorable_Code_Point property as DerivedCoreProperties.txt of Unicode 17.0 lists
+# it: 4,174 code points. `unicodedata` does not give the property, so it is written out. Neither
+# reading lists the format characters among them, U+200B for one: each turns those into spaces.
+DEFAULT_IGNORABLE = [(0xAD, 0xAD), (0x34F, 0x34F), (0x61C, 0x61C), (0x115F, 0x1160), (0x17B4, 0x17B5)]
+DEFAULT_IGNORABLE += [(0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F)]
+DEFAULT_IGNORABLE += [(0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0)]
+DEFAULT_IGNORABLE += [(0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF)]
+
+
+def test_every_character_unicode_lists_as_shown_as_nothing_reads_its_placeholder():
+    """The README says a value made only of such characters reads its placeholder. Which of them are
+    format characters is read from this Python's own Unicode tables, and CI runs three versions of
+    them, so every member is tried here, alone and all in one value, in both readings. The second
+    reading's list holds nothing but members and U+2800, as its comment says."""
+    members = [chr(code) for first, last in DEFAULT_IGNORABLE for code in range(first, last + 1)]
+    assert len(members) == len(set(members)) == 4174
+    writers = (
+        lambda text: ncv_report._code(text, blank="(blank)"),
+        lambda text: second._span(text, "(blank)"),
+    )
+    for writer in writers:
+        assert [f"U+{ord(char):04X}" for char in members if writer(char) != "(blank)"] == []
+        assert writer("".join(members)) == "(blank)"
+        assert writer("".join(members) + "a") != "(blank)"
+    listed = {chr(code) for first, last in second.SHOWS_NOTHING for code in range(first, last + 1)}
+    assert listed - set(members) == {"\u2800"}
 
 
 def test_the_second_readings_code_is_ncvs_on_backticks_pipes_long_runs_and_unseen_characters():
