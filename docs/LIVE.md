@@ -573,7 +573,9 @@ them neither got a keystroke, and `ncv` refused both. Unicon runs the same step 
 `Password OK`, and the setting holds the return there too. A testbed's own value of the setting
 is kept and added to. For a console whose output matches no row of the guard, nothing changes.
 `tests/test_live_unicon.py` runs Unicon's own step at every example prompt the guard refuses and
-checks that nothing is typed, and it connects to a stand-in for each of these two cases.
+checks that nothing is typed. It also connects to a stand-in console that shows a ROMMON prompt,
+and to one that shows the POAP question, once Unicon is at that step, and to a healthy one that
+shows nothing until it gets a return.
 
 Unicon searches all the output with that setting, and not the last line alone. So it also holds
 the return at a ROMMON prompt, or a mode prompt such as `R1(config)#`, with a blank line below it,

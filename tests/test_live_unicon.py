@@ -24,6 +24,7 @@ import re
 import secrets
 import shlex
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -540,19 +541,34 @@ def test_unicons_escape_line_step_presses_no_return_where_the_guard_refuses(os_n
     ids=["poap", "rommon"],
 )
 def test_a_guarded_prompt_shown_after_the_escape_line_gets_no_return(
-    tmp_path, os_name, platform, server, prompt, refusal
+    tmp_path, monkeypatch, os_name, platform, server, prompt, refusal
 ):
     """The prompt comes up while Unicon waits after a console server's escape line. Without the
-    setting ncv adds to, Unicon pressed return at it a second later. The script writes `<shown>`
-    into the log of typed bytes just before it prints the prompt, so a byte after that mark was
-    typed at the prompt and one before it was typed at a console that showed none.
+    setting ncv adds to, Unicon pressed return at it a second later.
 
-    On Unicon's own waits the prompt has to come 1.0 to about 1.5 seconds after the line. A script
-    that a busy machine makes later gets Unicon's return first, which the guard cannot stop; this
-    test then passes, and says nothing about the setting in that run."""
-    log = shlex.quote(str(tmp_path / "sent.bin"))
+    No clock decides this test, so a busy machine cannot fail it. Unicon's wait for quiet at that
+    step is wrapped: it first tells the console to show the prompt and reads until the prompt has
+    come. Then Unicon's own wait runs, and its look for the setting's prompts, with this one on the
+    screen. The script writes `<shown>` into the log of typed bytes just before it prints the
+    prompt, so a byte after that mark was typed at the prompt. A return before the mark was typed
+    at a console that showed none: Unicon presses one when it reads CML's `Connected` line ahead of
+    the escape line, which the guard cannot stop."""
+    from unicon.plugins.generic import statements
+
+    at_the_step, log = tmp_path / "at-the-step", tmp_path / "sent.bin"
+    unicons_wait_for_quiet = statements.chatty_term_wait
+
+    def wait_with_the_prompt_shown(spawn, *args, **kwargs):
+        at_the_step.touch()
+        give_up = time.monotonic() + 60
+        while prompt not in spawn.buffer and time.monotonic() < give_up:
+            spawn.read_update_buffer()
+        unicons_wait_for_quiet(spawn, *args, **kwargs)
+
+    monkeypatch.setattr(statements, "chatty_term_wait", wait_with_the_prompt_shown)
     script = (
-        f"printf {shlex.quote(server)}; sleep 1.2; printf '<shown>' >> {log}; printf '{prompt}'; "
+        f"printf {shlex.quote(server)}; until [ -e {shlex.quote(str(at_the_step))} ]; do sleep 0.05; done; "
+        f"printf '<shown>' >> {shlex.quote(str(log))}; printf '{prompt}'; "
         f"while read line; do printf '{prompt}'; done"
     )
     testbed, sent = _console_testbed(tmp_path, os_name, script, platform=platform)
@@ -564,11 +580,19 @@ def test_a_guarded_prompt_shown_after_the_escape_line_gets_no_return(
 # Unicon's own wait for a first output, 6 seconds with this timeout. The tap drops a return typed
 # before it has started; on a machine that slow, prompt recovery's return 20 seconds later serves.
 UNICONS_OWN_WAIT = {"settings": {"TRANSITION_WAIT": 2}, "connection_timeout": 20}
+# Behind a console server's lines the return comes from Unicon's step after the escape line, the
+# step whose setting ncv adds to. Prompt recovery is off there, so that no later return of
+# Unicon's can stand in for that one: were it held at a console that shows nothing, the connect
+# would fail. With prompt recovery on, both rows passed after a minute on a copy of ncv that held
+# every return.
+BEHIND_A_CONSOLE_SERVER = {"prompt_recovery": False}
 
 
 @pytest.mark.parametrize("prompt, refusal", [("R3#", None), ("rommon 1 > ", ROMMON)], ids=["R3", "rommon"])
 @pytest.mark.parametrize(
-    "server, options", [("", UNICONS_OWN_WAIT), (CML_LINES, {})], ids=["silent", "console-server"]
+    "server, options",
+    [("", UNICONS_OWN_WAIT), (CML_LINES, BEHIND_A_CONSOLE_SERVER)],
+    ids=["silent", "console-server"],
 )
 def test_a_console_that_waits_for_a_return_gets_one_from_unicon(tmp_path, server, options, prompt, refusal):
     """The returns docs/LIVE.md says the guard cannot stop. The console prints its prompt only in
@@ -591,6 +615,23 @@ def test_a_console_that_waits_for_a_return_gets_one_from_unicon(tmp_path, server
     assert typed and typed.strip(b"\r") == b""
     if not server:
         assert typed == b"\r"
+
+
+def test_an_iosxe_console_that_waits_for_a_return_still_connects(tmp_path):
+    """What the 2026-12-19 connects most likely were, on a stand-in: `os: iosxe`, which has the most
+    guard rows, CML's three lines, and a console that prints its prompt only in answer to a return.
+    With the guard's prompts in Unicon's setting the connect still gets that return, and then types
+    what the IOS XE plugin types at an enable prompt and nothing else."""
+    script = f"printf {shlex.quote(CML_LINES)}; while read line; do printf 'R3#'; done"
+    testbed, sent = _console_testbed(tmp_path, "iosxe", script, **BEHIND_A_CONSOLE_SERVER)
+    device = _connected(testbed)
+    try:
+        assert device.state_machine.current_state == "enable"
+        typed = _typed_lines(sent)
+    finally:
+        device.disconnect()
+    assert typed[0] == ""
+    assert [line for line in typed if line] == ["enable", "enable", "show install summary"]
 
 
 @pytest.mark.parametrize(

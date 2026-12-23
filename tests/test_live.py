@@ -1032,6 +1032,21 @@ def test_the_held_return_pattern_compiles_behind_a_testbeds_own_value(os_name):
     assert not re.search(held, ESCAPE_LINE + "R1#")
 
 
+@pytest.mark.parametrize("os_name", [*GUARDED_OSES, "iosxr"])
+def test_unicon_still_presses_return_at_a_console_that_shows_no_guarded_prompt(os_name):
+    """A healthy router's console can stay silent until a return. So the setting must find nothing
+    in a console server's lines alone, with blank lines or a syslog line below them, or with a
+    healthy prompt there: a return held at such a console would leave the connect waiting for a
+    prompt that never comes."""
+    held = held_return_pattern(os_name, UNICONS_HELD_RETURN)
+    cml_lines = "Connecting to console for R1\r\nConnected to CML terminalserver.\r\n" + ESCAPE_LINE
+    syslog = "*Dec 19 10:15:02.411: %LINK-3-UPDOWN: Interface GigabitEthernet2, changed state to up\r\n"
+    prompts = ["R1#", "R1>", "\r\nR1#", "R1#\r\n", "switch# "]
+    below = ["", " ", "\r\n", "\r\n\r\n", syslog, "\r\n" + syslog, *prompts]
+    held_at = [(server, shown) for server in ("", ESCAPE_LINE, cml_lines) for shown in below]
+    assert [output for output in held_at if re.search(held, "".join(output))] == []
+
+
 @pytest.mark.parametrize("os_name", ["nxos", "iosxe", "ios", "iosxr", None])
 def test_a_capture_adds_the_guards_prompts_to_the_setting_that_holds_unicons_return(fake_unicon, os_name):
     """In every connection of the device, beside the testbed's other settings; a value the testbed
