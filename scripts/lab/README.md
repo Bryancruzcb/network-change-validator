@@ -1960,7 +1960,8 @@ first published with its intent copied, as step 4 says. The session of 2026-12-2
 three runs and a pair of captures at once: the admin-state and `r3-ssh` intents moved, and the
 second-platform intent and all three expect files were copied. The two captures of an always-on sandbox of
 2026-12-23 are no run. They took steps 1, 2, 8, 10, 11, and 12, an entry in `PAIRS_WITH_NO_CHANGE` (step 6),
-and "Before anything is published" in `docs/ALWAYS-ON.md`.
+and "Before anything is published" in `docs/ALWAYS-ON.md`. Of step 9 they took the config counts, a list of
+their own in `tests/test_policy.py`, `docs/LIVE.md`, and `HANDOFF.md`.
 
 1. Sanitize each run's stages into a directory named after the run (with the platform added for
    the second-platform run, whose report name is the same for every platform):
@@ -2036,8 +2037,8 @@ and "Before anything is published" in `docs/ALWAYS-ON.md`.
    replay every run too, from the tables in `tests/test_lab_evidence.py` and from the fixtures: a
    run with no `restored` capture broke both on 2026-12-22.
 10. When a sanitizer rule written from documentation meets a real capture for the first time,
-    say so in `sanitize_capture.py`'s docstring, in the comment above `SECRET_CASES` in
-    `tests/test_lab_scripts.py`, and in this README.
+    say so in `sanitize_capture.py`'s docstring, in the docstring of `tests/test_lab_scripts.py` and
+    the comment above `SECRET_CASES` there, and in this README. The sweep has no phrase for these.
 11. Sweep for sentences the run has made false, and for each hit either update it or confirm it
     is still true as written:
 

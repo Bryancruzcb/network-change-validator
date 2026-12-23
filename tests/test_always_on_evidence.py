@@ -23,6 +23,13 @@ FOLDER = "fixtures/always-on-2026-12-23"
 STAGES = ("first", "second")
 SECTIONS = ("bgp", "config", "interface", "ospf", "routing")
 PORTS = [f"GigabitEthernet1/0/{number}" for number in range(1, 9)]
+# The only IPv4 addresses that may stand in the folder: the switch's management subnet, the default route,
+# and a mask.
+SUBNET = ipaddress.ip_network("10.10.20.0/24")
+OTHER_ALLOWED = ("0.0.0.0", "255.255.255.0")
+# Four numbers with dots between them and no fifth beside them, wherever they stand: also right after the
+# `\n` that JSON writes for a line break, where `\b` finds no word boundary before a digit.
+DOTTED_QUAD = re.compile(r"(?<!\d)(?<!\d\.)\d{1,3}(?:\.\d{1,3}){3}(?!\d)(?!\.\d)")
 
 
 def _section(root, stage, name):
@@ -35,6 +42,25 @@ def _config(root, stage):
 
 def _note(root):
     return (root / FOLDER / "SOURCE.md").read_text(encoding="utf-8")
+
+
+def _addresses_outside(text):
+    """How many IPv4 addresses a text holds besides the allowed ones. Four numbers that are no address, such
+    as 300.1.2.3, count too. It gives a number only, so that no caller can show what was found."""
+
+    def allowed(found):
+        try:
+            return found in OTHER_ALLOWED or ipaddress.ip_address(found) in SUBNET
+        except ValueError:
+            return False
+
+    return sum(not allowed(found) for found in DOTTED_QUAD.findall(text))
+
+
+def _assert_no_address_outside(texts):
+    """`texts` maps a name to its text. A failure gives each name with its count, never an address."""
+    held = {name: count for name, text in texts.items() if (count := _addresses_outside(text))}
+    assert held == {}, f"addresses from outside the switch's subnet, counted by file: {held}"
 
 
 @pytest.mark.parametrize("after", STAGES)
@@ -67,8 +93,9 @@ def test_the_intent_is_what_the_script_writes_from_the_first_capture(root, tmp_p
 
 
 def test_the_two_captures_hold_the_same_data_and_differ_in_their_times_only(root):
-    for name in SECTIONS:
-        assert _section(root, "first", name) == _section(root, "second", name), name
+    # By name, so that a failure prints no line of a configuration.
+    differing = [name for name in SECTIONS if _section(root, "first", name) != _section(root, "second", name)]
+    assert differing == []
     first, second = (_section(root, stage, "SOURCE") for stage in STAGES)
     assert first.pop("captured") != second.pop("captured")
     assert first == second
@@ -133,17 +160,33 @@ def test_the_note_names_each_line_that_was_replaced_and_no_other_was(root):
 def test_no_file_in_the_folder_holds_an_address_from_outside_the_switchs_own_subnet(root):
     """The switch's management subnet, the default route, and a mask are the only IPv4 addresses that may
     stand in this folder. A failure names the file and says how many, never the address."""
-    subnet = ipaddress.ip_network("10.10.20.0/24")
     files = [path for path in (root / FOLDER).rglob("*") if path.is_file()]
     assert len(files) == 2 * 6 + 2
-    for path in files:
-        found = re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", path.read_text(encoding="utf-8"))
-        others = [
-            address
-            for address in found
-            if address not in ("0.0.0.0", "255.255.255.0") and ipaddress.ip_address(address) not in subnet
-        ]
-        assert len(others) == 0, path.name
+    _assert_no_address_outside(
+        {path.relative_to(root / FOLDER).as_posix(): path.read_text(encoding="utf-8") for path in files}
+    )
+
+
+def test_the_address_check_finds_a_made_up_address_wherever_it_stands_and_never_shows_it():
+    """192.0.2.9 and 198.51.100.7 are made up: both ranges are kept for documentation. The check has to find
+    one at the start of a config line too, which JSON writes right after `\\n`, and at the end of a sentence.
+    Its failure names the file and the count, and not the address, since a test log is public."""
+    for text in (
+        "ntp server 192.0.2.9",
+        '{"running": "ip forward-protocol nd\\n192.0.2.9 made-up\\n"}',
+        "192.0.2.9\n",
+        "The server is at 192.0.2.9.",
+        " address ipv4 300.1.2.3",
+    ):
+        assert _addresses_outside(text) == 1, text
+    assert _addresses_outside("192.0.2.9 198.51.100.7 10.10.20.66") == 2
+    kept = "ip address 10.10.20.66 255.255.255.0\nip route vrf Mgmt-vrf 0.0.0.0 0.0.0.0 10.10.20.254"
+    assert _addresses_outside(kept) == 0
+    assert _addresses_outside("version 17.15, image 17.15.01.0.126, 10.10.20.0/24, ff00::/8") == 0
+    with pytest.raises(AssertionError) as failure:
+        _assert_no_address_outside({"kept.json": kept, "made-up.json": "ntp server 192.0.2.9"})
+    shown = str(failure.value)
+    assert "'made-up.json': 1" in shown and "kept.json" not in shown and "192.0.2.9" not in shown
 
 
 @pytest.mark.parametrize(

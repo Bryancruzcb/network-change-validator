@@ -895,8 +895,8 @@ def test_sanitizer_removes_a_certificate_body_under_each_section_line(root, star
 
 
 # SR Linux's forms, as `info flat from running` of a 26.7.2 container writes them, with made-up
-# values. The marks `$y$`, `$aes1$`, and `$ar2$` are the ones it used. The captures of 2026-12-23 were the
-# first published ones to meet these rules.
+# values. The marks `$y$`, `$aes1$`, and `$ar2$` are the ones it used. The SR Linux captures of 2026-12-23
+# were the first published ones to meet these rules.
 SRLINUX_SYNTHETIC = """set / system tls profile clab-profile key $aes1$madeup1$madeup2==
 set / system tls profile clab-profile certificate "-----BEGIN CERTIFICATE-----
 MIIBmadeup1

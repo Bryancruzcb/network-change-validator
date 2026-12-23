@@ -1129,7 +1129,7 @@ def test_a_connect_ssh_gives_up_on_leaves_sshs_own_line_in_the_extract(root, tmp
 # sandbox. Its first run on an NX-OS one makes each of these false.
 CAVEATS = {
     "scripts/lab/run-always-on.sh": ["The always-on run has not run on NX-OS"],
-    "scripts/lab/raw_learn.py": ["It has not run"],
+    "scripts/lab/raw_learn.py": ["It has not run on an NX-OS device"],
     "scripts/lab/README.md": ["The always-on run has not run on NX-OS"],
     "docs/ALWAYS-ON.md": ["The always-on run has not run on NX-OS"],
     "docs/LIVE.md": ["The always-on run has not run on NX-OS"],

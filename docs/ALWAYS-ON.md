@@ -192,6 +192,7 @@ On 2026-12-23, from 10:26 to 10:30 PT, on **Catalyst 9000v Always On**:
 - Two of the four features could not be captured, because the switch runs neither OSPF nor BGP. These steps
   had not said that the run goes on without them.
 - Nobody wrote down the exit number. Step 4 now says how the log shows it.
+- The table in "When you are done" left out the folder that ends in `-baseline`.
 - The login could read the running configuration, and `ssh` needed no other option.
 - Two addresses of servers in Cisco's own network were in the configuration, and the sanitizer keeps addresses.
 
