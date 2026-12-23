@@ -16,7 +16,7 @@ cd "$here/../.." || exit 2
 ip -brief addr show tun0 >/dev/null 2>&1 || { echo "The sandbox VPN is not connected. Start openconnect first."; exit 2; }
 read -rp "CML username [developer]: " u; export NCV_CML_USER="${u:-developer}"
 read -rsp "CML password (the developer one): " p; echo; export NCV_CML_PASS="$p"
-read -rsp "Router enable password (the cisco one): " rp; echo; export NCV_LAB_PASS="$rp"
+read -rsp "Router enable password: " rp; echo; export NCV_LAB_PASS="$rp"
 
 py="${NCV_PYTHON:-.venv/bin/python}"
 stamp=$(date +%Y%m%d-%H%M)

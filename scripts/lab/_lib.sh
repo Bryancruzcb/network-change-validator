@@ -177,7 +177,7 @@ lab_vpn_up() {
 lab_logins() {
   lab_ask NCV_CML_USER "CML username" developer
   lab_ask NCV_CML_PASS "CML password (the developer one)"
-  lab_ask NCV_LAB_PASS "Router enable password (the cisco one)"
+  lab_ask NCV_LAB_PASS "Router enable password"
 }
 
 lab_ssh_login() {
