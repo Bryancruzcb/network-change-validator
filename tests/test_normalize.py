@@ -330,6 +330,32 @@ def test_interface_accepts_genie_ops_shape():
     }
 
 
+def test_interface_keeps_the_admin_state_beside_the_status_and_apart_from_it():
+    """`enabled` sits right after `oper_status`, and a record that holds only one of the two keeps
+    it. The records are built here. The parser test below gives the same two shapes from Genie's own
+    parsers, for `loopback9` on NX-OS and `pseudowire1` on IOS XE, where Genie is installed."""
+    data = {
+        "Ethernet0/1": {"oper_status": "up"},
+        "loopback9": {"enabled": False},
+        "pseudowire1": {"enabled": True},
+    }
+    interfaces = normalize_learn("r1", "interface", data)["r1"]["interfaces"]
+    # Compared as lists of pairs, so that the order of the keys counts.
+    assert {name: list(record.items()) for name, record in interfaces.items()} == {
+        "Ethernet0/1": [("oper_status", "up"), ("enabled", None), ("in_errors", None), ("crc", None)],
+        "loopback9": [("oper_status", None), ("enabled", False), ("in_errors", None), ("crc", None)],
+        "pseudowire1": [("oper_status", None), ("enabled", True), ("in_errors", None), ("crc", None)],
+    }
+
+
+@pytest.mark.parametrize("enabled", ["false", 0, 1, [False]])
+def test_an_admin_state_that_is_not_true_or_false_fails_the_learn(enabled):
+    """A capture stores no value it cannot read: the adapter validates what it returns."""
+    data = {"Ethernet0/1": {"oper_status": "down", "enabled": enabled}}
+    with pytest.raises(ValueError, match=r"Ethernet0/1\.enabled: expected true, false, or null"):
+        normalize_learn("r1", "interface", data)
+
+
 def test_interface_genie_shape_rejects_non_interface_records():
     data = {"Ethernet0/1": {"oper_status": "up"}, "summary": {"total": 4}}
     with pytest.raises(ValueError, match="unsupported"):

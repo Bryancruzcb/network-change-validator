@@ -462,8 +462,9 @@ BGP, and the 2026-11-21, 2026-12-19, and 2026-12-20 ones store it by VRF).
 
 An interface record holds `oper_status`, `enabled`, `in_errors`, and `crc`. `enabled` is the
 admin state as Genie reads it from the device's status line: `true`, `false`, or `null` when
-Genie gave none ([docs/LIVE.md](docs/LIVE.md) says what each means). Captures made before the
-field was added do not have it. They still load, and their reports read as before.
+Genie gave none ([docs/LIVE.md](docs/LIVE.md) says what each means). The demo fixtures and the
+captures made before the field was added do not have it. They still load, and their reports read
+as before.
 
 Copy a validated snapshot without connecting to devices:
 
@@ -501,8 +502,8 @@ Policy details:
 - When the post record holds `enabled`, a `V_OPER` reason says which case it is. For `false` it
   ends `; the post snapshot marks it administratively down or deleted`. For `true` it ends
   `; the post snapshot does not mark it administratively down`. It does not say who shut the
-  interface, or why one that is not marked is down. Without the field the reason ends as
-  before. No rule checks `enabled`, so it never adds or removes a finding.
+  interface, or why one that is not marked is down. Without the field, or when it is `null`,
+  the reason ends as before. No rule checks `enabled`, so it never adds or removes a finding.
   No lab session has shown either ending yet. They are checked on snapshots built in the tests.
 - An interface rule checks what it names. A rule that names `oper_status` and no limit checks
   the status only. A rule that names a limit, even a limit of 0, checks both counters, the

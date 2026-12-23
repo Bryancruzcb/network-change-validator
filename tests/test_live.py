@@ -164,6 +164,21 @@ def test_source_json_holds_each_devices_capture_start_and_end_in_utc(tmp_path, f
     assert ports == {"R1": down, "R2": down}
 
 
+def test_the_capture_times_in_docs_live_md_read_as_a_capture_writes_them(root, tmp_path, fake_lab):
+    """docs/LIVE.md shows `captured` with made-up times. A clock that gives those moments makes a
+    capture write the same object, so the example keeps the keys and the time format of the code."""
+    text = (root / "docs" / "LIVE.md").read_text(encoding="utf-8")
+    (example,) = re.findall(r'```json\n("captured": \{.*?\})\n```', text, re.DOTALL)
+    documented = json.loads("{" + example + "}")["captured"]
+    assert len(documented) == 2
+    _, load = fake_lab
+    load.return_value.devices = {name: _recording_device(name, []) for name in documented}
+    readings = (datetime.fromisoformat(moment) for times in documented.values() for moment in times.values())
+    out = snapshot_live("lab.yaml", str(tmp_path / "out"), True, ("interface",), clock=lambda: next(readings))
+    written = json.loads((out / "SOURCE.json").read_text(encoding="utf-8"))["captured"]
+    assert json.dumps(written) == json.dumps(documented)
+
+
 def test_the_capture_times_come_from_the_collectors_own_clock_by_default(tmp_path, fake_lab):
     out = snapshot_live("lab.yaml", str(tmp_path / "out"), True)
     captured = json.loads((out / "SOURCE.json").read_text(encoding="utf-8"))["captured"]
