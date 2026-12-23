@@ -193,10 +193,19 @@ def held_return_pattern(os_name: Any, unicons_own: str) -> str:
     the return at a ROMMON or mode prompt with a blank line below it, where the guard sees only
     the blank line. Such a device gets nothing until `connection_timeout` runs out. Then, with
     prompt recovery on, it gets that recovery's return and is refused; with it off, the connect
-    ends in Unicon's own `failed to connect`."""
+    ends in Unicon's own `failed to connect`.
+
+    A value the guard's patterns cannot follow comes back as it is: a testbed's own under the flag
+    `(?x)`, where the `#` of a mode row starts a comment. Unicon would raise on a value that is no
+    pattern, at every console server's escape line."""
     # The value ncv adds to stays first and as it is, so that one that starts with an inline flag
     # such as `(?i)` still compiles.
-    return "|".join([unicons_own, *(f"(?:{pattern})" for pattern, _ in guarded_prompts(os_name))])
+    held = "|".join([unicons_own, *(f"(?:{pattern})" for pattern, _ in guarded_prompts(os_name))])
+    try:
+        re.compile(held)
+    except re.error:
+        return unicons_own
+    return held
 
 
 def _unicons_held_return() -> Any | None:

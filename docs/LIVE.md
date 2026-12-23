@@ -571,7 +571,9 @@ patterns, a `rommon 1 >` that came up 1.1 to 1.5 seconds after that line got a r
 second later, and an NX-OS POAP question at the end of six seconds of boot output got seven. With
 them neither got a keystroke, and `ncv` refused both. Unicon runs the same step after a line
 `Password OK`, and the setting holds the return there too. A testbed's own value of the setting
-is kept and added to. For a console whose output matches no row of the guard, nothing changes.
+is kept and added to. One the guard's patterns cannot follow stays as it is: under the flag
+`(?x)` the two together are no pattern, and Unicon would raise at the escape line. For a console
+whose output matches no row of the guard, nothing changes.
 `tests/test_live_unicon.py` runs Unicon's own step at every example prompt the guard refuses and
 checks that nothing is typed. It also connects to a stand-in console that shows a ROMMON prompt,
 and to one that shows the POAP question, once Unicon is at that step, and to a healthy one that

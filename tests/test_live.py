@@ -1033,6 +1033,20 @@ def test_the_held_return_pattern_compiles_behind_a_testbeds_own_value(os_name):
 
 
 @pytest.mark.parametrize("os_name", [*GUARDED_OSES, "iosxr"])
+@pytest.mark.parametrize("own", [r"(?x) the \s line \s is \s busy", "(the line is busy"])
+def test_a_testbeds_value_the_guards_prompts_cannot_follow_stays_as_it_is(os_name, own):
+    """Under the flag `(?x)` a `#` starts a comment, and every mode row holds one: with those rows
+    behind it the testbed's value is no pattern any more, and Unicon would raise at every console
+    server's escape line where it connected before. A value that is no pattern by itself fails in
+    Unicon as it did before."""
+    held = held_return_pattern(os_name, own)
+    if os_name in GUARDED_MODES or own.startswith("(the"):
+        assert held == own
+    else:
+        re.compile(held)
+
+
+@pytest.mark.parametrize("os_name", [*GUARDED_OSES, "iosxr"])
 def test_unicon_still_presses_return_at_a_console_that_shows_no_guarded_prompt(os_name):
     """A healthy router's console can stay silent until a return. So the setting must find nothing
     in a console server's lines alone, with blank lines or a syslog line below them, or with a
