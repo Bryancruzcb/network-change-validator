@@ -6,9 +6,13 @@ involved. The mock devices are Unicon 26.8's, in the states its own mock data de
 prompts that data lacks come from MOCK_PROMPTS below. Logins are made up afresh for each test.
 
 The module needs Unicon and Genie (the `lab` extra), which no CI job installs and Windows cannot
-install, so it is skipped there; run it from a Python that has the extra. Run it on a machine
-that is not busy: Unicon presses return on a console that has printed nothing for ten seconds or
-so, and a mock device that starts that slowly makes a test here fail on that keystroke.
+install, so it is skipped there; run it from a Python that has the extra.
+
+Unicon presses return on a console that has printed nothing for a while, 14 seconds at its own
+settings, before there is a prompt for the guard to see (docs/LIVE.md, "What the guard does not
+stop"). A mock device on a busy machine can start later than that, so the testbeds here make
+Unicon wait five minutes for the first output. The tests of that return use a shell script as the
+console and set Unicon's own wait back.
 """
 
 from __future__ import annotations
@@ -176,13 +180,19 @@ def _mock_testbed(tmp_path, os_name, state, platform=None, mock_data=None, edit=
                 "command": shlex.join([sys.executable, str(TAP), str(sent), *mock]),
                 # No waiting after a disconnect, and a short boot timer: both only shorten a
                 # failing test, since Unicon reads the timer only after it has sent `boot`.
+                # TRANSITION_WAIT, 2 in Unicon, plus a fifth of connection_timeout is how long
+                # Unicon waits for a console's first output before it presses return. The guard
+                # cannot stop that return, and a mock device on a busy machine can start later, so
+                # here Unicon waits five minutes. A mock device that starts in time costs nothing;
+                # one that stays alive and silent holds its test for about seven minutes.
                 "settings": {
                     "POST_DISCONNECT_WAIT_SEC": 0,
                     "GRACEFUL_DISCONNECT_WAIT_SEC": 0,
                     "BOOT_TIMEOUT": 5,
+                    "TRANSITION_WAIT": 300,
                 },
-                # As in the example testbeds, with a timeout long enough that a slow start of
-                # the mock device does not make Unicon's prompt recovery press return.
+                # As in the example testbeds. Prompt recovery types its keys once this timeout
+                # has run out after the first output.
                 "arguments": {"learn_hostname": True, "prompt_recovery": True, "connection_timeout": 60},
             }
         },
@@ -197,8 +207,34 @@ def _mock_testbed(tmp_path, os_name, state, platform=None, mock_data=None, edit=
     return path, sent
 
 
+def _console_testbed(tmp_path, os_name, script, *, platform=None, settings=None, **arguments):
+    """The same for a stand-in console: an `sh` script that prints what a test needs, when it needs
+    it. In the script `read line` waits for a return. A line ends in `\\n` there: the tap's terminal
+    adds the `\\r`. The testbed names the device."""
+
+    def use_the_script(testbed):
+        cli = testbed["devices"]["R3"]["connections"]["cli"]
+        cli["command"] = shlex.join(
+            [sys.executable, str(TAP), str(tmp_path / "sent.bin"), "sh", "-c", script]
+        )
+        cli["settings"].update(settings or {})
+        cli["arguments"].update(learn_hostname=False, **arguments)
+
+    return _mock_testbed(tmp_path, os_name, "none", platform, edit=use_the_script)
+
+
 def _typed_lines(sent: Path) -> list[str]:
     return sent.read_bytes().decode().split("\r")
+
+
+def _refusal_of_a_capture(testbed: Path, tmp_path: Path) -> str:
+    """What a capture that fails at connect says after `during connect: `."""
+    with pytest.raises(RuntimeError) as raised:
+        live.snapshot_live(str(testbed), str(tmp_path / "out"), True, features=("interface",))
+    text = str(raised.value)
+    start = "lab capture failed for R3 during connect: "
+    assert text.startswith(start)
+    return text.removeprefix(start)
 
 
 @pytest.mark.parametrize(
@@ -449,6 +485,84 @@ def test_an_iosxe_connect_to_a_device_in_controller_mode_does_not_stop_its_pnp_d
         device.disconnect()
 
 
+# What a stand-in prints for its console server, as a `printf` format: the escape line alone, and
+# the three lines CML's console server prints above the device's own output, in one write, as
+# Unicon most likely read them in the 2026-12-19 connects.
+ESCAPE_LINE_ALONE = r"Escape character is '^]'.\n"
+CML_LINES = r"Connecting to console for R1\nConnected to CML terminalserver.\n" + ESCAPE_LINE_ALONE
+
+
+# Unicon's own wait for a first output, 6 seconds with this timeout. The tap drops a return typed
+# before it has started; on a machine that slow, prompt recovery's return 20 seconds later serves.
+UNICONS_OWN_WAIT = {"settings": {"TRANSITION_WAIT": 2}, "connection_timeout": 20}
+
+
+@pytest.mark.parametrize("prompt, refusal", [("R3#", None), ("rommon 1 > ", ROMMON)], ids=["R3", "rommon"])
+@pytest.mark.parametrize(
+    "server, options", [("", UNICONS_OWN_WAIT), (CML_LINES, {})], ids=["silent", "console-server"]
+)
+def test_a_console_that_waits_for_a_return_gets_one_from_unicon(tmp_path, server, options, prompt, refusal):
+    """The returns docs/LIVE.md says the guard cannot stop. The console prints its prompt only in
+    answer to a return, as an idle router's can: a healthy one connects because of it, which is why
+    ncv does not refuse a silent console, and one at a guarded prompt gets that return and is then
+    refused. Unicon presses it once at a console that has printed nothing. After the escape line it
+    presses again when a second passes with no answer, so on a busy machine there can be more."""
+    script = f"printf {shlex.quote(server)}; while read line; do printf '{prompt}'; done"
+    testbed, sent = _console_testbed(tmp_path, "ios", script, **options)
+    if refusal is None:
+        device = _connected(testbed)
+        try:
+            assert device.state_machine.current_state == "enable"
+            typed = sent.read_bytes()
+        finally:
+            device.disconnect()
+    else:
+        assert _refusal_of_a_capture(testbed, tmp_path) == refusal
+        typed = sent.read_bytes()
+    assert typed and typed.strip(b"\r") == b""
+    if not server:
+        assert typed == b"\r"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Connected to CML terminalserver.",
+        "Press any key to continue.",
+        "Press RETURN to get started!",
+        "Hit Enter to proceed:",
+        "Press Ctrl+x to Exit the session",
+    ],
+)
+def test_unicon_presses_return_at_these_lines_before_the_guard_sees_a_prompt(tmp_path, line):
+    """The lines docs/LIVE.md names. Each stands alone here: the prompt comes after the return."""
+    script = f"printf '{line}\\n'; while read line; do printf 'rommon 1 > '; done"
+    testbed, sent = _console_testbed(tmp_path, "ios", script)
+    refusal = _refusal_of_a_capture(testbed, tmp_path)
+    assert (sent.read_bytes(), refusal) == (b"\r", ROMMON)
+
+
+def test_a_console_that_starts_late_gets_no_return_here(tmp_path):
+    """The wait `_mock_testbed` gives Unicon for a first output, which keeps a slow mock device from
+    looking like a guard that let a return through. Unicon's own wait would be 3 seconds here."""
+    script = "sleep 5; printf 'rommon 1 > '; while read line; do printf 'rommon 1 > '; done"
+    testbed, sent = _console_testbed(tmp_path, "iosxe", script, connection_timeout=5)
+    refusal = _refusal_of_a_capture(testbed, tmp_path)
+    assert (sent.read_bytes(), refusal) == (b"", ROMMON)
+
+
+@pytest.mark.parametrize(
+    "os_name, platform",
+    [("nxos", "n9k"), ("iosxe", None), ("iosxe", "cat8k"), ("ios", None), ("ios", "iosv")],
+)
+def test_the_plugins_keep_unicons_own_waits(tmp_path, os_name, platform):
+    """docs/LIVE.md gives these waits."""
+    settings = _unicon_connection(tmp_path, os_name, platform).settings
+    assert settings.TRANSITION_WAIT == 2
+    assert settings.ESCAPE_CHAR_CHATTY_TERM_WAIT == 0.5
+    assert (settings.ESCAPE_CHAR_PROMPT_WAIT, settings.ESCAPE_CHAR_PROMPT_WAIT_RETRIES) == (1, 7)
+
+
 # What ncv does about each state of the state machine a capture's connection would use: None
 # where the state is left to Unicon, and otherwise the refusal of the guard row that stops a
 # capture there.
@@ -627,8 +741,8 @@ enable:
 @pytest.fixture
 def r3_example_on_a_mock(tmp_path, root, monkeypatch):
     """R3's connection from testbeds/cml-console-r3.yaml.example, pointed at a mock console
-    server and device: only its command, timeout and disconnect waits are replaced, so the
-    credentials, their order and its settings are the example's own."""
+    server and device: only its command, its timeout, and the waits `_mock_testbed` sets are
+    replaced, so the credentials, their order and its other settings are the example's own."""
     console_password, device_password = secrets.token_hex(8), secrets.token_hex(8)
     monkeypatch.setenv("NCV_CML_USER", secrets.token_hex(4))
     monkeypatch.setenv("NCV_CML_PASS", console_password)

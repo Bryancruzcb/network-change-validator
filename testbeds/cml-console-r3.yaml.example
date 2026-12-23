@@ -21,7 +21,8 @@
 # logins, and a first-boot question already on the screen gets nothing after the CML password
 # (tests/test_live_unicon.py). If R3's console shows a first-boot dialog, a loader prompt, or a
 # boot-mode prompt, ncv fails the connect and names the prompt. A console that prints nothing
-# still gets one Enter from Unicon, which has to press it to see a prompt at all.
+# still gets Enter from Unicon, about 1.5 seconds after the console server's escape line and again
+# until it prints something: Unicon has to press it to see a prompt at all.
 #
 # For a Catalyst 8000V or IOSv R3 (`add-r3 cat8000v` or `add-r3 iosv`), replace the R3 entry
 # with the IOS form: the day-0 configuration sets no console login, so the console needs only

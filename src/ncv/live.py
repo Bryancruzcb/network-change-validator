@@ -234,7 +234,9 @@ def connect_guard(os_name: Any = None) -> Any | None:
     in GUARDED_MODES to reach enable. Each of those changes the device or someone's open
     session during a capture, which ncv never does. Passed as `connect_reply`, this dialog comes
     before Unicon's own statements and before its state machine acts on the prompt, so the
-    connect fails with nothing sent. Checked offline against Unicon 26.8's mock devices only.
+    connect fails with nothing sent at the prompt. It cannot stop a return Unicon presses before
+    the device has shown the prompt; docs/LIVE.md, "What the guard does not stop", says when that
+    is. Checked offline against Unicon 26.8's mock devices only.
     """
     try:
         from unicon.eal.dialogs import Dialog, Statement

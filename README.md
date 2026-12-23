@@ -635,13 +635,15 @@ the reason it cannot run on native Windows, is in [docs/LIVE.md](docs/LIVE.md).
 reaching CML nodes through the console server. The scripts that drove the lab runs, and
 the sanitizer that prepared their evidence, are in [scripts/lab](scripts/lab/README.md).
 Those scripts push configuration to the lab by design; `ncv` itself never does.
-Nor does it let Unicon's connect change a device: a capture fails at connect, with
-nothing sent, when the device shows a first-boot setup dialog, a loader or ROMMON prompt,
-or NX-OS's boot-mode prompt, each of which Unicon would otherwise answer or boot. It fails
-the same way, naming the mode, when the device was left in configuration mode, a shell, or
-another mode that Unicon would leave by itself. Those refusals are checked against Unicon's
-mock devices only. On 2026-12-19 the guard ran on nine real connects to healthy routers and
-refused none; see "Collection behavior" in [docs/LIVE.md](docs/LIVE.md).
+Nor does it let Unicon's connect change a device at a prompt it can see: a capture fails at
+connect, with nothing sent there, when the device shows a first-boot setup dialog, a loader or
+ROMMON prompt, or NX-OS's boot-mode prompt, each of which Unicon would otherwise answer or boot. It
+fails the same way, naming the mode, when the device was left in configuration mode, a shell, or
+another mode that Unicon would leave by itself. A console that shows nothing still gets a bare
+return from Unicon, because a healthy router's console can need one to show its prompt. Those
+refusals are checked against Unicon's mock devices only. On 2026-12-19 the guard ran on nine real
+connects to healthy routers and refused none; see "Collection behavior" in
+[docs/LIVE.md](docs/LIVE.md).
 
 Tests use synthetic data and mocked connections. They verify the lab flag,
 initialization safeguards, normalization, cleanup, and failure reporting **without

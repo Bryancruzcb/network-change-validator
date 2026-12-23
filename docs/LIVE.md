@@ -432,7 +432,8 @@ matches the guard's patterns as it matches its own, over the last 8192 character
 pattern that ends in `$` and holds no `\r` or `\n` against the last line of those only, and any
 other pattern, the Tcl and IOS XE shell rows included, anywhere in them. When the device shows
 one of the prompts below, the capture fails at connect with the message in the last column, and
-nothing is sent to the device:
+nothing is sent at the prompt. The returns Unicon can press before the guard has seen a prompt
+are under "What the guard does not stop".
 
 | The device is at | Unicon alone would | `ncv` fails with `lab capture failed for <device> during connect:` |
 |---|---|---|
@@ -504,7 +505,7 @@ platforms: on NX-OS `switch(maint-mode)#` is an ordinary enable prompt, and a ca
 reads that switch, while on IOS XE `Router(maint-mode)#` is a mode Unicon would end. In the same
 way `R1(boot)#` is an ordinary enable prompt on IOS XE and IOS, and boot mode on NX-OS. In each
 mode below the capture fails at connect with the message in the last column, and nothing is
-sent to the device:
+sent at the mode's prompt:
 
 | `os` | The device is in | Unicon alone would send | `ncv` fails with `lab capture failed for <device> during connect:` |
 |---|---|---|---|
@@ -564,17 +565,53 @@ session, which do not pass the argument, each ran it.
 
 What the guard does not stop:
 
-- **A return on a silent console.** The guard sees a prompt only once the device has printed
-  it. When a console prints nothing, Unicon presses return to get a prompt: after the console
-  server's `Escape character is` line, or after the console has been silent for a while
-  (somewhere between 10 and 25 seconds on a stand-in device, with prompt recovery on or
-  off). In those offline runs the return reached the device before any prompt did. At a
-  question that shows a default in brackets, a bare return takes that default; at a loader,
-  boot-mode, or password prompt it is an empty line. That is how those prompts read, not
-  something measured on a real device. When the prompt is already on the screen, nothing is
-  sent. No example testbed sets Unicon's `SENDLINE_AFTER_CRED`, which presses return right
-  after a password, before Unicon has read what the device shows: on the mock devices that
-  return reached a first-boot question the guard would otherwise have refused untouched.
+- **A return before the prompt is on the screen.** The guard sees a prompt only once the device
+  has printed it, and Unicon presses return to get one. These are the returns measured with Unicon
+  26.8 on a stand-in console:
+  - A console that has printed nothing at all gets one return after 2 seconds (Unicon's
+    `TRANSITION_WAIT` setting) plus a fifth of `connection_timeout`: 14 seconds at 60, Unicon's
+    default for R1 and R2 in the example testbeds, and 26 at the 120 the R3 example sets. Any
+    output before that, even a blank line, means no such return. With the `ssh` command of the
+    console examples the first output is `ssh`'s own password prompt, so this wait ends there. A
+    testbed can set `TRANSITION_WAIT` higher; a console that needs the return then waits that long
+    for it.
+  - A console that stays silent after the console server's `Escape character is` line gets a return
+    about 1.5 seconds after it, and then up to six more, 1, 2, 3, 4, 5, and 6 seconds apart, until it
+    prints something. While boot output is still coming, Unicon waits for half a second without
+    any. If that does not come, it gives up and presses return into the output: 12.0 seconds after
+    the line with a boot line every 0.1 seconds, and 13.4 with one every 0.45. Unicon does not ask
+    the guard at this step, so a guarded prompt that comes up during it gets these returns too: one
+    at a `rommon 1 >` shown 1.1 to 1.5 seconds after the line, and seven at an NX-OS POAP question
+    at the end of six seconds of boot output.
+  - Output that holds the word `Connected` and at least one more character gets a return at once,
+    unless the escape line came in the same read. CML's console server prints `Connected to CML
+    terminalserver.` right above its escape line. When Unicon reads the two together, the step
+    for the escape line runs. When it reads the `Connected` line first, it presses return at once.
+  - `Press any key to continue.` on the last line of the output also gets a return at once.
+    `Press RETURN to get started`, `Hit Enter to proceed:`, and `Press Ctrl+x to Exit the session`
+    get one after half a second.
+  - If no prompt Unicon knows has come when `connection_timeout` runs out, prompt recovery, where it
+    is on, types its keys, a return first.
+
+  `ncv` does not refuse a silent console instead, because a healthy router's console can need that
+  return. In each of the 29 console extracts of 2026-12-19 the router showed one prompt after the
+  escape line, and Unicon went on 3.0 seconds after it started `ssh`. A stand-in that prints
+  nothing until a return behaves the same way, so those consoles were most likely silent until
+  Unicon's return. The extracts do not show the return itself. CML's `Connected` line most likely
+  came in the same read as its escape line each time, since a stand-in that got its return at the
+  `Connected` line was connected in under half a second. So on that path a device that sits
+  quietly at a guarded prompt gets one return before `ncv` refuses it. At a question that shows a
+  default in brackets, a bare return takes that default; at a loader, boot-mode, or password
+  prompt it is an empty line. That is how those prompts read, not something measured on a real
+  device.
+
+  No example testbed sets Unicon's `SENDLINE_AFTER_CRED`, which presses return right after a
+  password, before Unicon has read what the device shows: on the mock devices that return reached
+  a first-boot question the guard would otherwise have refused untouched.
+- **A return below a syslog line.** A ROMMON prompt, the Tcl continuation prompt, and most mode
+  prompts count only at the end of the output. On the stand-in, an `R1(config)#` that arrived
+  together with a syslog line below it got one return about a second later, and was refused when
+  the prompt came back. The question rows find their words anywhere, so they do not have this gap.
 - **A testbed that names the wrong `os`.** The mode rows follow the testbed's `os`. An NX-OS
   switch at `loader >` whose testbed says `iosxe` is not refused: the IOS XE plugin has no
   loader state, so nothing takes the prompt, and on a mock device its prompt recovery typed a

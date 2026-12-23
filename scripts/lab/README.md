@@ -797,8 +797,8 @@ form for the other two platforms, whose console has no login. On 2026-11-21 ncv 
 R3 that way, with the CML login alone, and captured it three times with no connect error. On
 2026-12-19 it reached the Catalyst 8000V R3 the same way, with `os: iosxe`, and captured it
 three times. ncv has made no connection to an NX-OS R3. ncv's capture fails at connect, with
-nothing sent, when R3's console shows a first-boot setup dialog (NX-OS POAP, its admin-password
-prompt, the IOS setup dialog), a loader or ROMMON prompt, or NX-OS's boot-mode prompt: Unicon
+nothing sent at the prompt, when R3's console shows a first-boot setup dialog (NX-OS POAP, its
+admin-password prompt, the IOS setup dialog), a loader or ROMMON prompt, or NX-OS's boot-mode prompt: Unicon
 would otherwise answer the dialog or boot the device during a capture. `docs/LIVE.md`, "Collection behavior",
 lists every such prompt with its message.
 
@@ -1023,8 +1023,10 @@ Assumptions the attempts had to check, each with how it fails and what 2026-11-2
   `lab capture failed for R3 during connect: device is at a first-boot setup dialog; ncv will not answer it`,
   and one left at a loader or boot-mode prompt fails it with a message that names that prompt.
   The R3 entry sets no `SENDLINE_AFTER_CRED`, so a prompt already on the screen gets nothing
-  after the CML password; a console that prints nothing still gets the one return Unicon
-  presses to see a prompt. For IOSv the path worked: ncv connected to R3's console with the CML
+  after the CML password; a console that prints nothing still gets Unicon's return about 1.5
+  seconds after the console server's escape line, and more until it prints something
+  (`docs/LIVE.md`, "What the guard does not stop"). For IOSv the path worked: ncv connected to
+  R3's console with the CML
   login alone and captured it three times with no connect error. For the Catalyst 8000V on
   2026-12-19 it worked too, with `os: iosxe`: R3's console showed `R3>` at the first connect,
   `enable` gave `R3#` with no password prompt, and at the second and third connects it was

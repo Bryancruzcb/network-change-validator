@@ -197,6 +197,22 @@ def test_each_ncv_connect_typed_enable_twice_and_show_install_summary_first(extr
     assert not any(MASKED in extracts[name] for name in names)
 
 
+def test_each_console_showed_one_prompt_after_the_escape_line_and_unicon_went_on_in_3_seconds(extracts):
+    """docs/LIVE.md reads from this that the consoles were most likely silent until Unicon pressed
+    return, as a stand-in is that prints nothing before one."""
+    connect = re.compile(
+        r"^(\S+ \S+): %UNICON-INFO: connection to (R\d)\n"
+        r"Connecting to console for \2\nConnected to CML terminalserver\.\n"
+        r"Escape character is '\^\]'\.\n\2[>#]\n"
+        r"(\S+ \S+): %UNICON-INFO: ",
+        re.MULTILINE,
+    )
+    for name, text in extracts.items():
+        ((start, _, went_on),) = connect.findall(text)
+        started, ended = (datetime.strptime(when, "%Y-%m-%d %H:%M:%S,%f") for when in (start, went_on))
+        assert 2.9 < (ended - started).total_seconds() < 3.1, name
+
+
 def test_21_of_the_sessions_23_connects_found_enable_mode_and_one_was_asked(extracts, steps):
     session = _files(steps, "labctl.py") + _files(steps, "ncv")
     user_mode = [name for name in session if _first_prompt(extracts[name]).endswith(">")]
