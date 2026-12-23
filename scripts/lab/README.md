@@ -1560,6 +1560,15 @@ the exit trap on the lab yet. The script itself was run on copies of the transcr
 2026-12-22: it kept the six of that day's starts and left out the eleven others that were newer
 than the start time it was given.
 
+On 2026-12-22 a whole `run-session.sh enable-retry` also ran offline. R1 and R2 were stand-in
+consoles (`tests/ios_console.py`) behind a made-up `ssh`, and the CML login check was a stand-in
+too; `labctl.py`, Unicon 26.8, and the exit trap were the real ones. It took 109 s and exited 0,
+and the trap kept three extracts: the enable check's R1 and R2, and the one transcript
+`enable-retry` wrote for all its connects. In a second run the stand-in was made to take a made-up
+answer: `enable-retry` printed `R2: sending the made-up passwords did not go as expected
+(SubCommandFailure); stopping, with one more connect in 60 s`, got back in, and the session exited
+3. That is a rehearsal of the scripts, not a lab run.
+
 ## Publishing a run
 
 Publish a run in these steps. The 2026-11-21 runs were published this way, except that their
