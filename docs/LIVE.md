@@ -136,7 +136,7 @@ The first real run followed this runbook with a few differences worth knowing:
   addresses did not answer over the VPN, while the CML controller did. The routers were
   reached through the CML console server with
   [testbeds/cml-console.yaml.example](../testbeds/cml-console.yaml.example). The 2026-11-21,
-  2026-12-19, and 2026-12-20 probes, below, recorded what the management addresses did.
+  2026-12-19, 2026-12-20, and 2026-12-22 probes, below, recorded what the management addresses did.
 - `default-lab` runs static routes and neither OSPF nor BGP, so the first run captured
   `--features routing,interface`. For the adjacency check, a second run set up OSPF area 0
   on the R1-R2 link with pinned router IDs and captured `--features ospf,routing,interface`.
@@ -304,14 +304,38 @@ The first real run followed this runbook with a few differences worth knowing:
     not at a password prompt, and Unicon's own connect met the same three prompts. The third
     start, about 20 minutes after the second, went the same way.
   - Not shown: a start right after a refusal whose password is accepted, since no start that
-    day had its password accepted; a retry sooner than about 46 s after a refusal; and
-    anything on R3, on IOSv, or on NX-OS.
-- The r3-ssh run has not run. It is prepared to capture R3, a Catalyst 8000V that the lab scripts
-  build with SSH on, once through the console server and once over SSH, and to compare the two
-  ([scripts/lab](../scripts/lab/README.md)).
-- The link-stop run has not run. It is prepared to stop the R1-R3 link through the CML API, with no
-  command on any router. Cisco's CML 2.7 page on IOL nodes says that a stopped link does not take the
-  interface down, so the run predicts lost adjacencies and routes and no interface that is down.
+    day had its password accepted; a retry sooner than about 46 s after a refusal, which R2 met
+    on 2026-12-22 (below); and anything on R3, on IOSv, or on NX-OS.
+- The eleventh, twelfth, and thirteenth runs, on 2026-12-22, used a new reservation
+  (`fixtures/lab-2026-12-22/SOURCE.md`). One session made all three, and read R3 over SSH. What
+  that day showed:
+  - The session that made the published captures, `run-session.sh probe admin-state
+    second-platform:cat8000v r3-ssh link-stop remove-r3 reset enable-retry`, ran from 23:07:56 to
+    23:33:58 (Pacific time, from the collector's clock). Every step exited 0, and every finding,
+    note, and reason came as predicted.
+  - The probe read what it read on 2026-12-20: port 22 refused, port 23 open, both pings answered,
+    SSH disabled with no host keys, R1 Ethernet0/3 free, and the same three R3 images.
+  - The admin-state run was the first with a tunnel. R1's image took the five lines, and
+    Tunnel100, a GRE tunnel with no end on R2, came up with its line protocol up. After the
+    `shutdown` on R1 Ethernet0/1 took its route to its destination, the first poll read its line
+    protocol down. The report marked Ethernet0/1 as administratively down and Tunnel100 as not.
+  - `cml_lab.py add-r3 cat8000v` created R3 with a management address and SSH (4096 MiB asked,
+    29899 MiB free). Its poll read STARTED at 136 s and BOOTED at 151 s, and its console log held
+    12896 characters besides whitespace, the boot line among them. It linked R3's management
+    interface to the lab's `unmanaged-switch-0`, and printed CML's packet counts for the R1-R3 link
+    for the first time.
+  - `ncv` captured R3 through the console server and then over SSH to 10.10.20.190, its first
+    capture over SSH. The two hold the same data. R3's prompt was `R3#` right after the login, and
+    `enable` asked for nothing.
+  - `cml_lab.py stop-r3-link` stopped the R1-R3 link, and CML gave the link's state as `STOPPED`.
+    At the polls 7 s and 13 s later R1 had lost its OSPF neighbor and then its BGP peer. Both ends
+    of the link still read `up`, so no interface rule gave a finding. Cisco's CML 2.7 page says that
+    of IOL interfaces. Here R3's end, on a Catalyst 8000V, stayed up too. That is one link and one
+    run. No capture holds a failed link yet.
+  - `labctl.py enable-retry` had R2 refuse made-up enable passwords and timed the right one after
+    each refusal. `scripts/lab/README.md` has its lines, under "What a retry soon after a refusal
+    meets".
+  - A short session at 23:49 ran `probe admin-state` again. "Collection behavior" below says why.
 - The scripts that drove the runs, and the sanitizer that prepared their evidence for
   publishing, are in [scripts/lab](../scripts/lab/README.md).
 - The always-on run has not run. It is prepared to capture one of Cisco's always-on DevNet sandboxes
@@ -338,7 +362,8 @@ timeout and the boot lines were read that day from the probe's saved copy of the
 definitions; `cml_lab.py inspect` now prints both on each node definition's line, so the
 probe's log holds them. CML's lab events were not read, so the two poll times are all that dates that
 BOOTED. On 2026-12-20 the poll read another Catalyst 8000V R3 STARTED at 121 s and BOOTED at
-136 s, and its console log held the same boot line. That is two boots of one image.
+136 s, and on 2026-12-22 a third one STARTED at 136 s and BOOTED at 151 s. Each console log held the
+same boot line. That is three boots of one image.
 
 Two GET calls of the CML 2.7.2 API show what a node has done:
 
@@ -377,20 +402,22 @@ and looks for the node definition's boot lines (the `boot` section of `/node_def
   that is known, and goes on. An HTTP 404, which CML's API description gives for a console with
   no log, is one of these, so a node that printed nothing at all may pass.
 
-It does not wait for a boot line. Once the link is STARTED it also makes the statistics call,
-again every 15 s until a packet is counted and for at most 60 s, and prints one line with the
-link's packet counts. That line never stops it: that `readpackets` counts what R1 sent and
-`writepackets` what R3 sent is inferred from the stuck NX-OS R3 above alone, and `add-r3` has not
-made that call to a real CML yet. A new R3 that passes ends with `R3 is BOOTED and linked to R1 Ethernet0/3`, BOOTED being CML's state.
-`scripts/lab/README.md` has its exact messages. On 2026-12-19 `add-r3` made the console log call
-once, on CML 2.7.2, and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's
-console log. It printed no character count beside a boot line then. On 2026-12-20 it printed
-one: a Catalyst 8000V R3's console log held 11670 characters besides whitespace when CML said
-BOOTED, the boot line among them. That is one count from one boot. Still UNVERIFIED on a real
-CML: the refusal below 100 characters, the 404 case, and the branches for a log with no boot
-line or one that cannot be read. The 100-character limit rests
-on the one stuck node whose console log was read, whose consoles held 12 each, and on an
-assumption that a booting Cisco image prints far more than that.
+It does not wait for a boot line. Once the link is STARTED it also makes the statistics call, again
+every 15 s until a packet is counted and for at most 60 s, and prints one line with the link's
+packet counts. That line never stops it: that `readpackets` counts what R1 sent and `writepackets`
+what R3 sent is inferred from two samples, each with one end silent. The stuck NX-OS R3 above had
+sent nothing. On 2026-12-22, the first time `add-r3` made the call, it read `writepackets` 8 and
+`readpackets` 0 while R1's end of the link was still shut. A new R3 that passes ends with `R3 is
+BOOTED and linked to R1 Ethernet0/3`, BOOTED being CML's state. `scripts/lab/README.md` has its
+exact messages. On 2026-12-19 `add-r3` made the console log call once, on CML 2.7.2, and found the
+boot line `Press RETURN to get started!` in a Catalyst 8000V R3's console log. It printed no
+character count beside a boot line then. On 2026-12-20 and 2026-12-22 it printed one: a Catalyst
+8000V R3's console log held 11670 and then 12896 characters besides whitespace when CML said BOOTED,
+the boot line among them. That is two counts from two boots. Still UNVERIFIED on a real CML: the
+refusal below 100 characters, the 404 case, and the branches for a log with no boot line or one that
+cannot be read. The 100-character limit rests on the one stuck node whose console log was read,
+whose consoles held 12 each, and on an assumption that a booting Cisco image prints far more than
+that.
 
 ### After a real run
 
@@ -466,8 +493,12 @@ does not refuse those healthy routers. No router was at a loader, boot-mode, fir
 configuration prompt, so the refusals are still checked offline only. R3's console showed
 `R3>` at the first connect, and `enable` gave `R3#` with no password prompt, since the day-0
 configuration sets no enable secret; at the second and third connects the console was already
-at `R3#`. No first-boot dialog appeared. `ncv` has not reached an NX-OS console; one ad-hoc
-read-only connection to the NX-OS R3's console got an empty buffer.
+at `R3#`. No first-boot dialog appeared. On 2026-12-22 the guard ran on 29 more connects to R1, R2,
+and a Catalyst 8000V R3, 23 in the session whose captures are published, one of those over SSH, and 6
+in a short one after it. It refused none, and again no router was at a prompt it refuses. The nine
+connects of 2026-12-20 are not counted here, since that session's transcripts are gone and nobody read
+them. `ncv` has not reached an NX-OS console; one ad-hoc read-only connection to the NX-OS R3's
+console got an empty buffer.
 
 The question rows (first boot, new password, and the three NX-OS questions) are wider than the
 statements Unicon's own connect dialog uses for the same prompts, find their words anywhere in
@@ -562,7 +593,8 @@ recorded before 2026-12-19 (R1 and R2, IOL IOS XE 17.15) connected without this 
 their connects also sent that return and show command. The 2026-12-19 captures were the first
 with it on real devices. Extracts of that session's console transcripts are in
 `fixtures/lab-2026-12-19/console-extracts` (`run-session.sh` now also keeps masked extracts of its
-session's transcripts, in `output/lab/session-<stamp>-unicon`): none of the nine `ncv` connects
+session's transcripts, in `output/lab/session-<stamp>-unicon`, and three of the 2026-12-22 session's
+are in `fixtures/lab-2026-12-22/console-extracts`): none of the nine `ncv` connects
 holds `show version | include operating mode`, while the connects `labctl.py` made in the same
 session, which do not pass the argument, each ran it.
 
@@ -581,6 +613,16 @@ whose output matches no row of the guard, nothing changes.
 checks that nothing is typed. It also connects to a stand-in console that shows a ROMMON prompt,
 and to one that shows the POAP question, once Unicon is at that step, and to a healthy one that
 shows nothing until it gets a return.
+
+Real routers have met this setting at a healthy console only. On 2026-12-22, from 23:49 to 23:55
+Pacific time, a short session ran `probe admin-state` at `7f8dc2c`, the first start on real routers
+with the patterns added. `ncv` made six console connects in it, to R1 and R2 for each of three
+captures. Each showed one prompt after the escape line, and Unicon went on 3.0 to 3.3 seconds after
+it started `ssh`. In the session an hour earlier, without the added patterns, `ncv`'s 22 console
+connects took 3.0 to 3.2 seconds. So a healthy console connected as before. No router was at a
+guarded prompt, so the held return itself has met no device. The run gave the three findings, the
+note, and the two reasons of the published one, and its captures are not published. These times were
+measured on the two sessions' masked extracts, of which three are published.
 
 Unicon searches all the output with that setting, and not the last line alone. So it also holds
 the return at a ROMMON prompt, or a mode prompt such as `R1(config)#`, with a blank line below it,
@@ -618,15 +660,20 @@ What the guard does not stop:
 
   `ncv` does not refuse a silent console instead, because a healthy router's console can need that
   return. In each of the 29 console extracts of 2026-12-19 the router showed one prompt after the
-  escape line, and Unicon went on 3.0 seconds after it started `ssh`. A stand-in that prints
-  nothing until a return behaves the same way, so those consoles were most likely silent until
-  Unicon's return. The extracts do not show the return itself. CML's `Connected` line most likely
-  came in the same read as its escape line each time, since a stand-in that got its return at the
-  `Connected` line was connected in under half a second. So on that path a device that sits
-  quietly at a guarded prompt gets one return before `ncv` refuses it. At a question that shows a
-  default in brackets, a bare return takes that default; at a loader, boot-mode, or password
-  prompt it is an empty line. That is how those prompts read, not something measured on a real
-  device.
+  escape line, and Unicon went on 3.0 seconds after it started `ssh`. Of the 59 console connects of
+  the session published for 2026-12-22, 57 did the same, in 3.0 to 3.2 seconds, and the other two
+  met a password prompt left open (below). A stand-in that prints nothing until a return behaves the
+  same way, so those consoles were most likely silent until Unicon's return. The extracts do not
+  show the return itself. CML's `Connected` line most likely came in the same read as its escape
+  line each time, since a stand-in that got its return at the `Connected` line was connected in
+  under half a second. So on that path a device that sits quietly at a guarded prompt gets one
+  return before `ncv` refuses it. At a question that shows a default in brackets, a bare return
+  takes that default; at a loader, boot-mode, or password prompt it is an empty line. That is how
+  those prompts read. For one of them a real router has shown as much: on 2026-12-22 `labctl.py`
+  left R2's console at its third `Password:` prompt after `enable`, and a connect to it, which sent
+  nothing else, was followed by `% Bad passwords` and the user prompt. That is what an empty answer
+  gives. It happened twice, on one router on one evening. A loader prompt, a boot-mode prompt, and a
+  question with a default have not been met on a real device.
 
   No example testbed sets Unicon's `SENDLINE_AFTER_CRED`, which presses return right after a
   password, before Unicon has read what the device shows: on the mock devices that return reached
@@ -639,23 +686,23 @@ What the guard does not stop:
   switch at `loader >` whose testbed says `iosxe` is not refused: the IOS XE plugin has no
   loader state, so nothing takes the prompt, and on a mock device its prompt recovery typed a
   return, Ctrl-^, and Ctrl-C there, no `boot`, before the connect failed.
-- **Modes Unicon leaves on its way to enable.** The rows above refuse the modes of three
-  plugins, read from Unicon 26.8: `nxos` (checked as platform `n9k`), `iosxe`, and `ios`. A
-  platform plugin that adds states of its own, and any other `os`, is not covered. Unicon
-  still moves a device from user mode to enable with `enable`. On the IOS XE mock device a
-  connect at `Router>` or at `Router#` typed `enable` twice and `show install summary`, and
-  nothing else. The 2026-12-19 connects to real IOS XE routers typed the same before the
-  capture's own commands. IOL does not have `show install summary`: R1 and R2 answered
-  `% Invalid input detected`, Unicon logged `Could not learn the os version`, and the connect
-  went on. The Catalyst 8000V answered the command. A mode whose prompt is not on the screen
-  gets the return described in the first item before the guard sees it; in a macro or a certificate prompt that return would
-  be an empty line of input, which is how those prompts read and was not measured. A console
-  that says `Standby console disabled` is not refused by name: Unicon has no way out of that
-  state, typed nothing at it on a stand-in mock device, and the capture fails with Unicon's
-  own `failed to connect`. Connecting with `mit=True` and then allowing
-  only enable and user mode was measured and is not used: with it Unicon still typed `end`
-  at a configuration prompt on all three plugins, with hostname learning on or off, and its
-  IOS XE plugin still typed `enable` and the operating-mode command.
+- **Modes Unicon leaves on its way to enable.** The rows above refuse the modes of three plugins,
+  read from Unicon 26.8: `nxos` (checked as platform `n9k`), `iosxe`, and `ios`. A platform plugin
+  that adds states of its own, and any other `os`, is not covered. Unicon still moves a device from
+  user mode to enable with `enable`. On the IOS XE mock device a connect at `Router>` or at
+  `Router#` typed `enable` twice and `show install summary`, and nothing else. The 2026-12-19
+  connects to real IOS XE routers typed the same before the capture's own commands, and so did the
+  two of 2026-12-22 whose extracts are published, to a Catalyst 8000V over the console and over SSH.
+  IOL does not have `show install summary`: R1 and R2 answered `% Invalid input detected`, Unicon
+  logged `Could not learn the os version`, and the connect went on. The Catalyst 8000V answered the
+  command. A mode whose prompt is not on the screen gets the return described in the first item
+  before the guard sees it; in a macro or a certificate prompt that return would be an empty line of
+  input, which is how those prompts read and was not measured. A console that says `Standby console
+  disabled` is not refused by name: Unicon has no way out of that state, typed nothing at it on a
+  stand-in mock device, and the capture fails with Unicon's own `failed to connect`. Connecting with
+  `mit=True` and then allowing only enable and user mode was measured and is not used: with it
+  Unicon still typed `end` at a configuration prompt on all three plugins, with hostname learning on
+  or off, and its IOS XE plugin still typed `enable` and the operating-mode command.
 
 Device plugins and testbeds are trusted executable dependencies: this is not a security
 boundary against arbitrary custom plugins.
@@ -695,12 +742,16 @@ parser, and in `show interface` on NX-OS.
 
 This was read in Genie 26.8's source, and its parsers were run on status lines made up in
 `tests/test_normalize.py`.
-No recorded run holds the field yet: `ncv` began to store it after the last one.
-A capture made before that has no `enabled` and loads as before. The policy details in the
-root README say how a `V_OPER` reason reads it.
-The admin-state run has not run. It is prepared to put both values in one capture of R1, `false` on an
-interface the operator shuts and `true` on a tunnel that loses its route to its destination
-([scripts/lab](../scripts/lab/README.md)).
+
+The captures of 2026-12-22 are the first published ones that hold the field. In them `enabled` is
+`false` on exactly the interfaces whose running config holds `shutdown`, and every one of those
+reads `down`. That is IOS XE 17.15 on IOL and on a Catalyst 8000V. None holds `null`, and no
+interface was deleted. A capture made before the field was added has no `enabled` and loads as
+before. The policy details in the root README say how a `V_OPER` reason reads it.
+
+The admin-state run of that day has both values on interfaces that went down in one capture of R1:
+`false` on Ethernet0/1, which the operator shut, and `true` on Tunnel100, a GRE tunnel that lost its
+route to its destination. Both ends of the link that CML stopped read `up` and `true`.
 
 `SOURCE.json` also says, under `captured`, when each device was read. The times here are made up:
 
@@ -721,38 +772,35 @@ collector's clock set back during a capture can give an `end` before its `start`
 `! Last configuration change at` line is the router's own clock, so setting it beside these times
 compares two clocks. The lab run scripts' `== HH:MM:SS` log lines are the collector's clock too,
 in local time.
-No recorded run holds these times yet: they are checked with fake devices, with saved SR Linux
-answers, and with a clock passed in by the test. One rehearsal of the SR Linux lab wrote them, which
-is development. Older captures have no `captured` and load as before. `ncv diff` does not read
-`SOURCE.json`.
 
-The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link
-they are seen on (`interfaces.<link>.neighbors.<router id>`), with Genie's interface,
-virtual link, or sham link name as the key; that shape was prepared from Genie 26.8's Ops
-model and its shipped test data for IOS XE, IOS, NX-OS, and IOS XR. The 2026-12-19 and
-2026-12-20 captures are the only ones in it, with the same neighbors, IOS XE on IOL and on a
-Catalyst 8000V, and there each neighbor sits on
-exactly one link, all in area 0. One router id on two links, virtual and sham links, and IOS
-15.9 or NX-OS in that shape are still test data only. So one router id on two links is two
-records. There is no VRF, instance, or area level,
-which leaves two rare cases: a virtual link repeated across VRFs or instances aborts the
-capture as ambiguous, and two sham links with the same name in two VRFs would share one key
-(the capture aborts if both list the same router id, and their records are filed under one
-name if not). A multi-area adjacency (one interface in two areas) is untested:
-Genie ships no such data. BGP neighbors are keyed by VRF
-(`vrfs.<vrf>.neighbors.<address>`); that shape was prepared from Genie 26.8's Ops
-model and its shipped test data. The 2026-11-21 iBGP capture was the first in that layout,
-the bgp-vrf capture the first with peers in two VRFs (vrf NCV beside the default, on IOS XE),
-and the 2026-11-21 second-platform capture wrote it for IOSv too, as the 2026-12-19 and
-2026-12-20 ones did for a Catalyst 8000V. In it, an
-intent adjacency that names no `vrf` is checked in the default VRF, as routes are; in
-older flat snapshots it matches the address whatever VRF its record names. A real
-router image may require adapter adjustments backed by sanitized evidence and offline
-regression tests. Classic IOS 15.9 on IOSv needed none: Genie's output for it normalized
-into the same snapshot layout as IOS XE. Nor did IOS XE 17.15 on a Catalyst 8000V, read by
-the same `iosxe` plugin as R1 and R2.
-Live-capture tests use mocks; `tests/test_lab_evidence.py` replays sanitized
-captures from real CML sessions.
+The captures of 2026-12-22 are the first published ones that hold these times. In them a device took
+9 to 33 seconds to read, the next one began about 10 seconds after it, and each run's change fell
+between the last router of `pre` and the first of `post` (`fixtures/lab-2026-12-22/SOURCE.md`). The
+tests also use fake devices, saved SR Linux answers, and a clock passed in by the test. Older
+captures have no `captured` and load as before. `ncv diff` does not read `SOURCE.json`.
+
+The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link they are
+seen on (`interfaces.<link>.neighbors.<router id>`), with Genie's interface, virtual link, or sham
+link name as the key; that shape was prepared from Genie 26.8's Ops model and its shipped test data
+for IOS XE, IOS, NX-OS, and IOS XR. The published captures in it are the ones from 2026-12-19 on
+that hold OSPF, with the same neighbors, IOS XE on IOL and on a Catalyst 8000V, and there each
+neighbor sits on exactly one link, all in area 0. One router id on two links, virtual and sham
+links, and IOS 15.9 or NX-OS in that shape are still test data only. So one router id on two links
+is two records. There is no VRF, instance, or area level, which leaves two rare cases: a virtual
+link repeated across VRFs or instances aborts the capture as ambiguous, and two sham links with the
+same name in two VRFs would share one key (the capture aborts if both list the same router id, and
+their records are filed under one name if not). A multi-area adjacency (one interface in two areas)
+is untested: Genie ships no such data. BGP neighbors are keyed by VRF
+(`vrfs.<vrf>.neighbors.<address>`); that shape was prepared from Genie 26.8's Ops model and its
+shipped test data. The 2026-11-21 iBGP capture was the first in that layout, the bgp-vrf capture the
+first with peers in two VRFs (vrf NCV beside the default, on IOS XE), and the 2026-11-21
+second-platform capture wrote it for IOSv too, as the later ones did for a Catalyst 8000V. In it, an
+intent adjacency that names no `vrf` is checked in the default VRF, as routes are; in older flat
+snapshots it matches the address whatever VRF its record names. A real router image may require
+adapter adjustments backed by sanitized evidence and offline regression tests. Classic IOS 15.9 on
+IOSv needed none: Genie's output for it normalized into the same snapshot layout as IOS XE. Nor did
+IOS XE 17.15 on a Catalyst 8000V, read by the same `iosxe` plugin as R1 and R2. Live-capture tests
+use mocks; `tests/test_lab_evidence.py` replays sanitized captures from real CML sessions.
 
 ## Nokia SR Linux
 

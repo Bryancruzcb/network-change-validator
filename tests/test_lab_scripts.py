@@ -3833,24 +3833,11 @@ def _assert_the_sweep_finds(root, name, caveats):
         assert all(pattern.search(line) for line in holding), caveat
 
 
-# Where the repository says that no recorded run has shown the two endings of a V_OPER reason that
-# read `enabled`, and that none holds the capture times in SOURCE.json. The next recorded run, of
-# either collector, makes both sentences in docs/LIVE.md false. The others wait for a V_OPER from a
-# recorded capture that holds the field.
-NOT_YET_CAPTURED = {
-    "docs/LIVE.md": [
-        "No recorded run holds the field yet",
-        "No recorded run holds these times yet",
-    ],
-    "scripts/lab/srlinux/README.md": ["No recorded run has shown either ending yet."],
-}
-
-
 # Where the repository says that no capture holds a failed link: each interface that went down in one was
 # shut, or is a tunnel that lost its route to its destination. The first published capture of one makes
 # each of these false.
 FAILED_LINK_CAVEATS = {
-    name: ["No capture holds a failed link yet"] for name in ("README.md", "docs/EXPLAIN.md")
+    name: ["No capture holds a failed link yet"] for name in ("README.md", "docs/EXPLAIN.md", "docs/LIVE.md")
 }
 
 
@@ -3866,7 +3853,6 @@ LINK_STOP_CAVEATS = {
     "scripts/lab/run-session.sh": ["remove-r3. Optional. It has not run in a lab"],
     "scripts/lab/cml_lab.py": ["UNVERIFIED on a real CML: the stop"],
     "scripts/lab/README.md": ["The link-stop run has not run", "This is one start with one login. It has"],
-    "docs/LIVE.md": ["The link-stop run has not run"],
 }
 
 
@@ -3881,7 +3867,6 @@ R3_SSH_CAVEATS = {
     "scripts/lab/run-session.sh": ["captures over SSH. It has not run in a lab"],
     "scripts/lab/cml_lab.py": ["None of this has run on a device or a real CML", "UNVERIFIED on a device"],
     "scripts/lab/README.md": ["The r3-ssh run has not run"],
-    "docs/LIVE.md": ["The r3-ssh run has not run"],
     "testbeds/r3-ssh.yaml": ["This file has not run against a device, only against a made-up ssh."],
 }
 
@@ -3898,16 +3883,9 @@ ADMIN_STATE_CAVEATS = {
     "scripts/lab/labctl.py": ["This has not run on a device."],
     "scripts/lab/run-session.sh": ["run-admin-state.sh: it has not run in a lab"],
     "scripts/lab/README.md": ["The admin-state run has not run"],
-    "docs/LIVE.md": ["The admin-state run has not run"],
 }
 
 
 @pytest.mark.parametrize("name", sorted(ADMIN_STATE_CAVEATS))
 def test_the_sweep_finds_each_sentence_the_first_admin_state_run_makes_false(root, name):
     _assert_the_sweep_finds(root, name, ADMIN_STATE_CAVEATS[name])
-
-
-@pytest.mark.parametrize("name", sorted(NOT_YET_CAPTURED))
-def test_the_sweep_finds_each_sentence_that_waits_for_the_admin_state_or_the_capture_times(root, name):
-    """The same check for the two facts a capture began to hold after the 2026-12-20 run."""
-    _assert_the_sweep_finds(root, name, NOT_YET_CAPTURED[name])

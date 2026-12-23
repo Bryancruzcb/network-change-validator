@@ -74,10 +74,11 @@ its connected route and gives its own `V_OPER`.
 The two `V_OPER` reasons should end differently, because each capture holds the port's admin state.
 srl1's port was disabled, so its reason ends "; the post snapshot marks it administratively down or
 deleted". srl2's port only lost its link, so its reason ends "; the post snapshot does not mark it
-administratively down". No recorded run has shown either ending yet. The expect file gives both
-reasons word for word, in two `WHY` lines, so the script checks them. On a match the log holds
-`2 reasons, word for word as predicted`, and the reasons themselves are in the change report. When one
-differs, the log holds it in `missing: WHY` and `unexpected: WHY` lines, and the run exits 3.
+administratively down". The admin-state run of 2026-12-22 showed both on a Cisco router
+(`fixtures/lab-2026-12-22`). The expect file gives both reasons word for word, in two `WHY` lines, so
+the script checks them. On a match the log holds `2 reasons, word for word as predicted`, and the
+reasons themselves are in the change report. When one differs, the log holds it in `missing: WHY` and
+`unexpected: WHY` lines, and the run exits 3.
 
 The two `WHY` lines are what `ncv` gave for the answers saved in `tests/data/srlinux-26.7.2`, which
 are development data. They were added after the fourth rehearsal, so no rehearsal was checked against

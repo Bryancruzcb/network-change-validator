@@ -225,7 +225,8 @@ A short session followed, from 23:49 to 23:55 PT: `bash scripts/lab/run-session.
 `7f8dc2c`. That commit holds PR #53, which changes how `ncv` connects through a console server, and this
 was its first start on real routers. The admin-state run gave the same three findings, the same note, and
 the same two reasons, with exits 0, 1, and 0. Its captures are not published and it is not counted as a
-run here: it repeated a run an hour old, and its result was known.
+run here: it repeated a run an hour old, and its result was known. What it showed of the connect is in
+`docs/LIVE.md`, under "Collection behavior".
 
 ## The console extracts
 
