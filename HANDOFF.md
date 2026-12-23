@@ -1,9 +1,9 @@
 # Handoff
 
 Working notes for whoever picks this up next, human or AI. Everything described here is on `main`.
-"Start here" is the short version. "Current state" has one bullet for each pull request, "What
-landed" has the full note of each, "Invariants" says what must not change, and "Open" says what is
-not known.
+"Start here" is the short version. "Current state" has one bullet for each pull request from #16
+on, "What landed" has the full notes, "Invariants" says what must not change, and "Open" says what
+is not known.
 
 ## Start here (2026-12-23)
 
@@ -39,7 +39,8 @@ reservation of the CML sandbox is over: on 2026-12-24 at 19:11 PT, or earlier if
 3. After exit 1, start from what the run kept: the masked raw answers in
    `output/lab/always-on-<os>-<stamp>-raw` and the masked login in the folder that ends in `-unicon`.
 4. Either way, correct the sentences the run made false. `CAVEATS` in `tests/test_always_on.py`
-   lists the ones that say it has not run, and `scripts/lab/sweep.sh` finds them.
+   lists the ones that say it has not run, and `scripts/lab/sweep.sh` finds them. The sweep leaves
+   this file out, so search it by hand for `has not run` and `always-on`.
 5. After that nothing is owed. "Open" lists limits to know about, not work somebody waits for. The
    file ends with ideas that nobody has asked for. Ask Bryan before building one.
 
@@ -58,7 +59,7 @@ The rest of this section is for whoever does the work.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
   fast-forward `main` to it. PRs #13 to #59 went in this way (#54 was closed unmerged), so their
   hashes match on `main`.
-- The ten ideas under "Looked at and left", at the end of "Open", stay out.
+- The ten ideas under "Looked at and left", near the end of "Open", stay out.
 - OSPF DR and BDR roles and TCP connections stay out of the comparison (step 7 of "The steps so
   far").
 - The second brand is Nokia SR Linux, and the README's demo is a silent animation drawn from the
@@ -74,10 +75,10 @@ The rest of this section is for whoever does the work.
   before a session. `%USERPROFILE%\network-change-validator` is a stale clone at PR #12; do not use
   it.
 - Leftovers that may be deleted: the test clones in WSL under `~/ncv-wt`, one for each branch of
-  step 14, the older one at `~/ncv-verify`, and the worktrees in
-  `%USERPROFILE%\git\ncv-worktrees`. Two of the clones, `srlinux` and `srl-state`, hold captures of
-  SR Linux rehearsals, which are development data and not evidence. Nothing in `main` reads any of
-  these.
+  step 14, the older one at `~/ncv-verify`, the worktrees in `%USERPROFILE%\git\ncv-worktrees`, and
+  any local `wip/` or `try/` branch left in the Windows clone. Two of the WSL clones, `srlinux` and
+  `srl-state`, hold captures of SR Linux rehearsals, which are development data and not evidence.
+  Nothing in `main` reads any of these.
 - Testing a branch in WSL without touching the lab clone: make a second clone with
   `git clone ~/network-change-validator <folder>` and
   `ln -s ~/network-change-validator/.venv <folder>/.venv`. For each check, in that clone:
@@ -228,8 +229,8 @@ run. Until PR #39, Opus built at high effort.
   before any login when its intent or expect file is missing, and prints two things the
   2026-12-19 note had to read by hand: the console's character count beside a boot line, and
   each node definition's boot timeout and boot lines. Checked offline and on Unicon's mock
-  devices only. It went in as a fast-forward. See "PR #28, a refused enable password said
-  plainly".
+  devices only then. The password check and the count have met the lab since (PRs #36 and #39). It
+  went in as a fast-forward. See "PR #28, a refused enable password said plainly".
 - PR #29 adds an interface status rule. An intent's interface rule may say `oper_status: up` or
   `oper_status: down`, and a post capture that disagrees gives a `V_OPER` finding. No recorded
   intent named it then, so no published lab finding changed. The demo intent names it, and the demo
@@ -4107,10 +4108,10 @@ or not shown, so that no page claims more.
   too. See "PR #39, a refused enable password on real routers" and "PR #58, the 2026-12-22 evidence".
 - **SR Linux has one recorded run** (`src/ncv/srlinux.py`): one version, 26.7.2, in two containers, one
   change, and a prediction that was not blind. SR Linux answers an empty object for a path that
-  matches nothing, and the collector does not look at the version, so a path renamed in another release
-  could read as a lost neighbor. In 17 disable-and-enable changes of a port, one stray packet with an
-  error came, and its cause is not known, so the intent allows 10. Not seen on a device: see "PR #59,
-  the first recorded SR Linux run".
+  matches nothing. The collector stores the version it reads and does not check it, so a path renamed
+  in another release could read as a lost neighbor. In 17 disable-and-enable changes of a port, one
+  stray packet with an error came, and its cause is not known, so the intent allows 10. Not seen on a
+  device: see "PR #59, the first recorded SR Linux run".
 - **The change check has run on this repository only** (`docs/CHANGE-CHECK.md`): on GitHub it has
   passed a folder, said it had nothing to check, and failed two folders made to fail. Not tried: a call
   from another repository, and a pull request from a fork.
@@ -4286,6 +4287,10 @@ Looked at and left, each for its reason:
 - The second reading extended from the `V_OPER` rows to every reason form. It would be a
   second implementation of every policy, and the 17 pinned wordings with hostile values
   already hold the reasons. From PR #35's reviews.
+
+The list is as it was written on 2026-12-21. One reason in it has aged: since PR #46 the 2026-12-20
+run's own `report.json` equals the published one only once `why_parts` is taken out, and that
+`SOURCE.md` says so. A new key would still change every published `report.json`.
 
 Ideas nobody has asked for, the best of what the reviews of PRs #41 to #59 left. None is owed:
 
