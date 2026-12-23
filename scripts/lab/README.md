@@ -1446,8 +1446,8 @@ What makes it another kind of run:
 It exits 0 when it ran to the end, 1 when it stopped early, 2 when it could not start, and 4 when the
 port does not answer. The testbeds, `testbeds/always-on-nxos.yaml` and `testbeds/always-on-iosxe.yaml`,
 are committed and hold no address. `tests/test_always_on.py` runs the whole of it with real Unicon and
-Genie against a made-up `ssh` that answers with Genie's sample text for NX-OS. That rehearses the
-scripts and says nothing of a sandbox.
+Genie against a made-up `ssh` that answers with Genie's sample text, once as an NX-OS device and once
+as an IOS XE one. That rehearses the scripts and says nothing of a sandbox.
 
 On NX-OS `compare_captures.py` should always report a config line or two, since a running config there
 starts, in Cisco's samples, with comment lines that hold the time it was printed. The notes in ncv's

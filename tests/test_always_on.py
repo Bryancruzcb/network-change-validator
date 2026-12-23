@@ -3,9 +3,9 @@
 No sandbox was contacted for any of this, so these tests show what the scripts do and nothing about
 an NX-OS or IOS XE device. scripts/lab/raw_learn.py runs on a fake device (tests/conftest.py's lab, and
 no Genie), scripts/lab/intent_from_snapshot.py on every published pre capture, and the run script
-under bash with the tools that would reach a device replaced. Where the lab extra is installed, two
-more tests put real Unicon and Genie behind a made-up `ssh` (tests/ssh_device.py) whose answers are
-the sample text Genie ships for NX-OS. The sanitizer's rules for this run are in
+under bash with the tools that would reach a device replaced. Where the lab extra is installed, more
+tests put real Unicon and Genie behind a made-up `ssh` (tests/ssh_device.py) whose answers are the
+sample text Genie ships for NX-OS and for IOS XE. The sanitizer's rules for this run are in
 tests/test_lab_scripts.py. Bash is needed for the run script's tests, so Windows skips them.
 """
 
@@ -1096,6 +1096,14 @@ def test_the_whole_run_on_a_made_up_sandbox_only_reads_it(
         assert sandbox.password not in text and "made-up-user" not in text
     # the raw copy of the running config is masked; the captures are not, and are never published as they are
     assert not any("madeup$hash" in text or "AAAAmadeup" in text for text in kept["raw"])
+    # the copy the guide tells its reader to make first, and to read line by line
+    copy = tmp_path / "copy"
+    assert _load_script(root, "sanitize_capture.py").main(["", str(captures), str(copy)]) == 0
+    for stage in ("first", "second"):
+        config = json.loads((captures / stage / "config.json").read_text(encoding="utf-8"))[device]["running"]
+        copied = json.loads((copy / stage / "config.json").read_text(encoding="utf-8"))[device]["running"]
+        assert "madeup$hash" in config and "hostname " in copied
+        assert "madeup$hash" not in copied and "AAAAmadeup" not in copied
 
 
 @needs_genie
