@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# The admin-state run on the DevNet CML default-lab in one command. It is prepared and has not run:
-# its prediction is checked on published captures with a made-up tunnel added, and its steps with
-# stand-ins for the lab.
+# The admin-state run on the DevNet CML default-lab in one command. This is the run recorded in
+# fixtures/lab-2026-12-22/admin-state.
 #
 # Two interfaces of R1 are down in one capture for two reasons, and the run checks that ncv's report
 # tells them apart: the reason of a V_OPER finding ends with whether the post snapshot marks the
 # interface administratively down. One operator command gives both. R1 gets a GRE tunnel, Tunnel100,
 # from its Ethernet0/0 to 1.1.1.2, R2's address on the R1-R2 link. Then the run shuts R1 Ethernet0/1
-# and nothing else. Ethernet0/1 is down because the operator shut it. Tunnel100 should go down
-# because it lost its route to its destination, which was Ethernet0/1's connected route. The tunnel
-# is not a failed link: R2 has no end for it, and no packet crosses it.
+# and nothing else. Ethernet0/1 is down because the operator shut it. Tunnel100 goes down because it
+# lost its route to its destination, which was Ethernet0/1's connected route. The tunnel is not a
+# failed link: R2 has no end for it, and no packet crosses it. The recorded run gave both findings,
+# with both reasons as predicted.
 #
 # Returns both routers to the shipped configuration, adds the tunnel, waits until R1 shows it up with
 # its line protocol up, pre capture, no-change check, then the change: `shutdown` on R1 Ethernet0/1.

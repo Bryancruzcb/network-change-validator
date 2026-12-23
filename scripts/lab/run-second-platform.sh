@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The second-platform run on the DevNet CML default-lab in one command. With iosv, this is the
 # run recorded in fixtures/lab-2026-11-21/second-platform-iosv, and with cat8000v the one in
-# fixtures/lab-2026-12-19/second-platform-cat8000v and, with R1's status rule, the one in
-# fixtures/lab-2026-12-20/second-platform-cat8000v. An nxosv9000 attempt on 2026-11-21 stopped
-# before any capture (fixtures/lab-2026-11-21/SOURCE.md describes it).
+# fixtures/lab-2026-12-19/second-platform-cat8000v and, with R1's status rule, the ones in
+# fixtures/lab-2026-12-20/second-platform-cat8000v and fixtures/lab-2026-12-22/second-platform-cat8000v.
+# An nxosv9000 attempt on 2026-11-21 stopped before any capture (fixtures/lab-2026-11-21/SOURCE.md
+# describes it).
 #
 # Usage: run-second-platform.sh nxosv9000|cat8000v|iosv
 #
@@ -39,12 +40,13 @@
 # captures are. Each may be corrected before a run, never after one. Each intent holds one line
 # the 2026-11-21 and 2026-12-19 runs' intents did not: R1 Ethernet0/3's rule wants the interface
 # up, so the change comparison predicts one V_OPER finding beyond those runs' nine. The 2026-12-20
-# cat8000v run gave that finding, the first V_OPER from a device. With an iosv or nxosv9000 R3 the
+# cat8000v run gave that finding, the first V_OPER from a device, and the 2026-12-22 one gave it
+# again. With an iosv or nxosv9000 R3 the
 # prediction is checked on synthetic snapshots and, for iosv, by replaying the recorded captures
 # only. Each recorded run's intent and prediction stay beside its evidence as made.
 # scripts/lab/README.md explains them and lists the assumptions the attempts had to check, with
-# what 2026-11-21, 2026-12-19, and 2026-12-20 showed of each. The script exits 0 only when every
-# comparison exits as predicted and the change comparison finds exactly those findings and the notes
+# what 2026-11-21, 2026-12-19, 2026-12-20, and 2026-12-22 showed of each. The script exits 0 only
+# when every comparison exits as predicted and the change comparison finds exactly those findings and the notes
 # the file predicts, 3 when it ran to the end but one did not, 1 when it stopped early, and 2 when it
 # could not start. After the change comparison's verdict, the log also shows its report's "Not
 # checked by this intent" notes, which the cat8000v and iosv files predict and the nxosv9000 file

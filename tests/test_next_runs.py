@@ -1,9 +1,9 @@
-"""The runs prepared for the next lab session, rehearsed on snapshots built from published captures.
+"""The next admin-state, r3-ssh, and link-stop runs, rehearsed on the captures of 2026-12-22.
 
-None of these runs has happened. tests/built_captures.py makes each one's stages from a published
-run's, and what it changes in them is made up. So these tests show that a run's intent, its
-prediction, ncv, and check_findings.py fit together, and that the checker would tell the predicted
-result from the ones close to it. They do not show what a router does.
+tests/built_captures.py copies each one's recorded stages, so a run's intent, its next prediction in
+scripts/lab, ncv, and check_findings.py are put together on what the lab gave. Each test that then
+changes a stage, to show that the checker tells the predicted result from the ones close to it, makes
+that change up and says so. tests/test_lab_evidence.py holds the recorded runs themselves.
 """
 
 from __future__ import annotations
@@ -12,16 +12,8 @@ import json
 from unittest.mock import Mock
 
 import pytest
-from built_captures import (
-    CAT8000V_RUN,
-    R1_END,
-    R3_END,
-    TUNNEL_CONFIG,
-    admin_state,
-    link_stop,
-    r3_ssh,
-    tunnel_record,
-)
+from built_captures import R1_END, R3_END, RECORDED, admin_state, link_stop, r3_ssh
+from conftest import ROOT
 from test_lab_scripts import _load_script
 
 from ncv.cli import main
@@ -43,9 +35,9 @@ def _check(root, report, expect):
     return check.main(["check_findings.py", str(report), str(root / "scripts" / "lab" / expect)])
 
 
-# The intents run-admin-state.sh and run-r3-ssh.sh read are kept beside the runs they were made for.
-RECORDED = "fixtures/lab-2026-12-22"
-ADMIN_STATE = (f"{RECORDED}/intent-admin-state.yaml", "expect-admin-state.txt")
+# The intents run-admin-state.sh and run-r3-ssh.sh read are kept beside the captures they were made for.
+ADMIN_STATE = (RECORDED / "intent-admin-state.yaml", "expect-admin-state.txt")
+R3_SSH_INTENT = RECORDED / "intent-r3-ssh.yaml"
 MARKED = "; the post snapshot marks it administratively down or deleted"
 NOT_MARKED = "; the post snapshot does not mark it administratively down"
 
@@ -64,15 +56,14 @@ def test_the_admin_state_intent_wants_both_interfaces_the_tunnels_source_and_the
     text = (root / ADMIN_STATE[0]).read_text(encoding="utf-8")
     for line in ("tunnel source Ethernet0/0", "tunnel destination 1.1.1.2"):
         assert f'- "{line}"' in text and line in labctl.tunnel_setup_lines()
-    # the made-up config is what labctl.py sends, less the line no running config shows
-    assert [line.strip() for line in TUNNEL_CONFIG[:-1]] == labctl.tunnel_setup_lines()[:-1]
+    # R1's recorded config holds what labctl.py sent, less the line no running config shows
+    config = json.loads((root / RECORDED / "admin-state" / "pre" / "config.json").read_text(encoding="utf-8"))
+    block = config["R1"]["running"].split("\ninterface Tunnel100\n")[1].split("\n!")[0]
+    assert [line.strip() for line in block.splitlines()] == labctl.tunnel_setup_lines()[1:-1]
 
 
-def test_the_admin_state_run_rehearsed_with_a_made_up_tunnel_gives_its_whole_prediction(
-    root, tmp_path, capsys
-):
-    """Exits 0, 1, and 0, the three findings, both reasons word for word, and the one note. The
-    change and R1's routes are the 2026-09-12 run's; the tunnel and `enabled` are made up."""
+def test_the_recorded_admin_state_captures_give_the_next_predictions_every_line(root, tmp_path, capsys):
+    """Exits 0, 1, and 0, the three findings, both reasons word for word, and the one note."""
     run = admin_state(root, tmp_path / "run")
     intent, expect = ADMIN_STATE
     for after in ("pre", "restored"):
@@ -97,8 +88,9 @@ def test_the_admin_state_run_rehearsed_with_a_made_up_tunnel_gives_its_whole_pre
 def test_the_admin_state_check_fails_when_a_reason_ends_another_way(
     root, tmp_path, capsys, name, enabled, said
 ):
-    """The findings are the predicted ones by policy, device, and path in every case, so only the
-    WHY lines can tell these from the prediction."""
+    """One `enabled` of the recorded post is changed, which is made up. The findings are the predicted
+    ones by policy, device, and path in every case, so only the WHY lines can tell these from the
+    prediction."""
     run = admin_state(root, tmp_path / "run")
     path = run / "post" / "interface.json"
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -115,8 +107,8 @@ def test_the_admin_state_check_fails_when_a_reason_ends_another_way(
     assert summary.startswith("3 findings and 1 note in ")
 
 
-# Made up, in the form of the `show interfaces` text Genie ships as test data. No capture holds a
-# tunnel, so what a real one prints here is not known.
+# Made up, in the form of the `show interfaces` text Genie ships as test data. What R1 printed for its
+# own tunnel on 2026-12-22 is not published, only the record made from it.
 TUNNEL_TEXT = """\
 Tunnel100 is up, line protocol is {state}
   Hardware is Tunnel
@@ -137,33 +129,38 @@ Tunnel100 is up, line protocol is {state}
 
 
 @pytest.mark.parametrize("state", ["up", "down"])
-def test_genies_parser_gives_the_record_the_rehearsal_uses_for_the_tunnel(state):
+def test_genies_parser_gives_r1s_recorded_tunnel_record_for_the_made_up_text(state):
+    """The prediction rested on this text before the run. The record it gives is the one R1's Tunnel100
+    then had: up in pre, and in post down with `enabled` true."""
     parser = pytest.importorskip("genie.libs.parser.iosxe.show_interface")
     learned = parser.ShowInterfaces(device=Mock()).cli(output=TUNNEL_TEXT.format(state=state))
     records = normalize_learn("R1", "interface", learned)["R1"]["interfaces"]
-    assert records == {"Tunnel100": tunnel_record(state == "up")}
+    stage = "pre" if state == "up" else "post"
+    path = ROOT / RECORDED / "admin-state" / stage / "interface.json"
+    recorded = json.loads(path.read_text(encoding="utf-8"))
+    assert records == {"Tunnel100": recorded["R1"]["interfaces"]["Tunnel100"]}
 
 
-def test_the_r3_ssh_intent_replayed_on_r3s_published_capture_gives_no_finding(root, tmp_path):
-    """What step 6 compares, with one published capture of R3 standing in for both paths. The capture
-    is from before R3 had a management address, and no rule names one."""
+def test_the_r3_ssh_intent_gives_no_finding_on_r3s_two_recorded_captures(root, tmp_path):
+    """What step 6 compares: R3 over the console and R3 over SSH."""
     run = r3_ssh(root, tmp_path / "run")
-    code, report = _diff(root, tmp_path, run, "console", "ssh", f"{RECORDED}/intent-r3-ssh.yaml")
+    code, report = _diff(root, tmp_path, run, "console", "ssh", R3_SSH_INTENT)
     assert code == 0
     assert json.loads(report.read_text(encoding="utf-8"))["findings"] == []
 
 
 def test_the_r3_ssh_intent_gives_findings_when_r1_left_the_link_shut(root, tmp_path):
-    """After a second-platform run that stopped with R1 Ethernet0/3 shut, both paths still give the
-    same data, and R3's rules do not hold. That is the exit 3 the run's header says to read at
-    compare_captures.py first."""
+    """After a second-platform run that stopped with R1 Ethernet0/3 shut, both paths would still give the
+    same data, and R3's rules would not hold. That is the exit 3 the run's header says to read at
+    compare_captures.py first. R3's part of that run's recorded post, taken over the console, stands in
+    for both paths here."""
     run = r3_ssh(root, tmp_path / "run")
-    for path in (root / CAT8000V_RUN / "post").glob("*.json"):
+    for path in (root / RECORDED / "second-platform-cat8000v" / "post").glob("*.json"):
         if path.name != "SOURCE.json":
             r3 = json.dumps({"R3": json.loads(path.read_text(encoding="utf-8"))["R3"]})
             for stage in ("console", "ssh"):
                 (run / stage / path.name).write_text(r3, encoding="utf-8")
-    code, _ = _diff(root, tmp_path, run, "console", "ssh", f"{RECORDED}/intent-r3-ssh.yaml")
+    code, _ = _diff(root, tmp_path, run, "console", "ssh", R3_SSH_INTENT)
     assert code == 1
     compare = _load_script(root, "compare_captures.py")
     assert compare.main(["compare_captures.py", str(run / "console"), str(run / "ssh")]) == 0
@@ -200,8 +197,9 @@ LINK_STOP = ("scripts/lab/intent-second-platform-cat8000v.yaml", "expect-link-st
 def test_the_link_stop_prediction_and_each_other_outcome_its_header_names(
     root, tmp_path, capsys, down, code, lines
 ):
-    """The predicted outcome matches, and each of the two others shows as exactly the lines the expect
-    file's header gives for it. All three post captures are made up."""
+    """The recorded post, where both ends stayed up, gives the predicted outcome. Each of the two others
+    shows as exactly the lines the expect file's header gives for it, on a post with one end changed to
+    read down, which is made up."""
     run = link_stop(root, tmp_path / "run", down)
     intent, expect = LINK_STOP
     assert _diff(root, tmp_path, run, "pre", "pre", intent)[0] == 0

@@ -2353,8 +2353,8 @@ def test_labctl_setup_tunnel_lines_for_r1(root):
 
 
 def test_reset_after_the_admin_state_run_undoes_the_shutdown_and_removes_the_tunnel(root, tmp_path):
-    """From R1's config before the change and after it: the published 2026-09-12 one with the tunnel
-    added, which is made up. Another tunnel stays, and R2 needs nothing."""
+    """From R1's configs of the 2026-12-22 run: before the change, after it, and after the undo. Another
+    tunnel stays, and R2 needs nothing."""
     labctl = _load_script(root, "labctl.py")
     run = admin_state(root, tmp_path)
     configs = {
@@ -2983,9 +2983,15 @@ def test_the_r3_ssh_intent_is_r3s_part_of_the_cat8000v_one(root):
     assert list(intent.must_include) == [rule for rule in whole.must_include if rule.device == "R3"]
 
 
+def _run_header(text):
+    """The first two comment lines of a run script, joined: what it is, and what it gave."""
+    return " ".join(line.removeprefix("#").strip() for line in text.splitlines()[1:3])
+
+
 def test_the_r3_ssh_run_looks_for_r3s_link_before_the_port_and_captures_both_paths_in_order(root):
     text = (root / "scripts" / "lab" / "run-r3-ssh.sh").read_text(encoding="utf-8")
-    assert "It is prepared and has not run:" in text.splitlines()[1]
+    said = "This is what gave the two captures recorded in fixtures/lab-2026-12-22/r3-ssh,"
+    assert said in _run_header(text)
     steps = [
         "export NCV_TESTBED=testbeds/r3-console.yaml\nlab_init r3-ssh\nfeatures=",
         "\nintent=fixtures/lab-2026-12-22/intent-r3-ssh.yaml\n",
@@ -3014,7 +3020,7 @@ def test_the_r3_ssh_run_looks_for_r3s_link_before_the_port_and_captures_both_pat
 
 def test_the_link_stop_run_checks_its_files_before_any_login_and_starts_the_link_on_every_way_out(root):
     text = (root / "scripts" / "lab" / "run-link-stop.sh").read_text(encoding="utf-8")
-    assert "It is prepared and has not run:" in text.splitlines()[1]
+    assert "This is the run recorded in fixtures/lab-2026-12-22/link-stop." in _run_header(text)
     steps = [
         'export NCV_TESTBED="${NCV_TESTBED:-testbeds/lab-r3.yaml}"\nlab_link_stop_fits || exit 2\n',
         "\nlab_init link-stop\n",
@@ -3048,11 +3054,12 @@ def test_the_link_stop_run_checks_its_files_before_any_login_and_starts_the_link
 
 def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the_reset(root):
     text = (root / "scripts" / "lab" / "run-second-platform.sh").read_text(encoding="utf-8")
-    header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()[1:6])
+    header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()[1:7])
     assert "With iosv, this is the run recorded in fixtures/lab-2026-11-21/second-platform-iosv," in header
     assert (
         "with cat8000v the one in fixtures/lab-2026-12-19/second-platform-cat8000v and, with R1's"
-        " status rule, the one in fixtures/lab-2026-12-20/second-platform-cat8000v." in header
+        " status rule, the ones in fixtures/lab-2026-12-20/second-platform-cat8000v and"
+        " fixtures/lab-2026-12-22/second-platform-cat8000v." in header
     )
     assert "An nxosv9000 attempt on 2026-11-21 stopped before any capture" in header
     steps = [
@@ -3104,7 +3111,7 @@ def test_the_second_platform_run_checks_its_platform_first_and_adds_r3_after_the
 
 def test_the_admin_state_run_adds_the_tunnel_shuts_ethernet0_1_and_removes_the_tunnel_last(root):
     text = (root / "scripts" / "lab" / "run-admin-state.sh").read_text(encoding="utf-8")
-    assert "It is prepared and has not run:" in text.splitlines()[1]
+    assert "This is the run recorded in fixtures/lab-2026-12-22/admin-state." in _run_header(text)
     steps = [
         "lab_init admin-state",
         "\nlab_reset\n",
@@ -3855,7 +3862,6 @@ def test_the_sweep_finds_each_sentence_the_first_capture_of_a_failed_link_makes_
 # Where the repository says that no script here has stopped a link of a real CML, and that the
 # link-stop run has not run. Its first published run makes each of these false.
 LINK_STOP_CAVEATS = {
-    "scripts/lab/run-link-stop.sh": ["in one command. It is prepared and has not run:"],
     "scripts/lab/expect-link-stop.txt": ["This prediction has not run in a lab, and no script here has"],
     "scripts/lab/run-session.sh": ["remove-r3. Optional. It has not run in a lab"],
     "scripts/lab/cml_lab.py": ["UNVERIFIED on a real CML: the stop"],
@@ -3872,7 +3878,6 @@ def test_the_sweep_finds_each_sentence_the_first_link_stop_run_makes_false(root,
 # Where the repository says that no capture has gone over SSH to R3. The first r3-ssh run that ends
 # makes each of these false.
 R3_SSH_CAVEATS = {
-    "scripts/lab/run-r3-ssh.sh": ["in one command. It is prepared and has not run:"],
     "scripts/lab/run-session.sh": ["captures over SSH. It has not run in a lab"],
     "scripts/lab/cml_lab.py": ["None of this has run on a device or a real CML", "UNVERIFIED on a device"],
     "scripts/lab/README.md": ["The r3-ssh run has not run"],
@@ -3889,7 +3894,6 @@ def test_the_sweep_finds_each_sentence_the_first_r3_ssh_run_makes_false(root, na
 # Where the repository says that the admin-state run is prepared and has not run. Its first published
 # run makes each of these false.
 ADMIN_STATE_CAVEATS = {
-    "scripts/lab/run-admin-state.sh": ["in one command. It is prepared and has not run:"],
     "scripts/lab/expect-admin-state.txt": ["This prediction has not run in a lab, and no capture holds a"],
     "scripts/lab/labctl.py": ["This has not run on a device."],
     "scripts/lab/run-session.sh": ["run-admin-state.sh: it has not run in a lab"],

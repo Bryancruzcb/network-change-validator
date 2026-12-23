@@ -1831,8 +1831,7 @@ answer: `enable-retry` printed `R2: sending the made-up passwords did not go as 
 
 The reservation ends on 2026-12-24 at 19:11 PT. This is one start with one login. It has not run in a
 lab. `tests/test_lab_lib.py` runs the whole command with only the lab replaced: every script is the real
-one, the tools that would reach the lab write down their calls, and the captures are published ones, with
-made-up parts for the three runs that have none.
+one, the tools that would reach the lab write down their calls, and the captures are published ones.
 
 The command, from `~/network-change-validator` in a real WSL terminal, with the sandbox VPN up:
 

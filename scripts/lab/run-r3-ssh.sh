@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# R3 over SSH, on the DevNet CML default-lab in one command. It is prepared and has not run: its steps
-# are checked with stand-ins for the lab, and no capture of ncv's has gone over SSH.
+# R3 over SSH, on the DevNet CML default-lab in one command. This is what gave the two captures
+# recorded in fixtures/lab-2026-12-22/r3-ssh, which hold the same data.
 #
-# Every capture so far went through the CML console server. This captures one router twice in a row,
-# once that way and once over SSH, and tests one claim: the access path does not change the evidence.
+# But for the second of those, every recorded capture went through the CML console server. This
+# captures one router twice in a row, once that way and once over SSH, and tests one claim: the access
+# path does not change the evidence.
 # R1 and R2 cannot be used for it, since both report SSH disabled with no host keys. R3 can: on a
 # Catalyst 8000V, cml_lab.py add-r3 gives it a management address, 10.10.20.190, and an SSH host key
 # in its day-0 configuration. So run this right after `second-platform:cat8000v`, which leaves R3 in

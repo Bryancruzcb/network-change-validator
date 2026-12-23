@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The link-stop run on the DevNet CML default-lab in one command. It is prepared and has not run: its
-# prediction is checked on captures built from the 2026-12-20 ones, and its steps with stand-ins.
+# The link-stop run on the DevNet CML default-lab in one command. This is the run recorded in
+# fixtures/lab-2026-12-22/link-stop.
 #
-# CML stops the link between R1 and R3, and no router gets a command. The link then carries nothing,
-# and most likely both ends still read up, so an interface rule passes and only the adjacency and
-# route rules catch it. The prediction and its doubt are in scripts/lab/expect-link-stop.txt, which
-# names the two other outcomes. With one of those the run exits 3, and that is a result.
+# CML stops the link between R1 and R3, and no router gets a command. In the recorded run both ends
+# still read up, so the interface rules passed and only the adjacency and route rules caught it. The
+# prediction is in scripts/lab/expect-link-stop.txt, which also names two other outcomes. One run does
+# not rule them out. With one of those the run exits 3, and that is a result.
 #
 # Run it after `second-platform:cat8000v`, or after `r3-ssh` when that follows it, before any reset or
 # remove-r3: it uses the R3, the OSPF, and the BGP that run leaves, so it does not start with a reset.

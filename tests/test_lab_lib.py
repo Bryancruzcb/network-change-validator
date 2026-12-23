@@ -14,8 +14,8 @@ for real on the copy's intent and expect files). The probe runs from a
 copy with the same interpreter stand-in, and sweep.sh in a new repository of its own. Other tests
 run a whole session, `run-session.sh probe second-platform:cat8000v remove-r3` or the command the
 README gives for the next one, with every script the real one and only the lab replaced: the tools
-that reach it log their calls, and `ncv snapshot` copies a published capture, or one built from it by
-tests/built_captures.py for a run that has not happened. The same stand-ins run run-admin-state.sh,
+that reach it log their calls, and `ncv snapshot` copies a published capture (tests/built_captures.py),
+with a change a test makes up where it says so. The same stand-ins run run-admin-state.sh,
 run-r3-ssh.sh, and run-link-stop.sh alone, and the whole of run-bgp-holdtimer.sh, which does not
 source _lib.sh. The module is skipped on Windows, which has no dependable bash on PATH; the Ubuntu
 CI jobs run it.
@@ -32,7 +32,7 @@ import subprocess
 import sys
 
 import pytest
-from built_captures import R1_END, R3_END, admin_state, link_stop, r3_ssh
+from built_captures import R1_END, R3_END, RECORDED, admin_state, link_stop, r3_ssh
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32" or shutil.which("bash") is None,
@@ -1701,9 +1701,9 @@ def _clone(root, tmp_path):
         (clone / "testbeds" / name).write_text(text, encoding="utf-8")
     for name in ("r3-console.yaml", "r3-ssh.yaml"):
         shutil.copy(root / "testbeds" / name, clone / "testbeds" / name)
-    recorded = clone / "fixtures" / "lab-2026-12-22"  # the intents run-admin-state.sh and run-r3-ssh.sh read
+    recorded = clone / RECORDED  # the intents run-admin-state.sh and run-r3-ssh.sh read
     recorded.mkdir(parents=True)
-    for path in (root / "fixtures" / "lab-2026-12-22").glob("intent-*.yaml"):
+    for path in (root / RECORDED).glob("intent-*.yaml"):
         shutil.copy(path, recorded / path.name)
     return clone
 
@@ -1831,9 +1831,9 @@ def test_the_whole_session_minus_the_lab_warns_once_after_a_run_that_finished(ro
     assert "where it stopped" not in session_log
 
 
-# Every call run-admin-state.sh makes to the lab, in order. The captures it gets are the 2026-09-12
-# ones with a made-up tunnel (tests/built_captures.py), so these rehearse the script and its files,
-# not a router.
+# Every call run-admin-state.sh makes to the lab, in order. The captures it gets are the ones of
+# 2026-12-22 (tests/built_captures.py), and nothing answers its other calls but stand-ins, so these
+# rehearse the script and its files, not a router.
 ADMIN_STATE_CALLS = [
     "labctl.py reset",
     "labctl.py setup-tunnel",
@@ -1910,7 +1910,8 @@ def test_an_admin_state_wait_that_times_out_after_the_change_is_said_and_the_run
 def test_an_admin_state_run_whose_tunnel_reads_shut_exits_3_and_its_log_holds_both_reasons(root, tmp_path):
     """The outcome the WHY lines are for: the three findings and the note are the predicted ones, and
     only the tunnel's reason ends another way. The log then holds the words of both reasons, the
-    predicted one and the report's, and its verdict names reasons. The capture is made up."""
+    predicted one and the report's, and its verdict names reasons. The tunnel's `enabled` false is made
+    up: R1's read true."""
     captures = admin_state(root, tmp_path / "built")
     path = captures / "post" / "interface.json"
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -1935,8 +1936,8 @@ def test_an_admin_state_run_whose_tunnel_reads_shut_exits_3_and_its_log_holds_bo
     assert UNPREDICTED in log[-1]
 
 
-# run-r3-ssh.sh. `timeout` stands in for the TCP connect of lab_tcp, and R3's two captures are one
-# published capture twice (tests/built_captures.py), so nothing here went over SSH.
+# run-r3-ssh.sh. `timeout` stands in for the TCP connect of lab_tcp, and R3's two captures are the
+# recorded ones of 2026-12-22 (tests/built_captures.py), so these tests reach nothing over SSH.
 PORT = {
     "open": "exit 0",
     "refused": 'echo "bash: connect: Connection refused" >&2; exit 1',
@@ -2015,7 +2016,7 @@ def test_the_r3_ssh_run_exits_3_when_the_two_paths_give_other_data(root, tmp_pat
     assert UNPREDICTED in log[-1]
 
 
-# run-link-stop.sh, on captures built from the 2026-12-20 ones: no link was stopped anywhere.
+# run-link-stop.sh, on the captures of 2026-12-22. The two outcomes with one end down are made up.
 LINK_STOP_CALLS = [
     "labctl.py wait-r3-up 60",
     "ncv snapshot captures/link-stop-t/pre",
@@ -2120,8 +2121,8 @@ def test_the_link_stop_run_itself_refuses_them_too_before_any_login(
 
 
 # The next session's own command, read from the README, so that what is rehearsed here is what a
-# person will copy. Only the lab is replaced: the captures are published ones, three of the runs' with
-# made-up parts (tests/built_captures.py), and nothing is reached over SSH.
+# person will copy. Only the lab is replaced: the captures are the ones the session of 2026-12-22 gave
+# (tests/built_captures.py), and nothing is reached over SSH.
 def _planned(root, first):
     """The names after `run-session.sh` in the block of "The next session" that starts with `first`."""
     readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
@@ -2147,14 +2148,13 @@ def _in_session(calls, number):
 
 
 def _next_session(root, tmp_path, names, codes=None, r3_answers=True):
-    """The names in one start, on the captures each run would give. Every port test goes unanswered
+    """The names in one start, on the captures each run gave on 2026-12-22. Every port test goes unanswered
     but the one of R3's management address, which is open unless `r3_answers` is false."""
     built = tmp_path / "built"
     admin_state(root, built / "admin-state")
     r3_ssh(root, built / "r3-ssh")
     link_stop(root, built / "link-stop")
-    recorded = root / "fixtures" / "lab-2026-12-20" / "second-platform-cat8000v"
-    shutil.copytree(recorded, built / "second-platform")
+    shutil.copytree(root / RECORDED / "second-platform-cat8000v", built / "second-platform")
     answer = '#!/bin/sh\ncase "$*" in *10.10.20.190/22*) exit 0 ;; esac\nexit 124\n'
     if not r3_answers:
         answer = LIVE_STAND_INS["timeout"]
