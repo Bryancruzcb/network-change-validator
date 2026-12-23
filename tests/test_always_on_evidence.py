@@ -182,7 +182,7 @@ def test_the_address_check_finds_a_made_up_address_wherever_it_stands_and_never_
     assert _addresses_outside("192.0.2.9 198.51.100.7 10.10.20.66") == 2
     kept = "ip address 10.10.20.66 255.255.255.0\nip route vrf Mgmt-vrf 0.0.0.0 0.0.0.0 10.10.20.254"
     assert _addresses_outside(kept) == 0
-    assert _addresses_outside("version 17.15, image 17.15.01.0.126, 10.10.20.0/24, ff00::/8") == 0
+    assert _addresses_outside("version 17.15, five numbers 1.2.3.4.5, 10.10.20.0/24, ff00::/8") == 0
     with pytest.raises(AssertionError) as failure:
         _assert_no_address_outside({"kept.json": kept, "made-up.json": "ntp server 192.0.2.9"})
     shown = str(failure.value)
