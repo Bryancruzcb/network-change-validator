@@ -1485,6 +1485,32 @@ def test_why_parts_in_the_json_tell_ncvs_words_from_the_values(parts, entries):
     assert as_dict["why_parts"] == entries
 
 
+def test_what_ncv_uses_where_the_intent_names_nothing_is_a_value_in_the_parts():
+    """The README says so. A BGP rule that names no vrf is checked in `default` when the snapshot is
+    by VRF, and a counter limit a rule leaves out is 0. Neither was read, and each is quoted like
+    text that was, in the path and in the reason."""
+    intent = Intent(
+        "x",
+        1,
+        ("r1",),
+        adjacencies=(Adjacency("r1", "bgp", "10.0.0.2"),),
+        interfaces=(InterfaceRule("r1", "Eth0/1", max_crc=1),),
+    )
+    post = {
+        "bgp": {"r1": {"vrfs": {"NCV": {"neighbors": {}}}}},
+        "interface": {"r1": {"interfaces": {"Eth0/1": {"in_errors": 2, "crc": 1}}}},
+    }
+    session, counters = evaluate(intent, post, post)
+    assert session.path_parts == (Words("bgp.vrfs."), "default", Words(".neighbors."), "10.0.0.2")
+    assert policy.findings_to_dicts([session])[0]["why_parts"][-2:] == [
+        {"words": " must be Established in vrf "},
+        {"value": "default"},
+    ]
+    assert counters.why == "Eth0/1 errors in_errors=2 (max 0), crc=1 (max 1)"
+    assert counters.why_parts[3:6] == (Words(" (max "), "0", Words("), crc="))
+    assert {"value": "0"} in policy.findings_to_dicts([counters])[0]["why_parts"]
+
+
 def _text(entry):
     (text,) = entry.values()
     return text

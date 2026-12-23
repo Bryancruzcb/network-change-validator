@@ -21,7 +21,9 @@ class Words:
 
 # One piece of a finding's path or of its reason. A bare str is text ncv read from an intent or a
 # snapshot, and report.md quotes it as code. Words is ncv's own wording, and report.md writes it as
-# text. So a part nobody marked is quoted as a value, never written as ncv's words.
+# text. So a part nobody marked is quoted as a value, never written as ncv's words. What ncv uses
+# where the intent names nothing, the VRF `default` or a counter limit of 0, is a value too, so it
+# reads the same whether the intent spelled it or left it out.
 Part = str | Words
 
 

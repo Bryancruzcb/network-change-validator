@@ -136,7 +136,8 @@ snapshots beside it. From [docs/artifacts/demo-report.json](docs/artifacts/demo-
 ```
 
 `why_parts` is `why` in pieces, in order: `words` is `ncv`'s own wording, and `value` is text it
-read, always as a string. Joined, the pieces spell `why`.
+read, always as a string. Joined, the pieces spell `why`. A `value` can also be what `ncv` used
+where the intent names nothing: the VRF `default`, or a counter limit of `0`.
 
 Exit codes: **0** = no findings / successful snapshot; **1** = policy findings;
 **2** = invalid arguments, unreadable/malformed input, collection failure, or output error.
