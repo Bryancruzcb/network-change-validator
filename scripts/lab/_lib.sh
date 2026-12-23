@@ -50,7 +50,8 @@
 #   the 2026-09-12 attempt to reach the management addresses left open. The probe answered it on
 #   2026-11-21: every test of ports 22 and 23 gave "no answer in 3 s". On 2026-12-19, in a new
 #   reservation, port 22 gave "refused" and port 23 "open", the first time lab_tcp gave either
-#   on the sandbox. On 2026-12-20, in the same reservation, both ports gave the same.
+#   on the sandbox. On 2026-12-20 and 2026-12-22 both ports gave the same there. On 2026-12-22 port 22
+#   of R3's management address was "open", the first port 22 to be.
 # step <text>                          a timestamped line on the terminal and in the log
 # ctl <args>                           labctl.py, logged, returning its exit code
 # cap <args>                           cml_capture.py, logged, returning its exit code

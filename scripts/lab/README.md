@@ -24,21 +24,21 @@ no recorded run yet. The rest of this page is about the Cisco lab.
 | `run-ospf-deadtimer.sh` | The OSPF dead-timer run, recorded on 2026-11-21 (`fixtures/lab-2026-11-21/ospf-deadtimer`): OSPF with a 1 s hello (so a 4 s dead interval), then the same sequence around an inbound ACL on R1 that drops OSPF from R2, with a packet capture of `ip proto 89`. It sources `_lib.sh` and exits 0 only when every comparison exits as predicted and the change comparison finds exactly the findings, and the note, its `expect-*.txt` file predicts. |
 | `run-ibgp.sh` | The iBGP run, recorded on 2026-11-21 (`fixtures/lab-2026-11-21/ibgp`): iBGP between the routers' loopbacks, which reach each other only over OSPF, then the same sequence around the dead-timer run's OSPF ACL on R1, with a packet capture of `ip proto 89 or tcp port 179`. It sources `_lib.sh` and exits 0 only when every comparison exits as predicted and the change comparison finds exactly the findings, and the note, its `expect-*.txt` file predicts. |
 | `run-bgp-vrf.sh` | The BGP VRF run, recorded on 2026-11-21 (`fixtures/lab-2026-11-21/bgp-vrf`): the hold-timer run's eBGP session plus a second one to the same peer address in vrf NCV on the dot1Q subinterface Ethernet0/1.100, then the same sequence around `shutdown` on R1's subinterface, with a packet capture of `tcp port 179 or (vlan and tcp port 179)`. It sources `_lib.sh` and exits 0 only when every comparison exits as predicted and the change comparison finds exactly the findings in its `expect-*.txt` file. |
-| `run-admin-state.sh` | The admin-state run, prepared and not run: R1 gets a GRE tunnel, Tunnel100, whose route to its destination is Ethernet0/1's, then the same sequence around `shutdown` on R1 Ethernet0/1, so that one capture should hold an interface the operator shut and one nobody shut, both down. It sources `_lib.sh` and exits 0 only when every comparison exits as predicted and the change comparison gives exactly the findings, the reasons, and the note its `expect-*.txt` file predicts. It ends with `labctl.py reset`, so no tunnel is left. |
-| `run-second-platform.sh` | The second-platform run, recorded on 2026-11-21 with R3 on IOSv (`fixtures/lab-2026-11-21/second-platform-iosv`) and on 2026-12-19 with R3 on Catalyst 8000V (`fixtures/lab-2026-12-19/second-platform-cat8000v`), and again on 2026-12-20, with a status rule on R1 Ethernet0/3 (`fixtures/lab-2026-12-20/second-platform-cat8000v`); an NX-OS attempt on 2026-11-21 stopped before any capture: `run-second-platform.sh nxosv9000\|cat8000v\|iosv` adds R3, a router of that platform, with `cml_lab.py add-r3`, links it to R1 Ethernet0/3, sets up OSPF and eBGP between R1 and R3, then the same sequence around `shutdown` on R1 Ethernet0/3, captured on all three routers. It reads every platform's intent and prediction for its next run from `scripts/lab`. It refuses an unknown platform, a testbed whose R3 has another `os`, or a platform whose intent or `expect-*.txt` file is missing, cannot be read, or does not match the other (`check_inputs.py`), before asking for any login. It sources `_lib.sh`, exits 0 only when every comparison exits as predicted and the change comparison finds exactly the findings, and any notes, its platform's `expect-*.txt` file predicts, and leaves R3 in the lab. |
-| `run-ssh-path.sh` | The SSH path run, prepared and not run (the 2026-11-21 probe found port 22 silent on both management addresses, and the 2026-12-19 and 2026-12-20 probes found it refused): captures the routers through the console server and then over SSH to their management addresses, and expects `compare_captures.py` and `ncv diff` against the shipped lab's intent to find no difference between the two. It exits 4, a result rather than a failure, when the management addresses do not both accept TCP port 22. Its only change to the lab is `labctl.py reset`. |
-| `run-r3-ssh.sh` | R3 over SSH, prepared and not run: right after a Catalyst 8000V second-platform run, it captures R3 through the console server and then over SSH to its management address, 10.10.20.190, and expects `compare_captures.py` and `ncv diff` against `intent-r3-ssh.yaml` to find no difference between the two. It stops before it types a password at that address when CML shows no link on R3's management interface, and exits 4, a result rather than a failure, when the address does not accept TCP port 22. It configures nothing and has no reset. |
-| `run-link-stop.sh` | The link-stop run, prepared, not run, and optional: after a Catalyst 8000V second-platform run, CML stops the link between R1 and R3 and no router gets a command, so the link should carry nothing while both ends still read up. It checks its testbed and files before asking for any login, takes a pre and a post capture, and checks the change comparison against `expect-link-stop.txt`. Once it has asked for the stop, every way out starts the link again. |
+| `run-admin-state.sh` | The admin-state run, recorded on 2026-12-22 (`fixtures/lab-2026-12-22/admin-state`): R1 gets a GRE tunnel, Tunnel100, whose route to its destination is Ethernet0/1's, then the same sequence around `shutdown` on R1 Ethernet0/1, so that one capture holds an interface the operator shut and one nobody shut, both down. It sources `_lib.sh` and exits 0 only when every comparison exits as predicted and the change comparison gives exactly the findings, the reasons, and the note its `expect-*.txt` file predicts. It ends with `labctl.py reset`, so no tunnel is left. |
+| `run-second-platform.sh` | The second-platform run, recorded on 2026-11-21 with R3 on IOSv (`fixtures/lab-2026-11-21/second-platform-iosv`) and on 2026-12-19 with R3 on Catalyst 8000V (`fixtures/lab-2026-12-19/second-platform-cat8000v`), and again on 2026-12-20, with a status rule on R1 Ethernet0/3 (`fixtures/lab-2026-12-20/second-platform-cat8000v`), and on 2026-12-22, with a management address on R3 too (`fixtures/lab-2026-12-22/second-platform-cat8000v`); an NX-OS attempt on 2026-11-21 stopped before any capture: `run-second-platform.sh nxosv9000\|cat8000v\|iosv` adds R3, a router of that platform, with `cml_lab.py add-r3`, links it to R1 Ethernet0/3, sets up OSPF and eBGP between R1 and R3, then the same sequence around `shutdown` on R1 Ethernet0/3, captured on all three routers. It reads every platform's intent and prediction for its next run from `scripts/lab`. It refuses an unknown platform, a testbed whose R3 has another `os`, or a platform whose intent or `expect-*.txt` file is missing, cannot be read, or does not match the other (`check_inputs.py`), before asking for any login. It sources `_lib.sh`, exits 0 only when every comparison exits as predicted and the change comparison finds exactly the findings, and any notes, its platform's `expect-*.txt` file predicts, and leaves R3 in the lab. |
+| `run-ssh-path.sh` | The SSH path run, prepared and not run (the 2026-11-21 probe found port 22 silent on both management addresses, and the 2026-12-19, 2026-12-20, and 2026-12-22 probes found it refused): captures the routers through the console server and then over SSH to their management addresses, and expects `compare_captures.py` and `ncv diff` against the shipped lab's intent to find no difference between the two. It exits 4, a result rather than a failure, when the management addresses do not both accept TCP port 22. Its only change to the lab is `labctl.py reset`. |
+| `run-r3-ssh.sh` | R3 over SSH, whose two captures of 2026-12-22 hold the same data (`fixtures/lab-2026-12-22/r3-ssh`): right after a Catalyst 8000V second-platform run, it captures R3 through the console server and then over SSH to its management address, 10.10.20.190, and expects `compare_captures.py` and `ncv diff` against `intent-r3-ssh.yaml` to find no difference between the two. It stops before it types a password at that address when CML shows no link on R3's management interface, and exits 4, a result rather than a failure, when the address does not accept TCP port 22. It configures nothing and has no reset. |
+| `run-link-stop.sh` | The link-stop run, recorded on 2026-12-22 (`fixtures/lab-2026-12-22/link-stop`), and optional in a session: after a Catalyst 8000V second-platform run, CML stops the link between R1 and R3 and no router gets a command. On that day both ends still read up. It checks its testbed and files before asking for any login, takes a pre and a post capture, and checks the change comparison against `expect-link-stop.txt`. Once it has asked for the stop, every way out starts the link again. |
 | `run-always-on.sh` | The always-on run, prepared and not run: `run-always-on.sh nxos\|iosxe` captures one of Cisco's always-on DevNet sandboxes twice over SSH, a little apart, and compares the two. It is not a run of the CML lab: it needs no VPN, `run-session.sh` has no name for it, and it configures nothing (see "An always-on sandbox"). |
 | `probe.sh` | The read-only probe: from this machine, the VPN route, a TCP test of ports 22 and 23, and a ping to both management addresses; then `cml_lab.py inspect`; then `labctl.py probe` on both routers; then three answers, each with the line it came from. It changes nothing on any device or in CML. |
-| `run-session.sh` | A whole session with one login: `run-session.sh [name ...]` checks every name and the VPN, asks for the logins once (the routers' SSH login only when `ssh-path` is named), checks the CML login with `cml_lab.py check-login` and the enable password with `labctl.py enable-check`, then runs `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `admin-state`, `ssh-path`, `second-platform:<platform>`, `r3-ssh`, `link-stop`, `reset`, `remove-r3`, or `enable-retry` in the order given (by default `probe ospf-deadtimer ibgp bgp-vrf reset`), and ends with a table of each run's exit status, what it means, and where its log is. On every way out after the logins, its exit trap keeps masked extracts of the session's console transcripts with `keep_transcripts.py`. Before any prompt it also checks the testbed file each named run needs and, for `second-platform:<platform>` and `link-stop`, that the run's intent and `expect-*.txt` file exist, can be read, and match (`check_inputs.py`). `reset`, `remove-r3`, and `enable-retry` run `labctl.py reset`, `cml_lab.py remove-r3`, and `labctl.py enable-retry` with the logins it asked for. It drove the three sessions of 2026-11-21 and the sessions of 2026-12-19 and 2026-12-20. |
+| `run-session.sh` | A whole session with one login: `run-session.sh [name ...]` checks every name and the VPN, asks for the logins once (the routers' SSH login only when `ssh-path` is named), checks the CML login with `cml_lab.py check-login` and the enable password with `labctl.py enable-check`, then runs `probe`, `ospf-deadtimer`, `ibgp`, `bgp-vrf`, `admin-state`, `ssh-path`, `second-platform:<platform>`, `r3-ssh`, `link-stop`, `reset`, `remove-r3`, or `enable-retry` in the order given (by default `probe ospf-deadtimer ibgp bgp-vrf reset`), and ends with a table of each run's exit status, what it means, and where its log is. On every way out after the logins, its exit trap keeps masked extracts of the session's console transcripts with `keep_transcripts.py`. Before any prompt it also checks the testbed file each named run needs and, for `second-platform:<platform>` and `link-stop`, that the run's intent and `expect-*.txt` file exist, can be read, and match (`check_inputs.py`). `reset`, `remove-r3`, and `enable-retry` run `labctl.py reset`, `cml_lab.py remove-r3`, and `labctl.py enable-retry` with the logins it asked for. It drove the three sessions of 2026-11-21 and the sessions of 2026-12-19, 2026-12-20, and 2026-12-22. |
 | `capture.sh` | One capture (`pre`, `post`, or `restored`) for a run driven by hand. |
 | `change.sh` | The planned change by hand: `apply` shuts R1 Ethernet0/1 and `undo` brings it back; `bgp-apply` shuts the R1 peer and `bgp-undo` brings it back; `holdtimer-apply` adds the BGP ACL and `holdtimer-undo` removes it; `deadtimer-apply` adds the OSPF ACL and `deadtimer-undo` removes it; `vrf-apply` shuts R1 Ethernet0/1.100 and `vrf-undo` brings it back; `r3-apply` shuts R1 Ethernet0/3, the link to R3, and `r3-undo` brings it back. |
 | `_lib.sh` | Sourced, not run: what new run scripts share. `lab_init` checks the VPN and the testbed file, asks for each login that is not set (through `lab_vpn_up` and `lab_logins`, which `run-session.sh` uses too) (again until it is not empty, and without `bash -x` printing it; the routers' SSH login too when the testbed names `NCV_SSH_PASS`), sets the capture and report paths (`NCV_STAMP` fixes the stamp), and installs an exit trap that stops a packet capture an early exit left running and then, on every exit, warns if a password value reached the log (`lab_warn_if_log_holds_a_password`, which `run-session.sh` calls too, from an exit trap of its own). Then `step`, `ctl`, `cap`, `cml`, `snap`, `compare`, `lab_reset` (stops the run when `labctl.py reset` fails, naming `run-session.sh reset` as the way to retry it), `cap_start` and `cap_stop`, `expect_exit` and `expect_findings` (which then prints the report's "Not checked by this intent" section through `lab_report_notes`), `lab_tcp` (a 3 s TCP test whose four outcomes are `open`, `refused`, `unreachable (<bash's reason>)`, and `no answer in 3 s`), `lab_takes_no_arguments` (`-h` prints the script's header and exits 0, any other argument exits 2), `lab_testbed_os`, `lab_r3_testbed_fits`, and `lab_second_platform_files` (the R3 testbed and second-platform file checks `run-second-platform.sh` and `run-session.sh` share; the file check, `lab_inputs_fit`, runs `check_inputs.py`), `lab_link_stop_fits` (the same two checks for `run-link-stop.sh`), `lab_not_reachable` (exit 4: the devices cannot be reached on the path a run tests), and `lab_finish`, which ends a run with exit 0 when every comparison gave its predicted exit and the change comparison its predicted findings, and notes where the file predicts them, and 3 when one did not. The four runs recorded before `_lib.sh` existed keep their own copy, since they reproduce recorded runs. |
 | `check_findings.py` | Compares a report's findings, as (policy, device, path), with the expected file, and, when that file holds them, its `WHY` lines with the reasons of the findings they name, word for word, and its `NOTE` lines with the report's "Not checked by this intent" notes: exit 0 when they are the same, 1 with a `missing:` or `unexpected:` line for each difference, 2 on bad usage or input it cannot read. `_lib.sh`'s `expect_findings` runs it. |
 | `check_inputs.py` | Reads a run's intent with ncv's loader and its expect file with `check_findings.py`'s reader, then checks that each OSPF line that names an interface is a path the intent's rules give, and contacts nothing: exit 0 when both can be read and match, 2 with one line for each file that cannot be read or for a pair that does not match, naming the file and the reason and quoting nothing from it. `_lib.sh`'s `lab_inputs_fit` runs it before any login. |
 | `compare_captures.py` | Whether two snapshots hold the same data: exit 0 when they do, 1 with a `<section>.<path>: <a> != <b>` line per difference (at most 40, then the count), 2 on bad usage or a section file it cannot read. It ignores `SOURCE.json` and `raw/`, compares running configs line by line, and never prints a config line that may hold a secret. |
-| `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, `expect-admin-state.txt`, `expect-link-stop.txt`, `expect-second-platform-<platform>.txt` | The predicted findings of each run's next change comparison, one `<policy> <device> <path>` per line, written before any capture exists. A path cannot hold a space, so a finding at a virtual or sham link, whose name holds one, cannot be written here. A line such as `NOTE R1 config +1 -0` predicts one note of the report's "Not checked by this intent" section, here one config line added on R1 that no rule names; `check_findings.py` lists the other forms. A file with one `NOTE` line predicts every note, and a file with none predicts findings only. A line `WHY <policy> <device> <path> <reason>` gives the reason of one finding the file predicts, word for word; of the files here only the admin-state one holds any. Every file here holds `NOTE` lines but the nxosv9000 one, since no NX-OS capture shows what R3's notes would be. New captures key OSPF neighbors by interface, so each file is its recorded run's prediction with every OSPF path at the interface the intent names (for nxosv9000 and cat8000v, the IOSv run's, with R3's own interface). Each second-platform file also predicts `V_OPER R1 interface.Ethernet0/3.oper_status`, from its intent's status rule: ten findings where the 2026-11-21 and 2026-12-19 runs predicted and gave nine. The 2026-12-20 Catalyst 8000V run predicted and gave the ten. With an IOSv or NX-OS R3 that finding is checked on synthetic snapshots and by replay only. The run script checks its report against its file, and `tests/test_lab_scripts.py` reads the same file to pin the prediction and checks each OSPF line against the intent. A recorded run's prediction stays as made beside its evidence in `fixtures/lab-2026-11-21/`, `fixtures/lab-2026-12-19/`, `fixtures/lab-2026-12-20/`, or `fixtures/lab-2026-12-22/`. |
+| `expect-ospf-deadtimer.txt`, `expect-ibgp.txt`, `expect-admin-state.txt`, `expect-link-stop.txt`, `expect-second-platform-<platform>.txt` | The predicted findings of each run's next change comparison, one `<policy> <device> <path>` per line, written before any capture exists. A path cannot hold a space, so a finding at a virtual or sham link, whose name holds one, cannot be written here. A line such as `NOTE R1 config +1 -0` predicts one note of the report's "Not checked by this intent" section, here one config line added on R1 that no rule names; `check_findings.py` lists the other forms. A file with one `NOTE` line predicts every note, and a file with none predicts findings only. A line `WHY <policy> <device> <path> <reason>` gives the reason of one finding the file predicts, word for word; of the files here only the admin-state one holds any. Every file here holds `NOTE` lines but the nxosv9000 one, since no NX-OS capture shows what R3's notes would be. New captures key OSPF neighbors by interface, so each file is its recorded run's prediction with every OSPF path at the interface the intent names (for nxosv9000 and cat8000v, the IOSv run's, with R3's own interface). Each second-platform file also predicts `V_OPER R1 interface.Ethernet0/3.oper_status`, from its intent's status rule: ten findings where the 2026-11-21 and 2026-12-19 runs predicted and gave nine. The Catalyst 8000V runs of 2026-12-20 and 2026-12-22 predicted and gave the ten. With an IOSv or NX-OS R3 that finding is checked on synthetic snapshots and by replay only. The run script checks its report against its file, and `tests/test_lab_scripts.py` reads the same file to pin the prediction and checks each OSPF line against the intent. A recorded run's prediction stays as made beside its evidence in `fixtures/lab-2026-11-21/`, `fixtures/lab-2026-12-19/`, `fixtures/lab-2026-12-20/`, or `fixtures/lab-2026-12-22/`. |
 | `intent-second-platform-<platform>.yaml` | The intent each platform's next second-platform run reads. For cat8000v it is the intent the 2026-12-20 and 2026-12-22 runs read, whose copy stays beside each run's evidence. The link-stop run reads the cat8000v one too. For iosv it is the recorded run's intent with one line added: `oper_status: up` on R1's Ethernet0/3 rule. The nxosv9000 one is a draft, written from Genie's NX-OS data with no capture to copy from, and names the same status. Each may be corrected before a run, never after one. |
 | `raw_learn.py` | Reads one device once, through the connect a capture uses, and keeps for each feature every command Genie sent, the raw answer, and Genie's data, with the login values and the secrets `sanitize_capture.py` knows masked. It says which features ncv can capture; exit 0 when at least one and the running config can be. When a login value is still in the masked text it keeps nothing. `run-always-on.sh` runs it before its first capture, since a failed `ncv snapshot` keeps nothing. |
 | `intent_from_snapshot.py` | Writes an intent that says "stay as this snapshot is": each interface that reads up or down, each neighbor that is FULL or Established, and the first 40 routes a device has of its own. It writes no config rule, since a config line can hold a secret. `run-always-on.sh` uses it on a device nobody here set up. |
@@ -565,16 +565,17 @@ What only the run could confirm, and what the 2026-11-21 run showed:
 
 ## The second-platform run
 
-Until this run, everything published came from one image, IOS XE 17.15 on IOL. This run adds a
-third router, R3, on another platform, joined to R1, and breaks the link from R1's end: an
-adjacency lost and seen from both ends, one end on each platform. It tests ncv's adapter on Genie
-data shaped by another platform. It was recorded on 2026-11-21 with R3 on IOSv
+Until this run, everything published came from one image, IOS XE 17.15 on IOL. This run adds a third
+router, R3, on another platform, joined to R1, and breaks the link from R1's end: an adjacency lost
+and seen from both ends, one end on each platform. It tests ncv's adapter on Genie data shaped by
+another platform. It was recorded on 2026-11-21 with R3 on IOSv
 (`fixtures/lab-2026-11-21/second-platform-iosv`), on 2026-12-19 with R3 on Catalyst 8000V
-(`fixtures/lab-2026-12-19/second-platform-cat8000v`), and on 2026-12-20 with R3 on Catalyst 8000V
-again and a status rule on R1 Ethernet0/3 (`fixtures/lab-2026-12-20/second-platform-cat8000v`). An
-attempt with R3 on NX-OS on the evening of 2026-11-21 stopped before any capture. Each unknown is
-written to fail early with a message that says what to look at; the list at the end of this
-section says which ones the four attempts settled and which stay open.
+(`fixtures/lab-2026-12-19/second-platform-cat8000v`), on 2026-12-20 with R3 on Catalyst 8000V again
+and a status rule on R1 Ethernet0/3 (`fixtures/lab-2026-12-20/second-platform-cat8000v`), and on
+2026-12-22 with a management address on R3 too (`fixtures/lab-2026-12-22/second-platform-cat8000v`).
+An attempt with R3 on NX-OS on the evening of 2026-11-21 stopped before any capture. Each unknown is
+written to fail early with a message that says what to look at; the list at the end of this section
+says which ones the five attempts settled and which stay open.
 
 The topology change is `cml_lab.py add-r3 <platform>`, through the CML API, stopping with exit 1
 and a one-line reason at the first thing that is not as it needs:
@@ -604,15 +605,16 @@ and a one-line reason at the first thing that is not as it needs:
 
 `BOOTED` is CML's state, and it is not proof that R3 booted. CML also sets it when the node
 definition's boot timeout runs out: 180 s for `iosv`, 480 s for `nxosv9000`, and 250 s for
-`cat8000v`, all well inside `add-r3`'s 20 minutes. On 2026-11-21 CML's events put the NX-OS
-R3's `BOOTED` 478 s after its start, at that timeout, and that R3 never loaded NX-OS. They put
-the IOSv R3's `BOOTED` 177 s after its start; that R3's console log was not read, so that this
-was the timeout too is inferred from the timing only. The IOSv R3 was up by the first
-`wait-r3-up` poll, at 13:39:35 PT, when R1 saw it as its OSPF neighbor and BGP peer. So
-`add-r3`'s `R3 BOOTED` line can be a timeout. It is not always one: on 2026-12-19 `add-r3`'s poll read the Catalyst 8000V R3
-`STARTED` at 136 s and first saw `BOOTED` at 151 s, before the 250 s timeout, and the console
-check below found a boot line in its log. On 2026-12-20 the poll read `STARTED` at 121 s and
-`BOOTED` at 136 s, and the console check found a boot line again.
+`cat8000v`, all well inside `add-r3`'s 20 minutes. On 2026-11-21 CML's events put the NX-OS R3's
+`BOOTED` 478 s after its start, at that timeout, and that R3 never loaded NX-OS. They put the IOSv
+R3's `BOOTED` 177 s after its start; that R3's console log was not read, so that this was the
+timeout too is inferred from the timing only. The IOSv R3 was up by the first `wait-r3-up` poll, at
+13:39:35 PT, when R1 saw it as its OSPF neighbor and BGP peer. So `add-r3`'s `R3 BOOTED` line can be
+a timeout. It is not always one: on 2026-12-19 `add-r3`'s poll read the Catalyst 8000V R3 `STARTED`
+at 136 s and first saw `BOOTED` at 151 s, before the 250 s timeout, and the console check below
+found a boot line in its log. On 2026-12-20 the poll read `STARTED` at 121 s and `BOOTED` at 136 s,
+on 2026-12-22 `STARTED` at 136 s and `BOOTED` at 151 s, and each time the console check found a boot
+line again.
 
 In the samples taken after the NX-OS attempt, two read-only calls told the stuck R3 from the
 running R1 and R2: CML's console log for each node (12 characters for R3, over a million each
@@ -667,39 +669,40 @@ does the same for an R3 that already existed. It reads them every 15 s until a p
 for at most 60 s. The line is one of these:
 
     R3 has sent 12 packets on its link to R1, as CML counts them (writepackets 12 from R3, the link's end B; readpackets 0 from R1)
-    CML counts no packet under writepackets, which this script reads as R3's, and 37 under readpackets, which it reads as R1's: R3 has sent nothing, or the two names are the other way round (that reading rests on one sample); going on
+    CML counts no packet under writepackets, which this script reads as R3's, and 37 under readpackets, which it reads as R1's: R3 has sent nothing, or the two names are the other way round (that reading rests on two samples); going on
     CML counts no packet on the R1-R3 link after 60 s (readpackets 0, writepackets 0): R3 may not be up yet, whatever BOOTED says; going on
     CML's statistics hold no packet count for the R1-R3 link; going on without one
     CML's statistics could not be read (GET <path>: <reason>); going on without them
 
-It never stops `add-r3`. Which of CML's two names counts R3's packets rests on one sample, taken
-on 2026-11-21: R1 was the link's end A and had sent hellos, the NX-OS R3 had not loaded its
-system, and CML gave `readpackets` 760 and `writepackets` 0, the same again 32 s later. So
-`readpackets` is read as what end A sent. A refusal built on a wrong reading would cost the
-session, and going on costs at most the 600 s wait for R1 to see R3. The next run with a working
-R3 should settle it: R1 Ethernet0/3 is still shut when `run-second-platform.sh` calls `add-r3`,
-so on a new link every packet is R3's, whichever name counts it. `add-r3` has not made this call to a real CML: UNVERIFIED there are the
-line, how soon a new packet shows in the statistics, and which way the two names point.
+It never stops `add-r3`. Which of CML's two names counts R3's packets rests on two samples that
+agree, each with one end silent and R1 as the link's end A. On 2026-11-21 R1 had sent hellos, the
+NX-OS R3 had not loaded its system, and CML gave `readpackets` 760 and `writepackets` 0, the same
+again 32 s later. On 2026-12-22 a Catalyst 8000V R3 had just booted and R1 Ethernet0/3 was still
+shut, as it is whenever `run-second-platform.sh` calls `add-r3`, and CML gave `writepackets` 8 and
+`readpackets` 0. So `readpackets` is read as what end A sent. No sample has both ends sending. A
+refusal built on a wrong reading would cost the session, and going on costs at most the 600 s wait
+for R1 to see R3. That second sample is the one time `add-r3` made this call to a real CML: the line
+it printed is the first of the five, with 8 packets, at its first reading, within 5 s of `BOOTED`.
+The other four are UNVERIFIED there.
 
-What it still does not do: it reads the log once and does not wait for a boot line, so an R3
-with output but no boot line is left to `wait-r3-up`. On 2026-12-19 `add-r3` made the console log
-call once, on CML 2.7.2, and found the boot line `Press RETURN to get started!` in the Catalyst 8000V R3's console
-log. It printed no character count beside a boot line then. On 2026-12-20 it printed one: a
-Catalyst 8000V R3's console log held 11670 characters besides whitespace when CML said BOOTED,
-the boot line among them. That is one count from one boot. Still UNVERIFIED on a real CML: the
-refusal below 100 characters, the 404 case, and the cases of a log with no boot line and of one
-that cannot be read. The call, its reply (one JSON string), and
-where the listing keeps the boot lines come from CML 2.7.2's API description and the one read
-of the stuck R3's log, made outside the repo. The 100-character limit rests on that one stuck
-console, which held 12, and on an assumption that a Cisco image prints far more than 100
-characters before its boot timeout. One count is known for a node that had just booted, 11670
-for a Catalyst 8000V on 2026-12-20. A slow image that printed fewer than 100 would be refused
-wrongly. Whether CML matches its boot lines as
-plain text in the log, as `add-r3` does, is not known either. Whether CML empties a node's
-console log when the node is started again is not known; if it does not, a boot line from an
-earlier boot of an existing R3 would pass a later boot that stuck. `add-r3` reads the whole
-log, so that a boot line printed early is not missed; for an R3 that has run a long time that
-can be megabytes (R1's was over a million characters).
+What it still does not do: it reads the log once and does not wait for a boot line, so an R3 with
+output but no boot line is left to `wait-r3-up`. On 2026-12-19 `add-r3` made the console log call
+once, on CML 2.7.2, and found the boot line `Press RETURN to get started!` in the Catalyst 8000V
+R3's console log. It printed no character count beside a boot line then. On 2026-12-20 and
+2026-12-22 it printed one: a Catalyst 8000V R3's console log held 11670 and then 12896 characters
+besides whitespace when CML said BOOTED, the boot line among them. That is two counts from two
+boots. Still UNVERIFIED on a real CML: the refusal below 100 characters, the 404 case, and the cases
+of a log with no boot line and of one that cannot be read. The call, its reply (one JSON string),
+and where the listing keeps the boot lines come from CML 2.7.2's API description and the one read of
+the stuck R3's log, made outside the repo. The 100-character limit rests on that one stuck console,
+which held 12, and on an assumption that a Cisco image prints far more than 100 characters before
+its boot timeout. Those two counts are the only ones known for a node that had just booted, both of
+one image. A slow image that printed fewer than 100 would be refused wrongly. Whether CML matches
+its boot lines as plain text in the log, as `add-r3` does, is not known either. Whether CML empties
+a node's console log when the node is started again is not known; if it does not, a boot line from
+an earlier boot of an existing R3 would pass a later boot that stuck. `add-r3` reads the whole log,
+so that a boot line printed early is not missed; for an R3 that has run a long time that can be
+megabytes (R1's was over a million characters).
 
 Every failure after the node exists ends with `R3 was created; cml_lab.py remove-r3 removes it`.
 The day-0 configuration holds R3's admin password (`NCV_LAB_PASS`), so it is echoed with
@@ -773,9 +776,10 @@ says so in one line, or says why it did not, and goes on either way:
     R3 gets a management address, 10.10.20.190: linked its GigabitEthernet2 to unmanaged-switch-0 port9
     10.10.20.190 already answers a ping: no management link for R3, so r3-ssh cannot reach it; going on
 
-It pings the address first, because nothing here knows every machine on that subnet. The default lab's own
-nodes are said to use 10.10.20.170 to .178, which is a community answer and not Cisco's documentation.
-No session has run with these lines or this link: they have not run on a device.
+It pings the address first, because nothing here knows every machine on that subnet. The default
+lab's own nodes are said to use 10.10.20.170 to .178, which is a community answer and not Cisco's
+documentation. On 2026-12-22 all of it ran: R3 took the lines from its day-0 configuration, `add-r3`
+printed the first of those two, and R3 accepted SSH at that address ("R3 over SSH", below).
 
 R3 is never configured after that: `labctl.py` configures R1's side only, so no NX-OS
 configuration dialect enters it. `labctl.py setup-r3-link` adds to the processes `setup-ospf`
@@ -795,19 +799,19 @@ and `setup-bgp` create:
       neighbor 10.1.3.3 soft-reconfiguration inbound
      exit-address-family
 
-Set up: `cp testbeds/cml-console-r3.yaml.example testbeds/lab-r3.yaml` (gitignored). It reaches
-R1 and R2 as `cml-console.yaml.example` does and R3 through the same console server
-(`open /default-lab/R3/0`). NX-OS asks for its own login after the CML one, so R3's connection
-lists `login_creds: [default, nxos]` next to `command:` (under `arguments:` Unicon ignores it),
-with the `nxos` credential the admin user `add-r3` created; the example's header shows the IOS
-form for the other two platforms, whose console has no login. On 2026-11-21 ncv reached the IOSv
-R3 that way, with the CML login alone, and captured it three times with no connect error. On
-2026-12-19 it reached the Catalyst 8000V R3 the same way, with `os: iosxe`, and captured it
-three times. ncv has made no connection to an NX-OS R3. ncv's capture fails at connect, with
-nothing sent at the prompt, when R3's console shows a first-boot setup dialog (NX-OS POAP, its
-admin-password prompt, the IOS setup dialog), a loader or ROMMON prompt, or NX-OS's boot-mode prompt: Unicon
-would otherwise answer the dialog or boot the device during a capture. `docs/LIVE.md`, "Collection behavior",
-lists every such prompt with its message.
+Set up: `cp testbeds/cml-console-r3.yaml.example testbeds/lab-r3.yaml` (gitignored). It reaches R1
+and R2 as `cml-console.yaml.example` does and R3 through the same console server (`open
+/default-lab/R3/0`). NX-OS asks for its own login after the CML one, so R3's connection lists
+`login_creds: [default, nxos]` next to `command:` (under `arguments:` Unicon ignores it), with the
+`nxos` credential the admin user `add-r3` created; the example's header shows the IOS form for the
+other two platforms, whose console has no login. On 2026-11-21 ncv reached the IOSv R3 that way,
+with the CML login alone, and captured it three times with no connect error. On 2026-12-19 it
+reached the Catalyst 8000V R3 the same way, with `os: iosxe`, and captured it three times, as it did
+with a new one on 2026-12-20 and on 2026-12-22. ncv has made no connection to an NX-OS R3. ncv's
+capture fails at connect, with nothing sent at the prompt, when R3's console shows a first-boot
+setup dialog (NX-OS POAP, its admin-password prompt, the IOS setup dialog), a loader or ROMMON
+prompt, or NX-OS's boot-mode prompt: Unicon would otherwise answer the dialog or boot the device
+during a capture. `docs/LIVE.md`, "Collection behavior", lists every such prompt with its message.
 
 `run-second-platform.sh <platform>` first checks the platform against `cml_lab.py`'s table,
 that `testbeds/lab-r3.yaml` (or `NCV_TESTBED`) gives R3 that platform's `os`, and that
@@ -843,42 +847,41 @@ cannot be read, or does not match costs no typed login there either. Then:
 10. `r3-noshut` and `wait-r3-up 300`;
 11. restored capture and compare, expecting exit 0.
 
-There is one intent per platform, because the strings differ. Each names devices R1 and R3; the
-OSPF adjacencies (R1 neighbor 3.3.3.3 on Ethernet0/3, R3 neighbor 1.1.1.1 on its first data
-interface) and the BGP ones (R1 neighbor 10.1.3.3 remote AS 65003, R3 neighbor 10.1.3.1 remote AS
-65001, both in vrf default); R1's routes 10.1.3.0/24 connected, 3.3.3.3/32 ospf, and 172.16.3.0/24
-bgp, and R3's 10.1.3.0/24 (`direct` on NX-OS, `connected` on IOS), 1.1.1.0/24 ospf, and
-10.10.10.0/24 bgp; the counters of R1 Ethernet0/3 and R3's first data interface, and R1
-Ethernet0/3's status, which must be `up`; R1's lines `ip address 10.1.3.1 255.255.255.0`,
-`network 10.1.3.0 0.0.0.255 area 0`, `neighbor 10.1.3.3 remote-as 65003`, and
-`neighbor 10.1.3.3 timers 3 9`, and for R3 only `router bgp 65003`, since no capture existed to
-copy its lines from when the intents were written. The three files differ only in R3's interface
-name and its connected-route string. R3's interface rule names no status, since R3's records on
-NX-OS may carry none. ncv does not alias `direct` to `connected` or fold `Mgmt0` to `mgmt0`: an
-intent copies what the device's capture says. These strings came from Genie's parsers and test
-data, not from a device. The IOSv and Catalyst 8000V ones held: the no-change check showed that
-the first pre capture of each met every rule, so the intents those runs used, kept as made in
-`fixtures/lab-2026-11-21/` and `fixtures/lab-2026-12-19/`, needed no correction. Those two
-recorded intents name no status. The 2026-12-20 run's intent, kept in `fixtures/lab-2026-12-20/`,
-names R1 Ethernet0/3's, and its pre capture met every rule too. The next runs read
-`scripts/lab/intent-second-platform-<platform>.yaml`. For Catalyst 8000V that is the intent the
-2026-12-20 run read. For IOSv it is the recorded intent plus `oper_status: up` on R1's
+There is one intent per platform, because the strings differ. Each names devices R1 and R3; the OSPF
+adjacencies (R1 neighbor 3.3.3.3 on Ethernet0/3, R3 neighbor 1.1.1.1 on its first data interface)
+and the BGP ones (R1 neighbor 10.1.3.3 remote AS 65003, R3 neighbor 10.1.3.1 remote AS 65001, both
+in vrf default); R1's routes 10.1.3.0/24 connected, 3.3.3.3/32 ospf, and 172.16.3.0/24 bgp, and R3's
+10.1.3.0/24 (`direct` on NX-OS, `connected` on IOS), 1.1.1.0/24 ospf, and 10.10.10.0/24 bgp; the
+counters of R1 Ethernet0/3 and R3's first data interface, and R1 Ethernet0/3's status, which must be
+`up`; R1's lines `ip address 10.1.3.1 255.255.255.0`, `network 10.1.3.0 0.0.0.255 area 0`, `neighbor
+10.1.3.3 remote-as 65003`, and `neighbor 10.1.3.3 timers 3 9`, and for R3 only `router bgp 65003`,
+since no capture existed to copy its lines from when the intents were written. The three files
+differ only in R3's interface name and its connected-route string. R3's interface rule names no
+status, since R3's records on NX-OS may carry none. ncv does not alias `direct` to `connected` or
+fold `Mgmt0` to `mgmt0`: an intent copies what the device's capture says. These strings came from
+Genie's parsers and test data, not from a device. The IOSv and Catalyst 8000V ones held: the
+no-change check showed that the first pre capture of each met every rule, so the intents those runs
+used, kept as made in `fixtures/lab-2026-11-21/` and `fixtures/lab-2026-12-19/`, needed no
+correction. Those two recorded intents name no status. The intent of the 2026-12-20 and 2026-12-22
+runs, kept beside each, names R1 Ethernet0/3's, and both pre captures met every rule too. The next
+runs read `scripts/lab/intent-second-platform-<platform>.yaml`. For Catalyst 8000V that is the
+intent those two runs read. For IOSv it is the recorded intent plus `oper_status: up` on R1's
 Ethernet0/3 rule, and for NX-OS the draft with the same line. The NX-OS one may still need
-correcting, and the no-change check is what will say so; the script then says to compare the
-intent with `captures/second-platform-<stamp>/pre`, correct a draft intent, and rerun. R3's
-interface also appears in R3's OSPF line of
-`scripts/lab/expect-second-platform-<platform>.txt`, so a corrected interface goes there too, or
-`check_inputs.py` refuses the pair before any login; a test checks that each OSPF line names the
-interface its intent does. Every
-platform's intent in `scripts/lab` may be corrected the same way before a run, never after one.
-The recorded intents under `fixtures/` are evidence: their rules stay as they are.
+correcting, and the no-change check is what will say so; the script then says to compare the intent
+with `captures/second-platform-<stamp>/pre`, correct a draft intent, and rerun. R3's interface also
+appears in R3's OSPF line of `scripts/lab/expect-second-platform-<platform>.txt`, so a corrected
+interface goes there too, or `check_inputs.py` refuses the pair before any login; a test checks that
+each OSPF line names the interface its intent does. Every platform's intent in `scripts/lab` may be
+corrected the same way before a run, never after one. The recorded intents under `fixtures/` are
+evidence: their rules stay as they are.
 
-Predicted findings, pinned on synthetic snapshots in `tests/test_lab_scripts.py` and merged with
-the script and the intent before the run (PR #16; PR #25 then rewrote the Catalyst 8000V
-file's OSPF lines for the by-interface shape, before its run). The IOSv run on 2026-11-21 and
-the Catalyst 8000V run on 2026-12-19 matched them, and the Catalyst 8000V run on 2026-12-20
-matched them with R1's `V_OPER` added (`fixtures/lab-2026-11-21/SOURCE.md`,
-`fixtures/lab-2026-12-19/SOURCE.md`, `fixtures/lab-2026-12-20/SOURCE.md`):
+Predicted findings, pinned on synthetic snapshots in `tests/test_lab_scripts.py` and merged with the
+script and the intent before the run (PR #16; PR #25 then rewrote the Catalyst 8000V file's OSPF
+lines for the by-interface shape, before its run). The IOSv run on 2026-11-21 and the Catalyst 8000V
+run on 2026-12-19 matched them, and the Catalyst 8000V runs on 2026-12-20 and 2026-12-22 matched
+them with R1's `V_OPER` added (`fixtures/lab-2026-11-21/SOURCE.md`,
+`fixtures/lab-2026-12-19/SOURCE.md`, `fixtures/lab-2026-12-20/SOURCE.md`,
+`fixtures/lab-2026-12-22/SOURCE.md`):
 
 | Comparison | Exit | Findings |
 |---|---|---|
@@ -886,44 +889,40 @@ matched them with R1's `V_OPER` added (`fixtures/lab-2026-11-21/SOURCE.md`,
 | pre vs post (`shutdown` on R1 Ethernet0/3) | 1 | nine: `V_ADJ` ospf and bgp on R1 (neighbors 3.3.3.3 and 10.1.3.3) and on R3 (neighbors 1.1.1.1 and 10.1.3.1); `V_ROUTE` R1 10.1.3.0/24, 3.3.3.3/32, and 172.16.3.0/24; `V_ROUTE` R3 1.1.1.0/24 and 10.10.10.0/24 |
 | pre vs restored | 0 | none |
 
-That table is the prediction of the 2026-11-21 and 2026-12-19 runs. The prediction since
-PR #32 is those nine plus `V_OPER` R1 `interface.Ethernet0/3.oper_status`, from R1's status rule:
-ten in all. The Catalyst 8000V run on 2026-12-20 gave exactly the ten
-(`fixtures/lab-2026-12-20/SOURCE.md`). With an IOSv or NX-OS R3 it is pinned on synthetic
-snapshots and by replay only.
-Replayed with the next cat8000v intent and prediction, the 2026-12-19 captures give no finding
-in pre vs pre and pre vs restored and exactly the ten in pre vs post, and `check_findings.py`
-exits 0. The 2026-11-21 captures store OSPF in the flat shape, so the next iosv prediction cannot
-match them; with the next iosv intent they give the recorded run's nine, in that shape, plus the
-`V_OPER`. In that replay of the 2026-12-19 captures, the report's "Not checked by this intent"
-section, which the run prints after its verdict, lists R2 as a device the intent does not list,
-one config line added on R1 (the `shutdown`), and no interface, since a status rule now names
-Ethernet0/3. Since 2026-12-22 the next cat8000v and iosv files predict the first two as `NOTE`
-lines, so any other note is unexpected. This note prediction has not run in a lab. The
-2026-12-20 run's log printed those same notes after its verdict.
+That table is the prediction of the 2026-11-21 and 2026-12-19 runs. The prediction since PR #32 is
+those nine plus `V_OPER` R1 `interface.Ethernet0/3.oper_status`, from R1's status rule: ten in all.
+The Catalyst 8000V runs on 2026-12-20 and 2026-12-22 gave exactly the ten. With an IOSv or NX-OS R3
+it is pinned on synthetic snapshots and by replay only. Replayed with the next cat8000v intent and
+prediction, the 2026-12-19 captures give no finding in pre vs pre and pre vs restored and exactly
+the ten in pre vs post, and `check_findings.py` exits 0. The 2026-11-21 captures store OSPF in the
+flat shape, so the next iosv prediction cannot match them; with the next iosv intent they give the
+recorded run's nine, in that shape, plus the `V_OPER`. In that replay of the 2026-12-19 captures,
+the report's "Not checked by this intent" section, which the run prints after its verdict, lists R2
+as a device the intent does not list, one config line added on R1 (the `shutdown`), and no
+interface, since a status rule now names Ethernet0/3. Since 2026-12-22 the next cat8000v and iosv
+files predict the first two as `NOTE` lines, so any other note is unexpected. The 2026-12-22
+Catalyst 8000V run was checked against its two and gave exactly them, the notes the 2026-12-20 run's
+log had printed after its verdict. With an IOSv R3 the note prediction has not run in a lab.
 
-R3's own 10.1.3.0/24 stays: the nine assume R3's interface stays up when R1 shuts its end,
-because CML does not pass carrier across a link. If it does go down, R3 also loses that route
-and the run gives ten (eleven with the next run's `V_OPER`); the expected files say so in their
-comments. On IOSv it stayed up: R3's
-GigabitEthernet0/0 kept its status, R3 kept 10.1.3.0/24 as connected, and the run gave nine. On
-the Catalyst 8000V the same held for GigabitEthernet1, and that run gave nine too. On
-2026-12-20 it stayed up again, and that run gave ten. The recorded predictions are
-`fixtures/lab-2026-11-21/expect-second-platform-iosv.txt`,
-`fixtures/lab-2026-12-19/expect-second-platform-cat8000v.txt`, and
-`fixtures/lab-2026-12-20/expect-second-platform-cat8000v.txt`, kept as made. The next run's
-prediction for each platform is `scripts/lab/expect-second-platform-<platform>.txt`, which the
-test reads and the script checks its change report against. New captures key OSPF neighbors by
-interface, and each holds the `V_OPER` line, so the three files are the same except R3's OSPF
-line, which names R3's interface on that platform (`GigabitEthernet0/0`
-on IOSv, `GigabitEthernet1` on Catalyst 8000V, `Ethernet1/1` on NX-OS); R1's names
-`Ethernet0/3`. The synthetic snapshots are built
-through ncv's own adapter from Genie's shapes, R3's as each platform writes them (on NX-OS:
-lowercase BGP states, `direct`, and interface records that carry no status, which ncv keeps as
-unknown), and a further test shows that an R3 capture saying `connected` fails the NX-OS
-draft's no-change check with one `V_ROUTE`: the platform's strings are part of the intent. If a
-run stops with Ethernet0/3 shut, `change.sh r3-undo` brings it back, or the next run's
-`labctl.py reset` puts the port back as it ships.
+R3's own 10.1.3.0/24 stays: the nine assume R3's interface stays up when R1 shuts its end, because
+CML does not pass carrier across a link. If it does go down, R3 also loses that route and the run
+gives ten (eleven with the next run's `V_OPER`); the expected files say so in their comments. On
+IOSv it stayed up: R3's GigabitEthernet0/0 kept its status, R3 kept 10.1.3.0/24 as connected, and
+the run gave nine. On the Catalyst 8000V the same held for GigabitEthernet1, and that run gave nine
+too. On 2026-12-20 and 2026-12-22 it stayed up again, and those runs gave ten. The recorded
+predictions are `fixtures/lab-2026-11-21/expect-second-platform-iosv.txt` and, for Catalyst 8000V,
+`expect-second-platform-cat8000v.txt` in `fixtures/lab-2026-12-19/`, `fixtures/lab-2026-12-20/`, and
+`fixtures/lab-2026-12-22/`, kept as made. The next run's prediction for each platform is
+`scripts/lab/expect-second-platform-<platform>.txt`, which the test reads and the script checks its
+change report against. New captures key OSPF neighbors by interface, and each holds the `V_OPER`
+line, so the three files are the same except R3's OSPF line, which names R3's interface on that
+platform (`GigabitEthernet0/0` on IOSv, `GigabitEthernet1` on Catalyst 8000V, `Ethernet1/1` on
+NX-OS); R1's names `Ethernet0/3`. The synthetic snapshots are built through ncv's own adapter from
+Genie's shapes, R3's as each platform writes them (on NX-OS: lowercase BGP states, `direct`, and
+interface records that carry no status, which ncv keeps as unknown), and a further test shows that
+an R3 capture saying `connected` fails the NX-OS draft's no-change check with one `V_ROUTE`: the
+platform's strings are part of the intent. If a run stops with Ethernet0/3 shut, `change.sh r3-undo`
+brings it back, or the next run's `labctl.py reset` puts the port back as it ships.
 
 What the IOSv run showed beyond the nine. Genie's output for classic IOS normalized into the
 same snapshot layout as IOS XE, with no adapter change: R3's OSPF, BGP, routing, and interface
@@ -954,8 +953,16 @@ them only in their `Last configuration change` line. Its log printed the report'
 listed, one config line added on R1, and no interface listed. Its first reset found the 2026-12-19
 session's configuration on R1 and R2 and removed it. The restored comparison gave 0 findings.
 
-Assumptions the attempts had to check, each with how it fails and what 2026-11-21,
-2026-12-19, and 2026-12-20 showed:
+What the third Catalyst 8000V run showed, on 2026-12-22, in a new reservation. It gave the same ten
+findings, and the two notes its prediction held: the first time a note prediction of this run was
+checked in a lab. R3 had its management interface, and nothing else in the comparison moved: the
+OSPF and BGP files equal those of 2026-12-20, the routing files differ by R3's three routes in vrf
+NCV-MGMT, and the interface files by `enabled`, which captures now hold, and by R3's
+GigabitEthernet2, which is up. The two later steps of that session read R3 over SSH and stopped its
+link ("R3 over SSH" and "The link-stop run", below).
+
+Assumptions the attempts had to check, each with how it fails and what 2026-11-21, 2026-12-19,
+2026-12-20, and 2026-12-22 showed:
 
 - **Try the platforms in the order `iosv`, `cat8000v`, `nxosv9000`.** IOSv is light and needs
   neither a licence nor a boot line; NX-OS 9000v is the heaviest. `probe.sh` says which have a
@@ -966,10 +973,11 @@ Assumptions the attempts had to check, each with how it fails and what 2026-11-2
   two platforms, because each needs its own R3 entry and the session checks it before any prompt.
   On 2026-11-21 IOSv ran first, and NX-OS next, in a session that began with `remove-r3`.
   Catalyst 8000V ran on 2026-12-19, in a new reservation, in a session that ended with
-  `remove-r3`, and again on 2026-12-20, in the same reservation, with the same session command.
+  `remove-r3`, on 2026-12-20, in the same reservation, with the same session command, and on
+  2026-12-22, in another ("The session of 2026-12-22", below).
 - **The image exists.** `add-r3` refuses before any change: `the controller has no node
   definition <platform>` or `node definition <platform> has no image`. The probe found all
-  three on CML 2.7.2, on 2026-11-21 and again on 2026-12-19 and 2026-12-20: `iosv-159-3-m9`,
+  three on CML 2.7.2, on 2026-11-21 and on each day since, up to 2026-12-22: `iosv-159-3-m9`,
   `cat8000v-17-15-01a`, and `nxosv9300-10-5-1-f`.
 - **R1 Ethernet0/3 is in the topology and free.** `add-r3` refuses, naming the link that uses
   it. The probe found it free on each day.
@@ -978,19 +986,18 @@ Assumptions the attempts had to check, each with how it fails and what 2026-11-2
   and R3 is left for `remove-r3`. Settled on CML 2.7.2: with R1 running, it linked R1
   Ethernet0/3 to the IOSv R3's GigabitEthernet0/0, and later to the NX-OS R3's Ethernet1/1, and
   reported each link STARTED. On 2026-12-19 it did the same with the Catalyst 8000V R3's
-  GigabitEthernet1, and again on 2026-12-20.
-- **The form of `configuration` the API accepts.** `add-r3` sends one string; Cisco's client
-  also sends a list of named files. If CML drops it, `add-r3` stops with `CML did not keep the
-  day-0 configuration` before starting R3. If CML keeps it but R3 boots without applying it, R3
-  comes up unconfigured and `wait-r3-up` times out with R1's line protocol up and no OSPF. CML
-  kept the one string for all four R3s. The IOSv R3 applied it: at the first poll R1 saw it as
-  an OSPF neighbor FULL and a BGP peer with a prefix learned. So did the Catalyst 8000V R3 of
-  2026-12-19, by the poll at 18:57:24 PT, and the one of 2026-12-20, by the poll at 20:02:50 PT.
-  The NX-OS attempt timed out in
-  `wait-r3-up` with R1 Ethernet0/3 up/up, no OSPF neighbor, no BGP peer, and only R2 in R1's CDP
-  table. A read-only look afterwards showed that this R3 never loaded NX-OS, so it never read
-  its configuration (the NX-OS attempt, below). Whether an NX-OS R3 applies the one string is
-  still open.
+  GigabitEthernet1, and again on 2026-12-20 and 2026-12-22.
+- **The form of `configuration` the API accepts.** `add-r3` sends one string; Cisco's client also
+  sends a list of named files. If CML drops it, `add-r3` stops with `CML did not keep the day-0
+  configuration` before starting R3. If CML keeps it but R3 boots without applying it, R3 comes up
+  unconfigured and `wait-r3-up` times out with R1's line protocol up and no OSPF. CML kept the one
+  string for all five R3s. The IOSv R3 applied it: at the first poll R1 saw it as an OSPF neighbor
+  FULL and a BGP peer with a prefix learned. So did the Catalyst 8000V R3 of 2026-12-19, by the poll
+  at 18:57:24 PT, the one of 2026-12-20, by the poll at 20:02:50 PT, and the one of 2026-12-22, by
+  the poll at 23:18:42 PT. The NX-OS attempt timed out in `wait-r3-up` with R1 Ethernet0/3 up/up, no
+  OSPF neighbor, no BGP peer, and only R2 in R1's CDP table. A read-only look afterwards showed that
+  this R3 never loaded NX-OS, so it never read its configuration (the NX-OS attempt, below). Whether
+  an NX-OS R3 applies the one string is still open.
 - **The image's `boot nxos bootflash:...` line.** A custom day-0 configuration may replace CML's
   template, which carries that line and the management VRF. Symptom: R3's console sits at
   `loader>` and the boot never completes. `add-r3`'s poll does not catch that, because CML
@@ -1003,27 +1010,28 @@ Assumptions the attempts had to check, each with how it fails and what 2026-11-2
   log for it held 12 characters, with no `loader>` prompt. CML's own default day-0 configuration
   for `nxosv9000` carries a workaround for a boot that stops at `loader>` (an EEM applet that
   sets `boot nxos`); the one `add-r3` sends does not.
-- **The interface labels.** `Ethernet1/1`, `GigabitEthernet1`, and `GigabitEthernet0/0` come
-  from CML's documentation. If R3 has no interface by that label, `add-r3` stops and lists the
-  labels it has. `GigabitEthernet0/0` (IOSv) and `Ethernet1/1` (NX-OS) were on the nodes
-  `add-r3` created on 2026-11-21, and `GigabitEthernet1` (Catalyst 8000V) on the ones it created
-  on 2026-12-19 and 2026-12-20.
+- **The interface labels.** `Ethernet1/1`, `GigabitEthernet1`, and `GigabitEthernet0/0` come from
+  CML's documentation. If R3 has no interface by that label, `add-r3` stops and lists the labels it
+  has. `GigabitEthernet0/0` (IOSv) and `Ethernet1/1` (NX-OS) were on the nodes `add-r3` created on
+  2026-11-21, and `GigabitEthernet1` (Catalyst 8000V) on the ones it created on 2026-12-19,
+  2026-12-20, and 2026-12-22.
 - **Boot time and memory.** `add-r3` refuses up front when free memory is plainly short; CML may
-  still refuse the start (`CML has not started R3 (memory or licence; see cml_lab.py inspect)`
-  after 3 minutes), or a slow boot may outlast the 20-minute wait. The `iosv` node definition
-  asks for 512 MiB; with 29783 MiB free, `add-r3`'s poll saw that R3 BOOTED after 181 s (CML's
-  events: 177 s after its start). The `nxosv9000` one asks for 12288 MiB; with 29757 MiB free,
-  the poll saw BOOTED after 483 s (CML's events: 478 s). Neither number is a boot time. The
-  NX-OS one is the node definition's 480 s boot timeout; the IOSv one fits the `iosv` timeout of
-  180 s, an inference from the timing, since that R3's console log was not read. The IOSv R3 was
-  up by the first `wait-r3-up` poll, at 13:39:35 PT, when R1 saw it as its OSPF neighbor and BGP
-  peer; the NX-OS R3 never loaded NX-OS. The `cat8000v` node definition asks for 4096 MiB; with
-  29896 MiB free on 2026-12-19, the poll read that R3 STARTED at 136 s and first saw it BOOTED at
-  151 s, before the `cat8000v` timeout of 250 s, and its console log held a boot line. CML's
-  lab events were not read that day, so the two poll times are all that dates that BOOTED. On
-  2026-12-20, with 29791 MiB free, the poll read R3 STARTED at 121 s and BOOTED at 136 s, and
-  its console log held 11670 characters besides whitespace, a boot line among them. CML's lab
-  events were not read that day either.
+  still refuse the start (`CML has not started R3 (memory or licence; see cml_lab.py inspect)` after
+  3 minutes), or a slow boot may outlast the 20-minute wait. The `iosv` node definition asks for 512
+  MiB; with 29783 MiB free, `add-r3`'s poll saw that R3 BOOTED after 181 s (CML's events: 177 s
+  after its start). The `nxosv9000` one asks for 12288 MiB; with 29757 MiB free, the poll saw BOOTED
+  after 483 s (CML's events: 478 s). Neither number is a boot time. The NX-OS one is the node
+  definition's 480 s boot timeout; the IOSv one fits the `iosv` timeout of 180 s, an inference from
+  the timing, since that R3's console log was not read. The IOSv R3 was up by the first `wait-r3-up`
+  poll, at 13:39:35 PT, when R1 saw it as its OSPF neighbor and BGP peer; the NX-OS R3 never loaded
+  NX-OS. The `cat8000v` node definition asks for 4096 MiB; with 29896 MiB free on 2026-12-19, the
+  poll read that R3 STARTED at 136 s and first saw it BOOTED at 151 s, before the `cat8000v` timeout
+  of 250 s, and its console log held a boot line. CML's lab events were not read that day, so the
+  two poll times are all that dates that BOOTED. On 2026-12-20, with 29791 MiB free, the poll read
+  R3 STARTED at 121 s and BOOTED at 136 s, and its console log held 11670 characters besides
+  whitespace, a boot line among them. On 2026-12-22, with 29899 MiB free, it read STARTED at 136 s
+  and BOOTED at 151 s, with 12896 characters and a boot line. CML's lab events were not read on
+  those days either.
 - **The console path and login chain for R3.** `open /default-lab/R3/0`, then for NX-OS the
   admin login. If either is wrong, the pre capture fails at connect for R3 with Unicon's own
   message (`failed to connect to R3`); a device left at a first-boot dialog fails it too, with
@@ -1038,28 +1046,28 @@ Assumptions the attempts had to check, each with how it fails and what 2026-11-2
   2026-12-19 it worked too, with `os: iosxe`: R3's console showed `R3>` at the first connect,
   `enable` gave `R3#` with no password prompt, and at the second and third connects it was
   already at `R3#`. No first-boot dialog appeared, and the connect guard refused none of the
-  nine connects that day. The NX-OS admin login and
+  nine connects that day, nor any of 2026-12-22's. The NX-OS admin login and
   these refusals are still checked against Unicon's mock devices only: ncv never
   connected to the NX-OS R3. After the attempt, an ad-hoc read-only script outside the repo
   opened that R3's console the way ncv does; Unicon timed out with an empty buffer, and CML's
   console log for that R3 held only 12 characters.
-- **What the console server shows when a console is opened.** If it replays old console output,
-  a first-boot dialog or a loader prompt from R3's boot could still be in that history, and ncv
-  would refuse a healthy R3 at connect with the message for that prompt. Open R3's console by hand
-  (`ssh -tt developer@10.10.20.161 "open /default-lab/R3/0"`; without `-tt` the console server
-  answers `Can't use tty, is there one?`) to see what it shows now. Still open: the three IOSv
-  connects and the three Catalyst 8000V connects raised no first-boot refusal, and no by-hand
-  look at R3's console is recorded. The one later connection to the NX-OS R3's console got
-  nothing back, but that R3 had printed only 12 characters to replay.
+- **What the console server shows when a console is opened.** If it replays old console output, a
+  first-boot dialog or a loader prompt from R3's boot could still be in that history, and ncv would
+  refuse a healthy R3 at connect with the message for that prompt. Open R3's console by hand (`ssh
+  -tt developer@10.10.20.161 "open /default-lab/R3/0"`; without `-tt` the console server answers
+  `Can't use tty, is there one?`) to see what it shows now. Still open: no connect to an IOSv or a
+  Catalyst 8000V R3 has raised a first-boot refusal, and no by-hand look at R3's console is
+  recorded. The one later connection to the NX-OS R3's console got nothing back, but that R3 had
+  printed only 12 characters to replay.
 - **Genie's NX-OS shapes on a real 9000v.** Taken from Genie's test data. A shape the adapter
   does not handle fails the pre capture at a named learn; a string that differs (`direct`, an
   interface name, a state) is named by the no-change check. Still open: no NX-OS capture exists.
   Classic IOS on IOSv needed no adapter change, nor did IOS XE on a Catalyst 8000V.
-- **R3's interface stays up when R1 shuts its end.** If not, the change comparison has one
-  finding more than predicted, and `check_findings.py` names it as unexpected. Where the file holds
-  `NOTE` lines, R3's interface status is then an unexpected note too. On IOSv and on
-  the Catalyst 8000V it stayed up, and each run gave nine. On 2026-12-20 it stayed up again, and
-  that run gave its ten.
+- **R3's interface stays up when R1 shuts its end.** If not, the change comparison has one finding
+  more than predicted, and `check_findings.py` names it as unexpected. Where the file holds `NOTE`
+  lines, R3's interface status is then an unexpected note too. On IOSv and on the Catalyst 8000V it
+  stayed up, and each run gave nine. On 2026-12-20 and 2026-12-22 it stayed up again, and those runs
+  gave their ten.
 - **An R3 capture must be read line by line before it is published.** `sanitize_capture.py`'s
   NX-OS rules (`username ... password <type> <hash> role ...` and `snmp-server user ... auth
   ... localizedkey`) were written from NX-OS's documented forms, not from a capture. The IOSv
@@ -1070,12 +1078,13 @@ Assumptions the attempts had to check, each with how it fails and what 2026-11-2
   certificate rule removed the body of its `certificate ca 01` under `SLA-TrustPoint`. Nothing
   else needed removing, and the sanitizer needed no new rule. Each config of the 2026-12-20
   capture was compared by script with the published 2026-12-19 one, and differs from it in its
-  `Last configuration change` line only. The NX-OS rules are still untried.
+  `Last configuration change` line only. R3's of 2026-12-22 has new lines, so it was read line by line
+  again: they are the ones `add-r3` sends, and none is a secret. The NX-OS rules are still untried.
 
-`cml_lab.py remove-r3` ran for the first time at the start of the NX-OS session. It stopped the
-IOSv R3, wiped its disks, deleted its link to R1 Ethernet0/3, and deleted the node. On
-2026-12-19 it took the Catalyst 8000V R3 out the same way at the end of the session, and on
-2026-12-20 it took that day's Catalyst 8000V R3 out again.
+`cml_lab.py remove-r3` ran for the first time at the start of the NX-OS session. It stopped the IOSv
+R3, wiped its disks, deleted its link to R1 Ethernet0/3, and deleted the node. On 2026-12-19 it took
+the Catalyst 8000V R3 out the same way at the end of the session, and on 2026-12-20 and 2026-12-22
+it took that day's Catalyst 8000V R3 out again, on the last day with its management link.
 
 The NX-OS attempt, 21:18 to 21:40 PT (`fixtures/lab-2026-11-21/SOURCE.md` has the details):
 `add-r3 nxosv9000` created R3, CML kept its day-0 configuration, `add-r3` linked R1 Ethernet0/3
@@ -1114,13 +1123,14 @@ NX-OS plugin answered a device at a loader prompt by sending `boot`, and one at 
 prompt by sending `load-nxos`. No real device was affected. ncv's capture now refuses both
 prompts at connect and sends nothing, which is also checked against the mock devices only.
 
-## The admin-state run (prepared, not run)
+## The admin-state run
 
 An interface an operator shut and one that is down for another reason both read `down`. Since
 2026-12-22 a capture also stores what Genie calls `enabled`, and the reason of a `V_OPER` finding ends
-with it: whether the post snapshot marks the interface administratively down. This run is to show both
-endings in one comparison, from one operator command. The admin-state run has not run. Its prediction
-is checked on the published 2026-09-12 captures with a made-up tunnel added.
+with it: whether the post snapshot marks the interface administratively down. This run shows both
+endings in one comparison, from one operator command. It was recorded on 2026-12-22
+(`fixtures/lab-2026-12-22/admin-state`), and gave its prediction word for word. It ran a second time that
+evening, with the same result; those captures are not published.
 
 R1 gets a GRE tunnel from its own Ethernet0/0 to 1.1.1.2, R2's address on the R1-R2 link.
 `labctl.py setup-tunnel` sends R1:
@@ -1133,7 +1143,7 @@ R1 gets a GRE tunnel from its own Ethernet0/0 to 1.1.1.2, R2's address on the R1
 
 The planned change is `labctl.py shut`, the static-route run's `shutdown` on R1 Ethernet0/1, and
 nothing else. R1's only route to 1.1.1.2 is that interface's connected 1.1.1.0/24, so it goes too. That
-is known from the 2026-09-12 run, which made the same change: its post capture leaves R1's global table
+was known from the 2026-09-12 run, which made the same change: its post capture leaves R1's global table
 with 10.10.10.0/24 and 10.10.10.100/32, and no default route. Cisco's technote 118361 gives a missing
 route to a tunnel's destination as one of three reasons for a tunnel that is up with its line protocol
 down. So:
@@ -1170,15 +1180,17 @@ the run's log holds `2 reasons, word for word as predicted`. `ncv diff` prints o
 so the reasons themselves are in `output/lab/admin-state-<stamp>-change/report.md` and `report.json`. On
 a mismatch the log holds them, in `missing: WHY` and `unexpected: WHY` lines.
 
-What only the run can confirm:
+What only the run could confirm, and what it showed on R1, IOS XE 17.15 on IOL:
 
-- whether R1's image takes the tunnel's lines. If it refuses one, `setup-tunnel` fails and the run stops
-  before any capture. A part of the tunnel may then be left, and the next run's `labctl.py reset` removes
-  it;
-- whether the tunnel comes up with no end on R2, as a GRE tunnel without keepalives should;
-- whether R1 takes its line protocol down when the route goes, and how soon;
-- what `show interfaces` prints for a tunnel, and so what Genie's parser makes of it. The parser was
-  given made-up text only.
+- whether R1's image takes the tunnel's lines: it took all five. If one is refused, `setup-tunnel`
+  fails and the run stops before any capture. A part of the tunnel may then be left, and the next
+  run's `labctl.py reset` removes it;
+- whether the tunnel comes up with no end on R2, as a GRE tunnel without keepalives should: it did,
+  by the first poll;
+- whether R1 takes its line protocol down when the route goes, and how soon: it was down at the
+  first poll, 22 s after the change began. After the undo it was up again within 24 s;
+- what Genie's parser makes of a tunnel's `show interfaces`: the record it had given for made-up
+  text, up and then down with `enabled` true both times.
 
 ## The probe
 
@@ -1186,7 +1198,7 @@ Two things decide what the next runs can do, and nothing here may guess them: wh
 routers' management addresses (10.10.20.171 and .172, on Ethernet0/2 in vrf Mgmt-intf) answer
 over the sandbox VPN, and which node images the controller has. On 2026-09-12 the management
 addresses did not answer, and nobody recorded why; the probe recorded what they did on
-2026-11-21, 2026-12-19, and 2026-12-20 (below). `probe.sh` asks, and changes nothing: it
+2026-11-21, 2026-12-19, 2026-12-20, and 2026-12-22 (below). `probe.sh` asks, and changes nothing: it
 sends no configuration to any device, every CML call after the login (a POST to
 `/authenticate`) is a GET, and `show running-config` is not among the router commands.
 
@@ -1198,8 +1210,8 @@ sends no configuration to any device, every CML call after the login (a POST to
    other connect error, such as `Network is unreachable` or `No route to host` (this machine or
    a router on the way said there is no path); and `no answer in 3 s` (nothing came back:
    dropped on the way or never routed). On 2026-11-21 all four tests gave `no answer in 3 s`.
-   On 2026-12-19 and again on 2026-12-20 both port 22 tests gave `refused` and both port 23
-   tests gave `open`.
+   On 2026-12-19, and again on 2026-12-20 and 2026-12-22, both port 22 tests gave `refused` and both
+   port 23 tests gave `open`.
 2. `cml_lab.py inspect output/lab/probe-<stamp>-cml`: the CML version, the node and image
    definitions (each node definition with its boot timeout and boot lines, or `no boot
    section`), memory and CPU in use, and default-lab's nodes, interfaces, and links. Each
@@ -1243,21 +1255,22 @@ images and memory.
 It ran again on 2026-12-20, in the same reservation, from 19:57:48 to 19:58:31 PT
 (`fixtures/lab-2026-12-20/SOURCE.md`), and read the same: port 22 refused, port 23 open, both
 pings answered, SSH disabled with no host keys, R1 Ethernet0/3 free, and the same three node
-definitions and images.
+definitions and images. On 2026-12-22, in a new reservation, it ran from 23:08:28 to 23:09:11 PT
+(`fixtures/lab-2026-12-22/SOURCE.md`) and read the same again.
 
 ## The SSH path (prepared, not run)
 
-Every capture so far reached the routers through the CML console server. `run-ssh-path.sh`
-tests one claim: the access path does not change the evidence. It captures the same routers
-twice in a row, through the console server and then over SSH to their management addresses,
-and changes nothing in the lab except `labctl.py reset`, which returns a used reservation to
-the shipped configuration.
+Every capture of R1 and R2 reached them through the CML console server. `run-ssh-path.sh` tests one
+claim: the access path does not change the evidence. `run-r3-ssh.sh` has tested it on R3 ("R3 over
+SSH", below). This run captures R1 and R2 twice in a row, through the console server and then over
+SSH to their management addresses, and changes nothing in the lab except `labctl.py reset`, which
+returns a used reservation to the shipped configuration.
 
 It has not run. On 2026-11-21 the probe found that neither management address answers on port
 22, which would end this run with exit 4 at its port check, and both routers report SSH disabled
 with no host keys. So the session did not start it. On 2026-12-19 both addresses refused port
-22, and SSH was still disabled, so that session did not start it either. On 2026-12-20 the
-probe read the same, and that session did not start it either.
+22, and SSH was still disabled, so that session did not start it either. On 2026-12-20 and 2026-12-22
+the probe read the same, and neither session started it.
 
 Set up: `cp testbeds/cml-ssh.yaml.example testbeds/lab-ssh.yaml` (gitignored). It reaches R1 at
 10.10.20.171 and R2 at 10.10.20.172 on port 22, logs in as the router's local user
@@ -1267,8 +1280,8 @@ run deletes before its SSH capture: a new reservation gives the routers new keys
 refuses a changed one. With that file in place, the runs that capture through
 `_lib.sh` (`run-ospf-deadtimer.sh`, `run-ibgp.sh`, `run-bgp-vrf.sh`, and `run-admin-state.sh`) can be
 pointed at it
-with `NCV_TESTBED=testbeds/lab-ssh.yaml`, and `_lib.sh` then asks for the SSH login. No run has
-gone over SSH yet. The others use their own testbed: `run-lab.sh`, `run-ospf.sh`, `run-bgp.sh`,
+with `NCV_TESTBED=testbeds/lab-ssh.yaml`, and `_lib.sh` then asks for the SSH login. None of them has
+gone over SSH. The others use their own testbed: `run-lab.sh`, `run-ospf.sh`, `run-bgp.sh`,
 `run-bgp-holdtimer.sh`, and `capture.sh` always capture through `testbeds/lab.yaml`,
 `run-ssh-path.sh` and `run-r3-ssh.sh` set their two testbeds themselves, and
 `run-second-platform.sh` and `run-link-stop.sh` need a testbed with R3, which `lab-ssh.yaml` does not
@@ -1301,32 +1314,33 @@ The script exits 0 only when both give 0, 3 when it ran to the end but one did n
 management addresses do not both accept TCP port 22, 1 when it stopped early, and 2 when it
 could not start.
 `tests/test_compare_captures.py` pins the comparison on invented snapshots, and
-`tests/test_lab_scripts.py` pins the testbed example and the order of the steps; no capture
-over SSH exists yet.
+`tests/test_lab_scripts.py` pins the testbed example and the order of the steps; no capture of R1 or R2
+over SSH exists.
 
 If the port check fails, the result is "not reachable in this sandbox". That is a finding about
 the sandbox, not a failure of the script: run `probe.sh` to record its reasons in the log, as
-on 2026-11-21, 2026-12-19, and 2026-12-20, and the console server stays the only path.
+on 2026-11-21 and each day since, and the console server stays the only path to R1 and R2.
 
 What only the run can confirm, and what the probe has answered already:
 
 - whether the management addresses answer over the VPN at all: on 2026-11-21 they did not; on
-  2026-12-19 and 2026-12-20 they answered ping and port 23 and refused port 22;
+  2026-12-19, 2026-12-20, and 2026-12-22 they answered ping and port 23 and refused port 22;
 - whether the routers' SSH server accepts the client's key exchange and host key algorithms:
   not askable now, since both routers report SSH disabled with no host keys, and no script here
   enables it on them;
 - whether the local user lands in user EXEC and needs `enable`, and whether Unicon handles it
   with the `enable` credential as it did against a mock;
 - whether the two captures are identical, or differ in some field the console path renders
-  differently.
+  differently. R3's two were identical.
 
-## R3 over SSH (prepared, not run)
+## R3 over SSH
 
 `run-ssh-path.sh` cannot run in this sandbox while R1 and R2 have SSH off. R3 is ours to build, so it can
 have SSH on from its first boot: `add-r3 cat8000v` gives it a management address, 10.10.20.190, and an
 SSH host key (see "The second-platform run"). `run-r3-ssh.sh` tests the same claim as the SSH path run on
-that one router: the access path does not change the evidence. The r3-ssh run has not run, and ncv has
-made no capture over SSH.
+that one router: the access path does not change the evidence. It ran on 2026-12-22, and the claim held
+for that router: `fixtures/lab-2026-12-22/r3-ssh` holds the two captures, ncv's first over SSH among them,
+with the same data. It made no change, so it is not counted as a run in the root README.
 
 Run it right after `second-platform:cat8000v`, which leaves R3 in the lab with its OSPF and BGP up. It
 changes nothing. It has no `labctl.py reset`, because a reset would take R1's side of those away. It
@@ -1359,35 +1373,37 @@ stopped early, and 2 when it could not start. Read an exit 3 at step 5 first. St
 OSPF and BGP with R1 up. After a second-platform run that stopped with R1 Ethernet0/3 still shut, step 6
 gives findings while step 5 can still give 0, and step 5 is what the run is for.
 
-The chance that R3 takes the key and answers is put at about four in five. That is a judgement and not a
-measurement. It rests on documents and stand-ins, and nothing of it has run on a device:
+What the run of 2026-12-22 showed, on a Catalyst 8000V with IOS XE 17.15.1 in this CML:
 
-- vrnetlab, which runs a Catalyst 8000V in a container, puts the same key line into the configuration
-  the router reads at its first boot, and a published CML bootstrap for the Catalyst 8000V 17.7 has it
-  too. Neither is this image, 17.15.1, in this CML. What this sandbox's Catalyst 8000V has shown is that
-  it applies a day-0 configuration, on 2026-12-19 and 2026-12-20.
-- On 2026-12-22 R1 and R2, on the same switch, answered ping and refused port 22, so packets to port 22
-  get through. The saved topology of that day shows three free ports on the switch.
-- Unicon was run on the SSH testbed against a made-up `ssh`: it logs in as `admin` and reaches `R3#`.
+- R3 took the key line from its day-0 configuration, port 22 was open when the run asked, about nine
+  minutes after `BOOTED`, and packets came back through the VRF's default route.
+- The login as `admin` landed at `R3#`, and `enable` asked for nothing. ncv sent the same 46 commands as
+  over the console (`fixtures/lab-2026-12-22/console-extracts`).
+- `compare_captures.py` found no difference in the five section files, the running config included.
 
-If the key, the address, or the way back does not take, the run ends with exit 4 within a few seconds of
-its port check, and no other run is touched.
+That is one image, one address, and one collector, on a router these scripts configured for it. It
+says nothing of R1, R2, or a router whose SSH somebody else set up. When the key, the address, or
+the way back does not take, the run ends with exit 4 within a few seconds of its port check, and no
+other run is touched.
 
-## The link-stop run (prepared, not run)
+## The link-stop run
 
-Each interface that went down in a published capture was one an operator shut. This run takes the link
-away instead: CML stops the link between R1 Ethernet0/3 and R3 GigabitEthernet1, and no router gets a
-command. The link-stop run has not run, and no script here has stopped a link of a real CML. It is
-optional: leave it out first when time is short.
+Each interface that went down in a published capture was one an operator shut, but for the admin-state
+run's tunnel. This run takes the link away instead: CML stops the link between R1 Ethernet0/3 and R3
+GigabitEthernet1, and no router gets a command. It was recorded on 2026-12-22
+(`fixtures/lab-2026-12-22/link-stop`) and gave its prediction. It is optional in a session: leave it out
+first when time is short.
 
 Do not expect an interface that is down. Cisco's CML 2.7 page on IOL nodes says that turning a link off
-"stops forwarding packets, but there's no link loss", and that the interface is still shown as up. So
-what the run is to show is the other half of the story: both ends read up, every interface rule passes,
-and only the adjacency and route rules see that the link is gone.
+"stops forwarding packets, but there's no link loss", and that the interface is still shown as up. The run
+showed that on both ends: R1's, an IOL interface, and R3's, a Catalyst 8000V one. Every interface rule
+passed, and only the adjacency and route rules saw that the link was gone. So no capture holds a failed
+link yet, and this run will not give one while CML behaves so.
 
-`cml_lab.py stop-r3-link` finds R3 and its link to R1, sends `PUT /labs/{id}/links/{id}/state/stop`, and
-reads the link's state until it is `STOPPED`, for at most 15 s. `start-r3-link` does the same with
-`start` and `STARTED`. The paths are the ones Cisco's client virl2_client 2.7 uses.
+`cml_lab.py stop-r3-link` finds R3 and its link to R1, sends `PUT /labs/{id}/links/{id}/state/stop`,
+and reads the link's state until it is `STOPPED`, for at most 15 s. `start-r3-link` does the same
+with `start` and `STARTED`. The paths are the ones Cisco's client virl2_client 2.7 uses, and CML
+2.7.2 took both on 2026-12-22.
 
 Run it after `second-platform:cat8000v`, before any `reset` or `remove-r3`: it uses the R3, the OSPF,
 and the BGP that run leaves, with that run's testbed and intent. It has no `labctl.py reset`, which
@@ -1413,15 +1429,16 @@ stopped.
 and one note, `NOTE R2 unlisted`, since no config line changes on any router. Those are the
 second-platform run's ten less two, R1's `V_OPER` and its own connected 10.1.3.0/24.
 
-This prediction is weaker than the others. Cisco's page speaks for an IOL interface, which is R1's end.
-Of the others it says one sentence, that the behavior "matches that of other node types in CML", and R3
-is a virtual machine. So there are two more outcomes, and the header of `expect-link-stop.txt` gives the
-exact lines of each. R3's end can read down, the likelier surprise: one finding and one note more. Or
-R1's can: two findings more, one of them a `V_OPER` whose reason ends that the snapshot does not mark the
+Before the run this prediction was weaker than the others. Cisco's page speaks for an IOL interface,
+which is R1's end. Of the others it says one sentence, that the behavior "matches that of other node
+types in CML", and R3 is a virtual machine. The predicted outcome came, on one link and once. That
+does not rule out the two others, and the header of `expect-link-stop.txt` still gives the exact
+lines of each. R3's end can read down, the likelier surprise: one finding and one note more. Or R1's
+can: two findings more, one of them a `V_OPER` whose reason ends that the snapshot does not mark the
 interface administratively down. With either the run exits 3. That is a result, not a failed run.
 
-`tests/test_next_runs.py` checks all three outcomes on captures built from the 2026-12-20 ones. No
-capture of a stopped link exists.
+`tests/test_next_runs.py` checks all three outcomes: the first on the recorded captures, and the other two
+on those with one end changed to read down, which is made up.
 
 ## An always-on sandbox (prepared, not run)
 
@@ -1751,12 +1768,13 @@ The order a first session should use:
    remove-r3`.
 
 The 2026-11-21 sessions went this way: `probe ospf-deadtimer ibgp bgp-vrf reset`, then
-`second-platform:iosv reset`, then `remove-r3 second-platform:nxosv9000 reset`. `ssh-path` was
-not named, because the probe found port 22 silent. The 2026-12-19 session was
-`probe second-platform:cat8000v remove-r3`, with no `reset` at its end, so R1 and R2 kept that
-run's OSPF and BGP configuration; `ssh-path` was not named, because the probe found port 22
-refused and SSH disabled. The 2026-12-20 session was the same command, again with no `reset` at
-its end. `ssh-path` was not named, and the probe again found port 22 refused and SSH disabled.
+`second-platform:iosv reset`, then `remove-r3 second-platform:nxosv9000 reset`. `ssh-path` was not
+named, because the probe found port 22 silent. The 2026-12-19 session was `probe
+second-platform:cat8000v remove-r3`, with no `reset` at its end, so R1 and R2 kept that run's OSPF
+and BGP configuration; `ssh-path` was not named, because the probe found port 22 refused and SSH
+disabled. The 2026-12-20 session was the same command, again with no `reset` at its end. `ssh-path`
+was not named, and the probe again found port 22 refused and SSH disabled. "The session of
+2026-12-22", below, has the next one.
 
 A run that fails does not stop the session: every run script but `run-r3-ssh.sh` and
 `run-link-stop.sh` starts with `labctl.py reset`, so the next one starts clean. Those two use what the
@@ -1787,16 +1805,16 @@ For `reset`, `remove-r3`, and `enable-retry`, any exit but 0, Ctrl-C included, r
 `labctl.py reset failed (N)`, `cml_lab.py remove-r3 failed (N)`, or
 `labctl.py enable-retry failed (N)`, and their output is in the session log.
 
-The session exits 0 only when every named run exited 0, 3 when it ran every name but one did not,
-1 when it stopped before the last name, 2 when it could not start, and 130 on Ctrl-C. No log line
-holds a password, and the script never traces itself. `tests/test_lab_lib.py` runs it with
-stand-in run scripts, and it drove the three sessions of 2026-11-21 and the sessions of 2026-12-19
-and 2026-12-20. Two tests there also run `probe second-platform:cat8000v remove-r3` with the real
-`probe.sh` and `run-second-platform.sh` and only the lab replaced: the tools that reach it log
-their calls, and `ncv snapshot` copies the 2026-12-19 capture. That is a rehearsal of the scripts,
-not a lab run. The next session's whole command is rehearsed there the same way ("The next session",
-below). Other tests there run the whole of `run-bgp-holdtimer.sh` the same way, on the
-2026-11-20 captures.
+The session exits 0 only when every named run exited 0, 3 when it ran every name but one did not, 1
+when it stopped before the last name, 2 when it could not start, and 130 on Ctrl-C. No log line
+holds a password, and the script never traces itself. `tests/test_lab_lib.py` runs it with stand-in
+run scripts, and it drove the three sessions of 2026-11-21 and the sessions of 2026-12-19,
+2026-12-20, and 2026-12-22. Two tests there also run `probe second-platform:cat8000v remove-r3` with
+the real `probe.sh` and `run-second-platform.sh` and only the lab replaced: the tools that reach it
+log their calls, and `ncv snapshot` copies the 2026-12-19 capture. That is a rehearsal of the
+scripts, not a lab run. The whole command of the 2026-12-22 session is rehearsed there the same way
+("The session of 2026-12-22", below). Other tests there run the whole of `run-bgp-holdtimer.sh` the
+same way, on the 2026-11-20 captures.
 
 ### The console transcripts a session keeps
 
@@ -1833,12 +1851,15 @@ form:
   also over line breaks. If one is left it keeps nothing for the whole session, and says so
   without printing it.
 
-It changes neither the session's exit nor any transcript. The transcripts in `/tmp` are not
-masked, and a capture's holds the routers' configuration with its passwords. An extract still
-holds addresses, host names, and banners, so read it before you publish it. No session has run
-the exit trap on the lab yet. The script itself was run on copies of the transcripts of
-2026-12-22: it kept the six of that day's starts and left out the eleven others that were newer
-than the start time it was given.
+It changes neither the session's exit nor any transcript. The transcripts in `/tmp` are not masked,
+and a capture's holds the routers' configuration with its passwords. An extract still holds
+addresses, host names, and banners, so read it before you publish it. The exit trap first ran on the
+lab at the end of the session of 2026-12-22. It kept 55 extracts, one for each device a command
+connected to, and left out 108 newer transcripts that Unicon had not spawned with ssh: the test
+suite's mock devices had written them on the same machine that evening. Three of the 55 are
+published, in `fixtures/lab-2026-12-22/console-extracts`. Before that the script had been run on
+copies of that evening's earlier transcripts: it kept the six of the three starts and left out the
+eleven others that were newer than the start time it was given.
 
 On 2026-12-22 a whole `run-session.sh enable-retry` also ran offline. R1 and R2 were stand-in
 consoles (`tests/ios_console.py`) behind a made-up `ssh`, and the CML login check was a stand-in
@@ -1849,42 +1870,47 @@ answer: `enable-retry` printed `R2: sending the made-up passwords did not go as 
 (SubCommandFailure); stopping, with one more connect in 60 s`, got back in, and the session exited
 3. That is a rehearsal of the scripts, not a lab run.
 
-## The next session (planned for 2026-12-23)
+## The session of 2026-12-22
 
-The reservation ends on 2026-12-24 at 19:11 PT. This is one start with one login. It has not run in a
-lab. `tests/test_lab_lib.py` runs the whole command with only the lab replaced: every script is the real
-one, the tools that would reach the lab write down their calls, and the captures are published ones.
-
+One start with one login, from 23:07:56 to 23:33:58 PT, on `main` at `ae886dd`. All eight steps exited 0,
+and every finding, note, and reason came as predicted. `fixtures/lab-2026-12-22/SOURCE.md` has the record.
 The command, from `~/network-change-validator` in a real WSL terminal, with the sandbox VPN up:
 
     bash scripts/lab/run-session.sh probe admin-state second-platform:cat8000v r3-ssh link-stop remove-r3 reset enable-retry
 
-| Step | Minutes | May be left out | What it settles |
+Another session like it is the same command. `tests/test_lab_lib.py` runs it with only the lab replaced:
+every script is the real one, the tools that would reach the lab write down their calls, and the captures
+are the ones this session gave.
+
+| Step | Minutes | May be left out | What it showed |
 |---|---|---|---|
-| the login and enable checks | 0.6 | no | the two passwords, before anything runs |
-| `probe` | 0.8 | no | whether R1 Ethernet0/3 is free, and the images |
-| `admin-state` | 6 (estimate) | no | the two endings of a `V_OPER` reason, and a tunnel in a capture |
-| `second-platform:cat8000v` | 11.5, and up to 1 more for the packet line | no | the `NOTE` lines, `enabled` from two platforms, the capture times, and `add-r3`'s packet line |
-| `r3-ssh` | 1.5 (estimate) | no, but it may end within seconds | whether R3 takes the SSH key line, and whether SSH gives the same data |
-| `link-stop` | 6 (estimate) | yes, first | what a stopped CML link looks like on R1 and on R3 |
-| `remove-r3` | 0.1 | no | the lab without R3 |
+| the login and enable checks | 0.5 | no | CML, R1, and R2 took the passwords |
+| `probe` | 0.7 | no | R1 Ethernet0/3 free, the three R3 images there, port 22 refused on R1 and R2 |
+| `admin-state` | 4.9 | no | both endings of a `V_OPER` reason in one report, and a tunnel in a capture |
+| `second-platform:cat8000v` | 11.8 | no | the ten findings again and the two predicted notes, R3's management link, and `add-r3`'s packet line |
+| `r3-ssh` | 1.1 | no, but it may end within seconds | R3 takes the SSH key line, and gives the same data over SSH |
+| `link-stop` | 4.9 | yes, first | both ends of a stopped CML link stay up |
+| `remove-r3` | 0.1 (it took 2 s) | no | the lab without R3 |
 | `reset` | 0.6 | no | R1 and R2 as they ship |
-| `enable-retry` | 2 (estimate), at most 4 | no | a right password soon after a refusal |
+| `enable-retry` | 1.5, and at most 4 | no | a right password soon after a refusal ("What a retry soon after a refusal meets", above) |
 
-About 29 minutes when everything goes as predicted. Plan 40: a wait that never comes true runs to its
-limit. The minutes without a mark are from the logs of 2026-12-20 and 2026-12-22. The estimates add up
-the same kinds of steps out of those logs, and `enable-retry`'s comes from the stand-in console.
+About 26 minutes when everything goes as predicted. Plan 40: a wait that never comes true runs to its
+limit. The minutes are this session's, from its log.
 
-When time is short, leave `link-stop` out. That is about 23 minutes:
+When time is short, leave `link-stop` out. That is about 21 minutes:
 
     bash scripts/lab/run-session.sh probe admin-state second-platform:cat8000v r3-ssh remove-r3 reset enable-retry
 
 Shorter still, `bash scripts/lab/run-session.sh probe admin-state enable-retry` needs no R3 and takes
-about 10 minutes. `admin-state` ends with its own reset. With time to spare, `ospf-deadtimer` (7 minutes)
+about 8 minutes. `admin-state` ends with its own reset. With time to spare, `ospf-deadtimer` (7 minutes)
 can go between `remove-r3` and `reset`, for its first capture with OSPF by interface and its `NOTE` line.
 
+A second start followed the same evening, from 23:49 to 23:55 PT at `7f8dc2c`: `probe admin-state`, 6.3
+minutes with its checks, both exits 0, and the admin-state result again. It was there for a change to how
+`ncv` connects, and its captures are not published (`docs/LIVE.md`, "Collection behavior").
+
 Why this order. `probe` first, since it stops the session when nothing could work. `admin-state` next: it
-is the most wanted and needs no R3. `r3-ssh` and `link-stop` need the R3 and the sessions that
+was the most wanted and needs no R3. `r3-ssh` and `link-stop` need the R3 and the sessions that
 `second-platform:cat8000v` leaves, and `link-stop` comes second because it disturbs them. `reset` after
 `remove-r3`, so both leave the lab as it shipped. `enable-retry` last, because it can leave R2's console at
 a password prompt.
@@ -1894,15 +1920,15 @@ early, `r3-ssh` at its link check or its port check and `link-stop` at its first
 names still run. Only a failed probe and a run that exits 2 stop the session, and `link-stop`'s testbed
 and files are checked before the first prompt so that it cannot do that halfway. If the session is cut
 short, use the command it prints. To clean up alone:
-`bash scripts/lab/run-session.sh remove-r3 reset enable-retry`, about 4 minutes with its checks.
+`bash scripts/lab/run-session.sh remove-r3 reset enable-retry`, about 3 minutes with its checks.
 
-Before it: pull `main` in the lab clone. It needs `testbeds/lab.yaml` and a `testbeds/lab-r3.yaml` whose
-R3 is `os: iosxe`, and the session checks the second before it asks for anything. Have the CML password and
-the routers' enable password ready to type. There is no third password: R3's SSH login uses the enable
-password. The lab should hold no R3 when the session starts: `add-r3` leaves an R3 it finds as it is and
-gives it no management link, so with an R3 from a session before 2026-12-23 `r3-ssh` would stop at its
-first step. The topology the probe saved on 2026-12-22 holds none. If one is there, name `remove-r3` right
-after `probe`.
+Before such a session: pull `main` in the lab clone. It needs `testbeds/lab.yaml` and a
+`testbeds/lab-r3.yaml` whose R3 is `os: iosxe`, and the session checks the second before it asks for
+anything. Have the CML password and the routers' enable password ready to type. There is no third
+password: R3's SSH login uses the enable password. The lab should hold no R3 when the session
+starts: `add-r3` leaves an R3 it finds as it is and gives it no management link, so with an R3 made
+before PR #52 `r3-ssh` would stop at its first step. If one is there, name `remove-r3` right after
+`probe`.
 
 After it, read these first, under `output/lab/`:
 
@@ -1922,7 +1948,9 @@ expect files were moved next to the evidence, not copied. The 2026-12-19 run was
 way, except that its intent was moved, and steps 5, 10, and 11 are what it had to find by hand.
 Since then the second-platform run keeps its next intent in `scripts/lab`, so its intent is
 copied, as step 4 says, and step 5's repointing does not apply to it. The 2026-12-20 run was the
-first published with its intent copied, as step 4 says.
+first published with its intent copied, as step 4 says. The session of 2026-12-22 was published this way,
+three runs and a pair of captures at once: the admin-state and `r3-ssh` intents moved, and the
+second-platform intent and all three expect files were copied.
 
 1. Sanitize each run's stages into a directory named after the run (with the platform added for
    the second-platform run, whose report name is the same for every platform):
@@ -1931,7 +1959,7 @@ first published with its intent copied, as step 4 says.
 
    A run that `run-session.sh` started has the session's suffix in its stamp, for example
    `captures/ibgp-20261121-1258-3`. The SSH path run would be published the same way from
-   `captures/ssh-path-<stamp>`, whose stages are `console/` and `ssh/`.
+   `captures/ssh-path-<stamp>`, whose stages are `console/` and `ssh/`, as `r3-ssh`'s were.
 2. Read the copy before committing it, line by line for a platform with no published capture
    yet, as the IOSv and Catalyst 8000V R3s' configs were checked.
 3. The sanitizer does not copy a packet capture. After checking that it holds only lab addresses
@@ -1945,26 +1973,29 @@ first published with its intent copied, as step 4 says.
 4. Keep the run's intent and expect file next to its evidence, their rules, findings, and notes
    unchanged; only the header comments change, to say which run used them, or later to correct a
    sentence that a newer change made out of date. When a run gives a platform's first notes, add
-   them to its next expect file as `NOTE` lines. For the
-   second-platform run, copy both: `scripts/lab` holds the next run's intent and prediction,
-   the run script keeps reading both there, and nothing is repointed after a run. For a run
-   whose intent is still in `scripts/lab`, and whose next prediction names no rule that intent
-   lacks, move the intent with `git mv` and copy the expect file. Its run script then reads the
-   recorded intent and keeps checking the prediction in `scripts/lab`, which stays as the next
-   run's, as `run-ospf-deadtimer.sh` and `run-ibgp.sh` do.
+   them to its next expect file as `NOTE` lines. For the second-platform run, copy both:
+   `scripts/lab` holds the next run's intent and prediction, the run script keeps reading both
+   there, and nothing is repointed after a run. For a run whose intent is still in `scripts/lab`,
+   and whose next prediction names no rule that intent lacks, move the intent with `git mv` and copy
+   the expect file. Its run script then reads the recorded intent and keeps checking the prediction
+   in `scripts/lab`, which stays as the next run's, as `run-ospf-deadtimer.sh`, `run-ibgp.sh`, and
+   `run-admin-state.sh` do. A run that reads another run's intent, as `link-stop` does, gets a copy
+   under its own name, `intent-<run>.yaml`, which is how the tests find it.
 5. For a run whose intent moved, point every place that reads it by path at its new directory:
    the run script's `intent=` line and the intent's path in `tests/test_lab_scripts.py`. Name the
    recorded intent and prediction in the headers of the files that stay in `scripts/lab`.
-6. Register the run in `LAB_RUNS` in `scripts/render_artifacts.py`, and run that script to write
-   the run's report into `docs/artifacts`. `tests/test_artifacts.py` fails while a
-   `fixtures/lab-<date>/<run>/pre` has no `LAB_RUNS` case. Two sentences of the chart are
-   written by hand, as `R3_SENTENCE` (which runs add R3) and `IMAGES_SENTENCE` (which images the
-   runs used). `tests/test_artifacts.py` checks them against the fixtures, and fails while a run
-   in `LAB_RUNS` is missing from its list of the runs they were written for. The root README also
-   says things of every run at once, such as that each made one change and that all come from one
-   simulated lab: `README_SENTENCES` in that test file. Reread all of them, then add the run to
-   that list. A run published without a `LAB_RUNS` case, from another lab for example, fails the
-   test of `README_SENTENCES`.
+6. Register the run in `LAB_RUNS` in `scripts/render_artifacts.py`, and run that script to write the
+   run's report into `docs/artifacts`. `tests/test_artifacts.py` fails while a
+   `fixtures/lab-<date>/<run>/pre` has no `LAB_RUNS` case. Three sentences of the chart are written
+   by hand, as `R3_SENTENCE` (how many runs have R3), `CLEAN_SENTENCE` (which comparisons were
+   clean), and `IMAGES_SENTENCE` (which images the runs used). `tests/test_artifacts.py` checks them
+   against the fixtures, and fails while a run in `LAB_RUNS` is missing from its list of the runs
+   they were written for. The root README also says things of every run at once, such as that each
+   made one change and that all come from one simulated lab: `README_SENTENCES` in that test file.
+   Reread all of them, then add the run to that list. A run published without a `LAB_RUNS` case,
+   from another lab for example, fails the test of `README_SENTENCES`. The same file has two lists
+   of exceptions: a pair of captures with no change between them is no run and goes in
+   `ACCESS_PATHS`, and `NO_RESTORED` names the run that took no `restored` capture.
 7. Add replay tests to `tests/test_lab_evidence.py`: the change comparison gives exactly the
    expect file's findings, and its notes when it has `NOTE` lines, the no-change and restored
    comparisons give no finding, and each
@@ -1977,20 +2008,22 @@ first published with its intent copied, as step 4 says.
    time.
 9. Update the places that count or list the runs: the count in the root README's summary, its
    live-lab count and table (`tests/test_lab_evidence.py` holds both counts, and
-   `tests/test_artifacts.py` holds the rows and their report links to `LAB_RUNS`), the config
-   counts in `tests/test_lab_scripts.py`, the OSPF shape lists in `tests/test_policy.py` (a new
+   `tests/test_artifacts.py` holds the rows and their report links to `LAB_RUNS`), the config counts
+   in `tests/test_lab_scripts.py`, the OSPF shape lists in `tests/test_policy.py` (a new
    `fixtures/lab-<date>` must be named in one of them), `docs/artifacts/SOURCE.md`'s commands and
    file table, `docs/LIVE.md`, and `HANDOFF.md`. `tests/test_artifacts.py` also fails until a new
    day is in each list of the days (the links in the root README's live-lab section,
    `docs/EXPLAIN.md`, `docs/LIVE.md`, `docs/artifacts/SOURCE.md`, and the first paragraph of this
-   file) and each run has its command, finding count, and file row in
-   `docs/artifacts/SOURCE.md`. No test reads the sentences around those lists. The 2026-12-20
-   run also had to find these by hand: the two tables of what each report's notes count and the
-   counts of runs, intents, expect files, and configs in `tests/test_lab_evidence.py`, the list
-   of expect files in `tests/test_check_findings.py`, the two counts of reports and expect files
-   in `tests/test_artifacts.py`, and the headers and comments under `scripts/lab` that name the
+   file) and each run has its command, finding count, and file row in `docs/artifacts/SOURCE.md`. No
+   test reads the sentences around those lists. The 2026-12-20 run also had to find these by hand:
+   the two tables of what each report's notes count and the counts of runs, intents, expect files,
+   and configs in `tests/test_lab_evidence.py`, the list of expect files in
+   `tests/test_check_findings.py`, the two counts of reports and expect files in
+   `tests/test_artifacts.py`, and the headers and comments under `scripts/lab` that name the
    recorded runs. Since then `tests/test_check_inputs.py` also fails until the run's expect file and
-   intent are in its list of pairs.
+   intent are in its list of pairs. `tests/test_second_reading.py` and `tests/test_unchecked.py`
+   replay every run too, from the tables in `tests/test_lab_evidence.py` and from the fixtures: a
+   run with no `restored` capture broke both on 2026-12-22.
 10. When a sanitizer rule written from documentation meets a real capture for the first time,
     say so in `sanitize_capture.py`'s docstring, in the comment above `SECRET_CASES` in
     `tests/test_lab_scripts.py`, and in this README.
@@ -2017,7 +2050,7 @@ first published with its intent copied, as step 4 says.
     `tests/test_lab_scripts.py` holds that list to the one in `sweep.sh`. With no hits it prints
     `no hits` and exits 0. A failed search, for example outside a repository, exits with
     `git grep`'s own status, never as a clean sweep.
-12. Search for the last published day, for example `git grep -n 2026-12-20 -- . ':!HANDOFF.md'`
+12. Search for the last published day, for example `git grep -n 2026-12-22 -- . ':!HANDOFF.md'`
     once a run of a later day is published, and read each hit. Every list of the days must name
     the new day too, and every sentence that names the last day alone must still be about that
     day only. On 2026-12-20 this search found a list of days in `check_findings.py` that neither
@@ -2038,6 +2071,7 @@ capture, so read an NX-OS capture line by line. On the IOSv R3 the `username ...
 replaced its one secret line. On the Catalyst 8000V R3 it replaced the same line, the
 `license udi` rule removed the serial from `license udi pid C8000V sn <serial>`, the first
 capture to meet that rule, and the certificate rule removed the body of the `certificate ca 01`
-under `crypto pki certificate chain SLA-TrustPoint`. The sanitizer changes nothing else.
+under `crypto pki certificate chain SLA-TrustPoint`. The 2026-12-22 captures, R3's new lines among them,
+needed no other rule. The sanitizer changes nothing else.
 `tests/test_lab_scripts.py` pins the rules and checks that the published configs are the
 script's own fixed point.

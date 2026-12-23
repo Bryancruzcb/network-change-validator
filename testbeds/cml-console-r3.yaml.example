@@ -3,7 +3,8 @@
 # `scripts/lab/cml_lab.py add-r3 <platform>`. R1 and R2 are reached as in
 # cml-console.yaml.example; R3 through the same console server. On 2026-11-21 an IOSv R3 was
 # reached with the IOS form below (fixtures/lab-2026-11-21/second-platform-iosv), and on
-# 2026-12-19 a Catalyst 8000V R3 (fixtures/lab-2026-12-19/second-platform-cat8000v). The NX-OS
+# 2026-12-19, 2026-12-20, and 2026-12-22 a Catalyst 8000V R3 (second-platform-cat8000v in the
+# fixtures/lab-<day> of each). The NX-OS
 # entry that follows has not connected to a device: an NX-OS attempt on 2026-11-21 stopped before
 # ncv connected to R3, and the entry was checked only against Unicon's own mock devices. Never
 # point this at a work production network.
@@ -27,8 +28,8 @@
 # For a Catalyst 8000V or IOSv R3 (`add-r3 cat8000v` or `add-r3 iosv`), replace the R3 entry
 # with the IOS form: the day-0 configuration sets no console login, so the console needs only
 # the CML login, as R1 and R2 do. On 2026-11-21 ncv connected to an IOSv R3's console that way,
-# with `os: ios`, and captured it three times with no connect error. On 2026-12-19 it connected
-# to a Catalyst 8000V R3's console the same way, with `os: iosxe`, and captured it three times.
+# with `os: ios`, and captured it three times with no connect error. On 2026-12-19 and each Catalyst
+# 8000V day since it connected to that R3's console the same way, with `os: iosxe`.
 #
 #   R3:
 #     os: iosxe            # cat8000v; `os: ios` for iosv

@@ -1087,7 +1087,7 @@ def test_each_committed_r3_testbed_connects_a_capture_through_a_made_up_ssh(
 ):
     """The two testbeds run-r3-ssh.sh uses, loaded as a capture loads them. A made-up `ssh` first on
     PATH writes down its arguments, asks for a password, and then acts as an IOS console already in
-    enable mode, as a user with privilege 15 should find R3. No R3 has been reached over SSH. The
+    enable mode, as `ncv` found the real R3 on 2026-12-22 (fixtures/lab-2026-12-22/r3-ssh). The
     addresses are changed to ones for documentation, so that a session that runs now cannot take the
     transcript Unicon writes to /tmp for one of its own."""
     logins = {"NCV_CML_USER": "made-up-user"}

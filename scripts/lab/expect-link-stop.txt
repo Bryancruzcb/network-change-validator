@@ -2,17 +2,20 @@
 # scripts/lab/run-link-stop.sh, with the intent scripts/lab/intent-second-platform-cat8000v.yaml. A
 # prediction file is written before any capture exists. One finding per line: <policy> <device>
 # <path>. Blank lines and everything after a # are ignored.
-# This prediction has not run in a lab, and no script here has stopped a link of a real CML.
+#
+# The run of 2026-12-22 gave exactly these lines: outcome 1 below came (fixtures/lab-2026-12-22, where
+# the recorded copy sits beside the evidence). One run does not rule out the other two. This file stays
+# as the next run's.
 #
 # The change is CML stopping the link between R1 Ethernet0/3 and R3 GigabitEthernet1. No router gets
 # a command. The prediction is that the link carries nothing and that both ends still read up: the
 # interface rules pass, and only the adjacency and route rules catch it.
 #
-# It rests on Cisco's CML 2.7 page on IOL nodes: stopping a link "stops forwarding packets, but there's
+# Before that run it rested on Cisco's CML 2.7 page on IOL nodes: stopping a link "stops forwarding packets, but there's
 # no link loss", and the interface is still shown as up. That page speaks for an IOL interface, which
 # is R1's end. Of the others it says one sentence, "this behavior matches that of other node types in
-# CML". R3 is a Catalyst 8000V, and nothing in this repository shows one with a stopped link. So there
-# are three outcomes:
+# CML". R3 is a Catalyst 8000V, and one run has shown one with a stopped link. So there are still three
+# outcomes:
 #
 # 1. Both ends stay up. That is what is predicted here: eight findings and one note.
 # 2. R3's end reads down, the likelier surprise, since a virtual machine's port can be told that its

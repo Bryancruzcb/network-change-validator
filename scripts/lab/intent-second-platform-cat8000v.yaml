@@ -2,13 +2,15 @@
 # scripts/lab/run-second-platform.sh cat8000v reads. It may be corrected before a run, never
 # after one.
 #
-# The 2026-12-20 run read this file with the rules it holds now. Only this header has changed
-# since. The run's copy, fixtures/lab-2026-12-20/intent-second-platform-cat8000v.yaml, stays
-# beside its evidence as made. The 2026-12-19 run used
+# The runs of 2026-12-20 and 2026-12-22 read this file with the rules it holds now. Only this header
+# has changed since. Each run's copy, intent-second-platform-cat8000v.yaml in fixtures/lab-2026-12-20
+# and in fixtures/lab-2026-12-22, stays beside its evidence as made. The link-stop run of 2026-12-22
+# read this file too (fixtures/lab-2026-12-22/intent-link-stop.yaml). The 2026-12-19 run used
 # fixtures/lab-2026-12-19/intent-second-platform-cat8000v.yaml, which is this intent without one
 # line: `oper_status: up` on R1's Ethernet0/3 rule. The change shuts that interface, so the
 # prediction holds one V_OPER finding (scripts/lab/expect-second-platform-cat8000v.txt). The
-# 2026-12-20 run gave it: the first V_OPER from a device. R3's rule names no status.
+# 2026-12-20 run gave it, the first V_OPER from a device, and the 2026-12-22 run gave it again. R3's
+# rule names no status.
 #
 # R3's strings were taken from Genie's IOS parsers and the platform's documentation, not from a
 # device, and the 2026-12-20 pre capture met every rule, as the 2026-12-19 one does by replay.

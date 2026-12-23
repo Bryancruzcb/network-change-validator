@@ -43,18 +43,21 @@ characters it holds and which of the node definition's boot lines, if any, is in
 itself can hold configuration lines with passwords, so it is never printed, saved, or logged. A
 silent console stops add-r3 with exit 1. On 2026-12-19 add-r3 made that call once, on the
 sandbox's CML 2.7.2, and found the boot line `Press RETURN to get started!` in a Catalyst 8000V
-R3's console log. On 2026-12-20 it made the call again, for a new Catalyst 8000V R3, and printed
-the log's count beside that boot line: 11670 characters besides whitespace. The refusal below 100
-characters, the 404 case, and the branches for a log with no boot line or one that cannot be read
-are still UNVERIFIED on a real CML (see SILENT_CHARACTERS). Last, add-r3 reads the link's packet
-counts from CML's statistics and says in one line whether R3 has sent any. That line never stops
-it, and this script has not made that call to a real CML yet (see _check_packets).
+R3's console log. On 2026-12-20 and 2026-12-22 it made the call again, each time for a new Catalyst
+8000V R3, and printed the log's count beside that boot line: 11670 and then 12896 characters besides
+whitespace. The refusal below 100 characters, the 404 case, and the branches for a log with no boot
+line or one that cannot be read are still UNVERIFIED on a real CML (see SILENT_CHARACTERS). Last,
+add-r3 reads the link's packet counts from CML's statistics and says in one line whether R3 has sent
+any. That line never stops it. It made that call once, on 2026-12-22 (see _check_packets).
 
 A Catalyst 8000V R3 also gets a management address and an SSH host key in its day-0 configuration,
 and add-r3 links that interface to the lab's management switch, where R1's and R2's management
 ports are, so that run-r3-ssh.sh can capture R3 over SSH. When the address already answers a ping,
 or the link cannot be made, add-r3 says why in one line and goes on: that link never fails the
-second-platform run. None of this has run on a device or a real CML, and neither has a link stop.
+second-platform run. The address, the key line, and that link ran on the sandbox on 2026-12-22, where
+R3 answered SSH, and so did a stop and a start of the R1-R3 link. The lines for an address that is
+taken, a management link that cannot be made, and a link that does not take the state asked for have
+been seen in tests only.
 Exit 2 is bad usage or a missing login. Standard library only, and outside ncv like the rest of
 scripts/lab.
 """
@@ -457,8 +460,8 @@ CONSOLE = 0
 # counts as silent: R3 has not booted, whatever CML's state says. The first number is observed:
 # on 2026-11-21 the stuck NX-OS R3's console log held 12 characters, `|0000000000|`, 36 minutes
 # after its start. That a Cisco image prints far more than 100 characters while it boots is an
-# assumption with one count behind it: on 2026-12-20 one Catalyst 8000V R3's log held 11670
-# characters besides whitespace at BOOTED, and add-r3 printed that count beside its boot line. No
+# assumption with two counts behind it, both of a Catalyst 8000V R3 at BOOTED, printed by add-r3
+# beside the boot line: 11670 characters besides whitespace on 2026-12-20 and 12896 on 2026-12-22. No
 # other image's count is known. The refusal below this limit has not run on a real CML:
 # UNVERIFIED there. 0 turns the refusal off.
 SILENT_CHARACTERS = 100
@@ -566,8 +569,9 @@ def cat8000v_day0(password: str, interface: str) -> list[str]:
     """R3's day-0 configuration on Catalyst 8000V: ios_day0's, then the management interface in its
     VRF, and last the SSH host key, so that trouble there cannot cost an OSPF or a BGP line. SSH needs
     a host key, and a key is not in a running config. The key line is what vrnetlab's C8000V reads
-    from its first-boot configuration. UNVERIFIED on a device: whether IOS XE 17.15.1 takes it from
-    the day-0 configuration CML gives it."""
+    from its first-boot configuration. On 2026-12-22 this image, IOS XE 17.15.1, took it from the
+    day-0 configuration CML gave it: R3's port 22 was open when run-r3-ssh.sh asked, about nine
+    minutes after BOOTED, and ncv captured R3 over SSH (fixtures/lab-2026-12-22/r3-ssh)."""
     address, vrf = ip_interface(R3_MANAGEMENT["address"]), R3_MANAGEMENT["vrf"]
     return [
         *ios_day0(password, interface),
@@ -601,7 +605,7 @@ class Platform(NamedTuple):
 # are from CML's documentation of its node definitions. On the sandbox's CML 2.7.2 on 2026-11-21,
 # all three node definitions existed, and add-r3 found GigabitEthernet0/0 on the IOSv R3 and
 # Ethernet1/1 on the NX-OS R3 it created. On 2026-12-19 it found GigabitEthernet1 on the
-# Catalyst 8000V R3 it created.
+# Catalyst 8000V R3 it created, and on 2026-12-22 GigabitEthernet2 too.
 PLATFORM_TABLE = MappingProxyType(
     {
         "nxosv9000": Platform("nxosv9000", "nxos", "Ethernet1/1", nxos_day0),
@@ -735,9 +739,10 @@ def packets_sent(stats, link_id, r3_is_a: bool) -> tuple[int, int] | None:
     """(packets R3 has sent, packets R1 has sent) on their link, from CML's /simulation_stats
     reply, or None when it holds no two numbers for that link. CML keeps one readpackets and one
     writepackets for each link, and Cisco's client (virl2_client 2.7) takes them as its end A's
-    view. That readpackets counts what end A sent is INFERRED from one sample, on 2026-11-21: R1
-    was end A and had sent hellos for about 700 s, R3 had not booted, and CML gave readpackets 760
-    and writepackets 0. No sample with a working R3 exists."""
+    view. That readpackets counts what end A sent is INFERRED from two samples that agree, each with
+    one end silent and R1 as end A. On 2026-11-21 R1 had sent hellos for about 700 s, R3 had not
+    booted, and CML gave readpackets 760 and writepackets 0. On 2026-12-22 a Catalyst 8000V R3 had
+    just booted, R1's end was still shut, and CML gave readpackets 0 and writepackets 8."""
     link = _dig(stats, "links", link_id)
     from_a, from_b = _dig(link, "readpackets"), _dig(link, "writepackets")
     if not (_is_number(from_a) and _is_number(from_b)):
@@ -760,7 +765,7 @@ def packet_line(counts: tuple[int, int], r3_is_a: bool, waited: float) -> str:
         return (
             f"CML counts no packet under {names[0]}, which this script reads as {R3}'s, and {by_r1} "
             f"under {names[1]}, which it reads as R1's: {R3} has sent nothing, or the two names are "
-            "the other way round (that reading rests on one sample); going on"
+            "the other way round (that reading rests on two samples); going on"
         )
     return (
         f"CML counts no packet on the R1-{R3} link after {waited:.0f} s (readpackets 0, writepackets "
@@ -1023,8 +1028,8 @@ def _check_console(call, lab_id: str, node_id: str, lines: tuple[str, ...] | Non
     it may as well mean a wrong path. The call and its reply, one JSON string, are from CML
     2.7.2's API description and one read of the stuck NX-OS R3's log on 2026-11-21, made outside
     add-r3. On 2026-12-19 add-r3 made the call once on CML 2.7.2 and found a boot line in a
-    Catalyst 8000V R3's log. On 2026-12-20 it made the call again, for a new Catalyst 8000V R3,
-    found the boot line, and printed the log's count, 11670 characters besides whitespace.
+    Catalyst 8000V R3's log. On 2026-12-20 and 2026-12-22 it made the call again, each time for a new
+    Catalyst 8000V R3, found the boot line, and printed the log's count (SILENT_CHARACTERS).
     UNVERIFIED on a real CML: the 404 case and the branches for a log with no boot line or one
     that cannot be read."""
     path = _console_log_path(lab_id, node_id)
@@ -1069,7 +1074,8 @@ def _link_management(
     """Link R3's management interface to the lab's management switch, and return the link's id. None,
     with a line that says why, when the address is taken or the link cannot be made. Without the link
     R3 has the address and nobody can reach it, so it cannot clash with the machine that answered the
-    ping. UNVERIFIED on a real CML: that it links a port of a running unmanaged switch."""
+    ping. On 2026-12-22 CML 2.7.2 linked it to port9 of the running unmanaged-switch-0. UNVERIFIED on a
+    real CML: each line that says why there is no link."""
     address = str(ip_interface(R3_MANAGEMENT["address"]).ip)
     nodes, interfaces, links = topology
     path = f"/labs/{lab_id}/links"
@@ -1109,13 +1115,14 @@ def _start_management_link(call, lab_id: str, link_id: str, say) -> None:
 
 def _check_packets(call, lab_id: str, link_id: str, r3_is_a: bool, say, sleep, now) -> None:
     """Once the link is STARTED: say in one line what CML's statistics count on it. It never
-    refuses: which of CML's two names is R3's rests on one sample (packets_sent), and a wrong
+    refuses: which of CML's two names is R3's rests on two samples (packets_sent), and a wrong
     refusal would cost the session. It reads every POLL_SECONDS until either name counts a packet,
     for at most PACKET_SECONDS. Either name ends the wait, since on a new link R1 Ethernet0/3 is
     still shut, so any packet there is R3's under whichever name CML counts it. A link with no
     count yet is read again, since it may be new; a read that fails is said at once. The call and
-    its reply were read once from CML 2.7.2 on 2026-11-21, outside add-r3. UNVERIFIED on a real
-    CML: this check itself, and how soon a new packet shows in the statistics."""
+    its reply were read once from CML 2.7.2 on 2026-11-21, outside add-r3. On 2026-12-22 add-r3 made
+    the call, and its first reading, within 5 s of BOOTED, counted 8 packets. UNVERIFIED on a real CML:
+    every line but the one for packets from R3."""
     path = f"/labs/{lab_id}/simulation_stats"
     began = now()
     while True:
@@ -1329,7 +1336,8 @@ def set_r3_link(call, title: str, verb: str, say, sleep=time.sleep, now=time.mon
     until it is the one asked for, for at most LINK_SECONDS. Exit 1, with one line, when there is no
     such link, CML refuses, or the state does not come. A stop that was sent may have been taken even
     then, so a script that sends one must start the link again whatever this returns. The paths are
-    virl2_client 2.7's. UNVERIFIED on a real CML: the stop, and its state's name, STOPPED."""
+    virl2_client 2.7's. On 2026-12-22 CML 2.7.2 took both, and the state read STOPPED after the one and
+    STARTED after the other. UNVERIFIED on a real CML: a link that does not take the state asked for."""
     wanted = {"stop": "STOPPED", "start": "STARTED"}[verb]
     try:
         lab_id = _find_lab(call, title)

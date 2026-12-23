@@ -44,14 +44,14 @@
 #   ospf-deadtimer              run-ospf-deadtimer.sh
 #   ibgp                        run-ibgp.sh
 #   bgp-vrf                     run-bgp-vrf.sh
-#   admin-state                 run-admin-state.sh: it has not run in a lab, so it is in no default
+#   admin-state                 run-admin-state.sh: in no default
 #   ssh-path                    run-ssh-path.sh: only once the probe says port 22 answers
 #   second-platform:<platform>  run-second-platform.sh <platform>: only once the probe says R1
 #                               Ethernet0/3 is free and the platform has an image
 #   r3-ssh                      run-r3-ssh.sh: right after second-platform:cat8000v, whose R3 it
-#                               captures over SSH. It has not run in a lab
+#                               captures over SSH
 #   link-stop                   run-link-stop.sh: after second-platform:cat8000v too, before any
-#                               reset or remove-r3. Optional. It has not run in a lab
+#                               reset or remove-r3. Optional
 #   reset                       labctl.py reset on R1 and R2; R3 stays (remove-r3 takes it out)
 #   remove-r3                   cml_lab.py remove-r3: R3 and its link out of the lab; between two
 #                               second-platform runs, since add-r3 refuses an R3 of another platform

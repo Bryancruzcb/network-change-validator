@@ -8,8 +8,8 @@
 # predicts one V_OPER finding more than the recorded run gave
 # (scripts/lab/expect-second-platform-iosv.txt). That prediction has not run on a device with an
 # IOSv R3: it has been checked by replaying the recorded captures only. R1's same rule gave its
-# V_OPER on a device in the 2026-12-20 Catalyst 8000V run (fixtures/lab-2026-12-20). R3's rule
-# names no status.
+# V_OPER on a device in the Catalyst 8000V runs of 2026-12-20 and 2026-12-22. R3's rule names no
+# status.
 #
 # R3's strings were taken from Genie's IOS parsers and the platform's documentation, not from a
 # device, and the 2026-11-21 pre capture met every rule. R3's connected route is `connected`,

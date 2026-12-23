@@ -12,8 +12,8 @@ interpreter stand-in for labctl.py and cml_lab.py (only `platform-os` reaches th
 cml_lab.py, which reads its platform table without a login or a call, and check_inputs.py runs
 for real on the copy's intent and expect files). The probe runs from a
 copy with the same interpreter stand-in, and sweep.sh in a new repository of its own. Other tests
-run a whole session, `run-session.sh probe second-platform:cat8000v remove-r3` or the command the
-README gives for the next one, with every script the real one and only the lab replaced: the tools
+run a whole session, `run-session.sh probe second-platform:cat8000v remove-r3` or the command of the
+2026-12-22 session as the README gives it, with every script the real one and only the lab replaced: the tools
 that reach it log their calls, and `ncv snapshot` copies a published capture (tests/built_captures.py),
 with a change a test makes up where it says so. The same stand-ins run run-admin-state.sh,
 run-r3-ssh.sh, and run-link-stop.sh alone, and the whole of run-bgp-holdtimer.sh, which does not
@@ -1747,7 +1747,7 @@ def _live_session(root, tmp_path, codes=None, leak=False, names=LIVE_NAMES, capt
 
 
 def test_the_whole_session_minus_the_lab_runs_the_next_cat8000v_run_as_predicted(root, tmp_path):
-    """The next session's command, end to end on the published captures: the checks before the
+    """The 2026-12-19 session's command, end to end on that day's captures: the checks before the
     prompts pass, the run makes its eleven steps' calls in order, the change comparison gives the
     ten predicted findings and the two predicted notes, the report's notes follow the verdict once on
     the terminal and in the run's log, no password warning is printed, and the table says the
@@ -1775,11 +1775,10 @@ def test_the_whole_session_minus_the_lab_runs_the_next_cat8000v_run_as_predicted
 
 
 def test_one_start_with_one_login_runs_the_probe_the_second_platform_and_enable_retry_last(root, tmp_path):
-    """The start the next session is to use: the 2026-12-19 command with `enable-retry` named
-    last. The input holds each login once, and a script that asked again would find it closed and
-    exit 2. Every call of the earlier names comes as before, and labctl.py enable-retry is the
-    last call, into the session log. The lab is a stand-in here, so this shows the scripts' order
-    and not what a router does."""
+    """The 2026-12-19 command with `enable-retry` named last. The input holds each login once, and a
+    script that asked again would find it closed and exit 2. Every call of the earlier names comes as
+    before, and labctl.py enable-retry is the last call, into the session log. The lab is a stand-in
+    here, so this shows the scripts' order and not what a router does."""
     names = [*LIVE_NAMES, "enable-retry"]
     result, calls, session_log, _ = _live_session(root, tmp_path, names=names)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -2120,13 +2119,14 @@ def test_the_link_stop_run_itself_refuses_them_too_before_any_login(
     assert not (clone / "output").exists()
 
 
-# The next session's own command, read from the README, so that what is rehearsed here is what a
-# person will copy. Only the lab is replaced: the captures are the ones the session of 2026-12-22 gave
-# (tests/built_captures.py), and nothing is reached over SSH.
+# The command of the 2026-12-22 session, read from the README, so that what is rehearsed here is what a
+# person will copy for another one like it. Only the lab is replaced: the captures are the ones that
+# session gave (tests/built_captures.py), and nothing is reached over SSH.
 def _planned(root, first):
-    """The names after `run-session.sh` in the block of "The next session" that starts with `first`."""
+    """The names after `run-session.sh` in the block of "The session of 2026-12-22" that starts with
+    `first`."""
     readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
-    section = readme[readme.index("\n## The next session") :]
+    section = readme[readme.index("\n## The session of 2026-12-22") :]
     section = section[: section.index("\n## ", 1)]
     blocks = section[section.index(first) :]
     command = next(line for line in blocks.splitlines() if line.startswith("    bash scripts/lab/"))
@@ -2136,7 +2136,7 @@ def _planned(root, first):
 def _planned_inline(root, first):
     """The same for a command that section gives inside the sentence that starts with `first`."""
     readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
-    section = readme[readme.index("\n## The next session") :]
+    section = readme[readme.index("\n## The session of 2026-12-22") :]
     sentence = " ".join(section[section.index(first) :].split())
     command = sentence[sentence.index("`bash scripts/lab/run-session.sh ") :].split("`")[1]
     return command.removeprefix("bash scripts/lab/run-session.sh ").split()
@@ -2147,7 +2147,7 @@ def _in_session(calls, number):
     return [call.replace("-t/", f"-t-{number}/") for call in calls]
 
 
-def _next_session(root, tmp_path, names, codes=None, r3_answers=True):
+def _session_1222(root, tmp_path, names, codes=None, r3_answers=True):
     """The names in one start, on the captures each run gave on 2026-12-22. Every port test goes unanswered
     but the one of R3's management address, which is open unless `r3_answers` is false."""
     built = tmp_path / "built"
@@ -2166,7 +2166,7 @@ SECOND_PLATFORM_CALLS = [call.replace("-t-2/", "-t/") for call in LIVE_CALLS[4:-
 LAST_CALLS = ["cml_lab.py remove-r3", "labctl.py reset", "labctl.py enable-retry"]
 
 
-def test_the_next_sessions_whole_command_minus_the_lab_runs_every_name_as_predicted(root, tmp_path):
+def test_the_2026_12_22_sessions_command_minus_the_lab_runs_every_name_as_predicted(root, tmp_path):
     """One start, each login typed once, eight names, every call in order, each prediction held, and
     exit 0. A script that asked for a login again would find the input closed and exit 2, which would
     stop the session. This shows that the scripts fit together, not what a router or CML does."""
@@ -2181,7 +2181,7 @@ def test_the_next_sessions_whole_command_minus_the_lab_runs_every_name_as_predic
         "reset",
         "enable-retry",
     ]
-    result, calls, session_log, run_log = _next_session(root, tmp_path, names)
+    result, calls, session_log, run_log = _session_1222(root, tmp_path, names)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls == [
         *PROBE_CALLS,
@@ -2212,7 +2212,7 @@ def test_the_shorter_session_is_the_whole_one_without_link_stop(root, tmp_path):
     whole = _planned(root, "The command")
     shorter = _planned(root, "When time is short")
     assert shorter == [name for name in whole if name != "link-stop"]
-    result, calls, session_log, _ = _next_session(root, tmp_path, shorter)
+    result, calls, session_log, _ = _session_1222(root, tmp_path, shorter)
     assert result.returncode == 0, result.stdout + result.stderr
     assert not [call for call in calls if call.endswith(("stop-r3-link", "start-r3-link"))]
     assert calls[-3:] == LAST_CALLS
@@ -2227,7 +2227,7 @@ def test_the_shorter_session_is_the_whole_one_without_link_stop(root, tmp_path):
     ],
     ids=["add-r3 stopped before R3 had its link", "R3 has its link and never booted"],
 )
-def test_a_next_session_whose_r3_never_comes_up_still_cleans_up_and_times_the_retry(
+def test_that_session_with_an_r3_that_never_comes_up_still_cleans_up_and_times_the_retry(
     root, tmp_path, link, r3_ssh_exit, said
 ):
     """add-r3 stops. Without R3's management link r3-ssh ends at its link check, with exit 1. With the
@@ -2236,7 +2236,7 @@ def test_a_next_session_whose_r3_never_comes_up_still_cleans_up_and_times_the_re
     have cost the three names after them."""
     names = _planned(root, "The command")
     codes = {"add-r3": 1, "wait-r3-up": 1} | ({} if link else {"r3-management": 1})
-    result, calls, session_log, _ = _next_session(root, tmp_path, names, codes, r3_answers=False)
+    result, calls, session_log, _ = _session_1222(root, tmp_path, names, codes, r3_answers=False)
     assert result.returncode == 3, result.stdout + result.stderr
     assert calls == [
         *PROBE_CALLS,
@@ -2262,7 +2262,7 @@ def test_the_shortest_session_needs_no_r3_and_leaves_no_tunnel(root, tmp_path):
     reset, and enable-retry. No call is made to add, reach, or remove R3."""
     names = _planned_inline(root, "Shorter still")
     assert names == ["probe", "admin-state", "enable-retry"]
-    result, calls, session_log, _ = _next_session(root, tmp_path, names)
+    result, calls, session_log, _ = _session_1222(root, tmp_path, names)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls == [*PROBE_CALLS, *_in_session(ADMIN_STATE_CALLS, 2), "labctl.py enable-retry"]
     assert calls[-2] == "labctl.py reset"
@@ -2272,7 +2272,7 @@ def test_the_shortest_session_needs_no_r3_and_leaves_no_tunnel(root, tmp_path):
 def test_the_cleanup_alone_is_the_whole_sessions_last_three_names(root, tmp_path):
     names = _planned_inline(root, "To clean up alone")
     assert names == _planned(root, "The command")[-3:]
-    result, calls, session_log, _ = _next_session(root, tmp_path, names)
+    result, calls, session_log, _ = _session_1222(root, tmp_path, names)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls == [*LIVE_CALLS[:2], *LAST_CALLS]  # both checks first, as its minutes count them
     assert "session t: 3 of 3 named runs ran" in session_log

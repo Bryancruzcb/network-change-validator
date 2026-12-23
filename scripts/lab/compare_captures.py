@@ -1,7 +1,8 @@
 """Whether two ncv snapshots hold the same data: the check that an access path changes nothing.
 
-run-ssh-path.sh captures the same routers twice in a row, once through the CML console server
-and once over SSH to their management addresses, and this compares the two. It reads the five
+run-ssh-path.sh and run-r3-ssh.sh capture the same routers twice in a row, once through the CML
+console server and once over SSH to their management addresses, and this compares the two. On
+2026-12-22 it found R3's two captures the same (fixtures/lab-2026-12-22/r3-ssh). It reads the five
 section files (ospf, bgp, routing, interface, config) as parsed JSON and ignores SOURCE.json,
 which names the testbed and holds each device's capture times, and raw/. Both differ by design.
 An interface record's `enabled` is data like any other key, so a capture made before ncv stored

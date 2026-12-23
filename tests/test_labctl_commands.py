@@ -481,7 +481,8 @@ def test_the_r3_checks_ignore_the_r1_r2_peers(labctl):
 
 
 # The admin-state run: R1's Tunnel100, as the one line the waits ask for prints it. The text is made
-# up in the form IOS documents; no lab session has shown a tunnel's.
+# up in the form IOS documents. On 2026-12-22 the waits read R1's own line as up and up before the change
+# and as up and down after it. No run has shown a shut tunnel's.
 TUNNEL = "show interfaces Tunnel100 | include line protocol"
 TUNNEL_UP = "Tunnel100 is up, line protocol is up \n"
 TUNNEL_NO_ROUTE = "Tunnel100 is up, line protocol is down \n"

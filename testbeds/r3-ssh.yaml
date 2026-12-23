@@ -1,12 +1,13 @@
 # R3 alone, over SSH to its management address, for scripts/lab/run-r3-ssh.sh. Ready to use as it is,
 # and committed: cml_lab.py add-r3 cat8000v gives R3 this address, this user, and an SSH host key in
-# its day-0 configuration. This file has not run against a device, only against a made-up ssh.
+# its day-0 configuration. On 2026-12-22 `ncv` captured one R3 through it
+# (fixtures/lab-2026-12-22/r3-ssh).
 #
 # The login is the admin user of that configuration. Its password is NCV_LAB_PASS, the routers' enable
-# password, so the run asks for no login beyond the usual three. The user has privilege 15, so it
-# should land in enable mode. If it did not, the capture would stop at the connect: R3's day-0
-# configuration sets no enable password, and without one IOS lets no remote line into enable mode. The
-# enable credential below is only what Unicon would answer with if it were asked.
+# password, so the run asks for no login beyond the usual three. The user has privilege 15. On
+# 2026-12-22 the login landed at `R3#`, and `enable` asked for nothing. If it did ask, the capture would
+# stop at the connect: R3's day-0 configuration sets no enable password, and without one IOS lets no
+# remote line into enable mode. The enable credential below is only what Unicon would answer with then.
 #
 # Host keys go to output/lab/known_hosts, relative to the repository root and gitignored. Every new R3
 # has a new key and ssh refuses a changed one, so the run deletes that file first.

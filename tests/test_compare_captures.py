@@ -1,8 +1,8 @@
 """scripts/lab/compare_captures.py: whether two snapshots hold the same data.
 
-run-ssh-path.sh captures the routers through the console server and then over SSH, and expects
-this to find no difference. The snapshots here are small invented ones written to temporary
-directories; no capture over SSH exists yet.
+run-ssh-path.sh and run-r3-ssh.sh capture routers through the console server and then over SSH, and
+expect this to find no difference. The snapshots here are small invented ones written to temporary
+directories. tests/test_lab_evidence.py runs it on the two captures of R3 of 2026-12-22.
 """
 
 from __future__ import annotations

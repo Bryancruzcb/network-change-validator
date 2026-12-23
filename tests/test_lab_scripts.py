@@ -3356,7 +3356,7 @@ def test_the_readme_names_the_runs_that_can_be_pointed_at_the_ssh_testbed(root):
     }
     readme = (lab / "README.md").read_text(encoding="utf-8")
     section = " ".join(readme[readme.index("## The SSH path") :].split("\nThe steps:")[0].split())
-    pointable = section[section.index("With that file in place") : section.index("No run has gone over SSH")]
+    pointable = section[section.index("With that file in place") : section.index("None of them has")]
     others = section[section.index("The others use their own testbed") :]
     assert set(re.findall(r"`(run-[\w-]+\.sh)`", pointable)) == through_lib
     assert set(re.findall(r"`([\w-]+\.sh)`", others)) == set(scripts) - through_lib
@@ -3432,10 +3432,11 @@ def test_each_readme_prediction_table_names_the_findings_in_its_expect_file(root
         assert COUNT_WORDS.get(count.group(1)) == len(expected), count.group(1)
 
 
-def test_the_next_sessions_table_lists_its_command_in_order_and_adds_up(root):
-    """tests/test_lab_lib.py runs the command itself with the lab replaced."""
+def test_the_sessions_table_lists_its_command_in_order_and_adds_up(root):
+    """The session of 2026-12-22, which is also the command for another one like it. The minutes are the
+    ones it took. tests/test_lab_lib.py runs the command itself with the lab replaced."""
     readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
-    section = readme[readme.index("## The next session") :]
+    section = readme[readme.index("## The session of 2026-12-22") :]
     section = section[: section.index("\n## ", 1)]
     commands = [line.split()[2:] for line in section.splitlines() if line.startswith("    bash ")]
     whole, shorter = commands
@@ -3790,12 +3791,13 @@ REPLAY_ONLY_CAVEATS = {
 }
 
 
-# Where the repository says no run has been checked against a predicted note. The first published run
-# whose expect file holds NOTE lines makes the sentence in that file false, and the README's with it.
+# Where the repository says that a run has not been checked against its predicted notes. The first
+# published run of each makes the sentence in its expect file false, and one in the README with it. The
+# three runs of 2026-12-22 were checked against theirs.
 NOTE_CAVEATS = {
     **{
         f"scripts/lab/expect-{name}.txt": ["This file has not run with its NOTE line"]
-        for name in ("ospf-deadtimer", "ibgp", "second-platform-cat8000v", "second-platform-iosv")
+        for name in ("ospf-deadtimer", "ibgp", "second-platform-iosv")
     },
     "scripts/lab/README.md": ["note prediction has not run in a lab"],
 }
@@ -3837,55 +3839,14 @@ def _assert_the_sweep_finds(root, name, caveats):
 # shut, or is a tunnel that lost its route to its destination. The first published capture of one makes
 # each of these false.
 FAILED_LINK_CAVEATS = {
-    name: ["No capture holds a failed link yet"] for name in ("README.md", "docs/EXPLAIN.md", "docs/LIVE.md")
+    "README.md": ["No capture holds a failed link yet"],
+    "docs/EXPLAIN.md": ["No capture holds a failed link yet"],
+    "docs/LIVE.md": ["No capture holds a failed link yet"],
+    "scripts/lab/README.md": ["So no capture holds a failed"],
+    "fixtures/lab-2026-12-22/SOURCE.md": ["No capture holds a failed link yet"],
 }
 
 
 @pytest.mark.parametrize("name", sorted(FAILED_LINK_CAVEATS))
 def test_the_sweep_finds_each_sentence_the_first_capture_of_a_failed_link_makes_false(root, name):
     _assert_the_sweep_finds(root, name, FAILED_LINK_CAVEATS[name])
-
-
-# Where the repository says that no script here has stopped a link of a real CML, and that the
-# link-stop run has not run. Its first published run makes each of these false.
-LINK_STOP_CAVEATS = {
-    "scripts/lab/expect-link-stop.txt": ["This prediction has not run in a lab, and no script here has"],
-    "scripts/lab/run-session.sh": ["remove-r3. Optional. It has not run in a lab"],
-    "scripts/lab/cml_lab.py": ["UNVERIFIED on a real CML: the stop"],
-    "scripts/lab/README.md": ["The link-stop run has not run", "This is one start with one login. It has"],
-}
-
-
-@pytest.mark.parametrize("name", sorted(LINK_STOP_CAVEATS))
-def test_the_sweep_finds_each_sentence_the_first_link_stop_run_makes_false(root, name):
-    _assert_the_sweep_finds(root, name, LINK_STOP_CAVEATS[name])
-
-
-# Where the repository says that no capture has gone over SSH to R3. The first r3-ssh run that ends
-# makes each of these false.
-R3_SSH_CAVEATS = {
-    "scripts/lab/run-session.sh": ["captures over SSH. It has not run in a lab"],
-    "scripts/lab/cml_lab.py": ["None of this has run on a device or a real CML", "UNVERIFIED on a device"],
-    "scripts/lab/README.md": ["The r3-ssh run has not run"],
-    "testbeds/r3-ssh.yaml": ["This file has not run against a device, only against a made-up ssh."],
-}
-
-
-@pytest.mark.parametrize("name", sorted(R3_SSH_CAVEATS))
-def test_the_sweep_finds_each_sentence_the_first_r3_ssh_run_makes_false(root, name):
-    _assert_the_sweep_finds(root, name, R3_SSH_CAVEATS[name])
-
-
-# Where the repository says that the admin-state run is prepared and has not run. Its first published
-# run makes each of these false.
-ADMIN_STATE_CAVEATS = {
-    "scripts/lab/expect-admin-state.txt": ["This prediction has not run in a lab, and no capture holds a"],
-    "scripts/lab/labctl.py": ["This has not run on a device."],
-    "scripts/lab/run-session.sh": ["run-admin-state.sh: it has not run in a lab"],
-    "scripts/lab/README.md": ["The admin-state run has not run"],
-}
-
-
-@pytest.mark.parametrize("name", sorted(ADMIN_STATE_CAVEATS))
-def test_the_sweep_finds_each_sentence_the_first_admin_state_run_makes_false(root, name):
-    _assert_the_sweep_finds(root, name, ADMIN_STATE_CAVEATS[name])

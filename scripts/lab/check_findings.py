@@ -8,11 +8,10 @@ per line as `<policy> <device> <path>`, with `#` starting a comment and blank li
 path holds no space, so a finding at a virtual or sham link (`ospf.interfaces.<transit area>
 <router id>...`) cannot be written in one. The prediction for a run's next attempt is in
 scripts/lab/expect-<run>.txt; a recorded run's prediction stays as made next to its evidence
-(fixtures/lab-<day>/expect-<run>.txt, in fixtures/lab-2026-11-21, fixtures/lab-2026-12-19,
-and fixtures/lab-2026-12-20 so far), and the BGP VRF run, which has no OSPF finding, still
-reads its recorded one. The run script checks its report against its file through _lib.sh's
-expect_findings, and tests/test_lab_scripts.py reads the same file to pin the prediction on
-synthetic snapshots, so the two can never drift apart.
+(fixtures/lab-<day>/expect-<run>.txt, for each run from 2026-11-21 on), and the BGP VRF run, which
+has no OSPF finding, still reads its recorded one. The run script checks its report against its file
+through _lib.sh's expect_findings, and tests/test_lab_scripts.py reads the same file to pin the
+prediction on synthetic snapshots, so the two can never drift apart.
 
 A line whose first word is NOTE predicts one note of the report's "Not checked by this intent"
 section, read from `not_checked` in report.json:
@@ -25,8 +24,8 @@ section, read from `not_checked` in report.json:
   NOTE R3 status not-compared         its interfaces are not in both snapshots
 
 A file with a NOTE line predicts every note, so any other note is unexpected. A file with none
-predicts findings only, and the notes are not read: the recorded files were made before notes
-could be predicted. So no file can say that a report must have no note at all. A name or a status
+predicts findings only, and the notes are not read: the files recorded before 2026-12-22 were made
+before notes could be predicted. So no file can say that a report must have no note at all. A name or a status
 that holds a space cannot be written, as with a path. Two lines that cannot both hold, such as two
 config counts for one device, are both accepted, and no report matches such a file. Two parts of
 the notes are not predicted: the mark that a counters rule names an interface, which comes from

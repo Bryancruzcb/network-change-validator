@@ -356,8 +356,8 @@ def test_a_lab_that_cannot_be_found_exits_1(cml_lab, monkeypatch, capsys):
 # definition ids and interface labels are from CML's documentation. On the sandbox's CML 2.7.2 on
 # 2026-11-21, add-r3 created an IOSv R3 with GigabitEthernet0/0 and an NX-OS R3 with Ethernet1/1,
 # and remove-r3 took the IOSv one out. On 2026-12-19 add-r3 created a Catalyst 8000V R3 with
-# GigabitEthernet1 and remove-r3 took it out. A real controller may still differ in any field
-# read with .get().
+# GigabitEthernet1 and remove-r3 took it out, and on 2026-12-22 one with a management link too. A real
+# controller may still differ in any field read with .get().
 LAB_PASS = "r3-admin-value"
 NODES = f"/labs/{LAB}/nodes?populate_interfaces=true"
 R3_STATE = f"/labs/{LAB}/nodes/n3/state"
@@ -1055,8 +1055,8 @@ def test_r3_management_exits_1_when_the_topology_cannot_be_read(r3_env, capsys):
     assert capsys.readouterr().out == f"GET {TOPOLOGY}: HTTP 503\n"
 
 
-# stop-r3-link and start-r3-link, for run-link-stop.sh. The two paths are virl2_client 2.7's. No
-# script here has stopped a link of a real CML.
+# stop-r3-link and start-r3-link, for run-link-stop.sh. The two paths are virl2_client 2.7's. On
+# 2026-12-22 both worked on CML 2.7.2, which gave the states STOPPED and STARTED.
 R3_LINK_PATH = f"/labs/{LAB}/links/l3"
 
 
@@ -1372,8 +1372,8 @@ def test_an_existing_r3_without_its_link_is_refused(r3_env, capsys):
 # R3's console once CML says BOOTED. The call, its reply (one JSON string), and the 12-character
 # log are from 2026-11-21, read outside add-r3. On 2026-12-19 add-r3 made this call once on a real
 # CML and found the boot line `Press RETURN to get started!` in a Catalyst 8000V R3's log. It
-# printed no character count beside a boot line then. On 2026-12-20 it printed one, 11670 for a
-# Catalyst 8000V R3 at BOOTED: the one count known for a node that did boot.
+# printed no character count beside a boot line then. The two counts known for a node that did boot are
+# of Catalyst 8000V R3s at BOOTED: 11670 on 2026-12-20 and 12896 on 2026-12-22.
 @pytest.mark.parametrize(
     ("log", "printed"),
     [
@@ -1630,12 +1630,15 @@ def test_nothing_the_console_log_says_reaches_the_output(r3_env, capsys, console
 
 def test_packets_sent_reads_each_ends_count_and_gives_none_for_anything_it_cannot_read(cml_lab):
     """The numbers are CML 2.7.2's own on 2026-11-21, for the link of the NX-OS R3 that never
-    loaded its system. R1 was the link's end A. That readpackets is what end A sent is inferred
-    from that one sample, in which R1 had sent hellos and R3 had not booted."""
+    loaded its system. R1 was the link's end A. That readpackets is what end A sent is inferred from
+    that sample, in which R1 had sent hellos and R3 had not booted, and one of 2026-12-22, in which a
+    Catalyst 8000V R3 had booted and R1's end was still shut: readpackets 0 and writepackets 8."""
     counts = {"drops": 0, "readbytes": 83117, "readpackets": 760, "writebytes": 0, "writepackets": 0}
     stats = {"links": {"l3": counts}}
     assert cml_lab.packets_sent(stats, "l3", False) == (0, 760)
     assert cml_lab.packets_sent(stats, "l3", True) == (760, 0)
+    later = {"links": {"l3": {"readpackets": 0, "writepackets": 8}}}
+    assert cml_lab.packets_sent(later, "l3", False) == (8, 0)
     assert cml_lab.packets_sent(stats, "l9", False) is None
     assert cml_lab.packets_sent({"links": {"l3": {"readpackets": 760}}}, "l3", False) is None
     for bad in (None, True, "760", [760]):
@@ -1660,14 +1663,14 @@ def test_packets_sent_reads_each_ends_count_and_gives_none_for_anything_it_canno
             False,
             "CML counts no packet under writepackets, which this script reads as R3's, and 37 under "
             "readpackets, which it reads as R1's: R3 has sent nothing, or the two names are the other "
-            "way round (that reading rests on one sample); going on",
+            "way round (that reading rests on two samples); going on",
         ),
         (
             (0, 37),
             True,
             "CML counts no packet under readpackets, which this script reads as R3's, and 37 under "
             "writepackets, which it reads as R1's: R3 has sent nothing, or the two names are the other "
-            "way round (that reading rests on one sample); going on",
+            "way round (that reading rests on two samples); going on",
         ),
         (
             (0, 0),
@@ -1725,7 +1728,7 @@ NO_COUNT = "CML's statistics hold no packet count for the R1-R3 link; going on w
             [],
             "CML counts no packet under writepackets, which this script reads as R3's, and 37 under "
             "readpackets, which it reads as R1's: R3 has sent nothing, or the two names are the other "
-            "way round (that reading rests on one sample); going on",
+            "way round (that reading rests on two samples); going on",
         ),
         (({"links": {}}, _stats(0, 12)), [15], SENT),  # a new link may have no count yet
         (({"links": {}},), [15, 15, 15, 15], NO_COUNT),

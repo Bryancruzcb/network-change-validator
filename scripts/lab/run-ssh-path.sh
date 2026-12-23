@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # The SSH path run on the DevNet CML default-lab in one command. Prepared, not run yet.
 # On 2026-11-21 scripts/lab/probe.sh found that neither management address answers on port 22,
-# and both routers report SSH disabled with no host keys, so the session did not start it.
+# and both routers report SSH disabled with no host keys, so the session did not start it. The probes
+# since, up to 2026-12-22, found port 22 refused and SSH still disabled. run-r3-ssh.sh has tested the
+# same claim on R3, a router the lab scripts build with SSH on.
 #
-# Every capture so far reached the routers through the CML console server. This captures them
+# Every capture of R1 and R2 went through the CML console server. This captures them
 # twice in a row, once that way and once over SSH to their management addresses, and tests one
 # claim: the access path does not change the evidence. It changes nothing in the lab except
 # `labctl.py reset`, which returns a used reservation to the shipped configuration.

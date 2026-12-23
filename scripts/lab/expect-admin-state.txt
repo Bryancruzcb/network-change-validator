@@ -1,15 +1,18 @@
 # The predicted findings of the admin-state run's change comparison (pre vs post), for
-# scripts/lab/run-admin-state.sh, with the intent scripts/lab/intent-admin-state.yaml. A prediction
-# file is written before any capture exists. One finding per line: <policy> <device> <path>. Blank
-# lines and everything after a # are ignored.
-# This prediction has not run in a lab, and no capture holds a Tunnel100.
+# scripts/lab/run-admin-state.sh, with the intent fixtures/lab-2026-12-22/intent-admin-state.yaml. A
+# prediction file is written before any capture exists. One finding per line: <policy> <device> <path>.
+# Blank lines and everything after a # are ignored.
+#
+# The run of 2026-12-22 gave exactly these lines, both reasons word for word
+# (fixtures/lab-2026-12-22, where the recorded copy sits beside the evidence). This file stays as the
+# next run's.
 #
 # The change is `shutdown` on R1 Ethernet0/1 and nothing else. Two interfaces of R1 should then be
 # down for two reasons: Ethernet0/1, which the operator shut, and Tunnel100, a GRE tunnel that lost
 # its route to its destination. The tunnel is not a failed link: R2 has no end for it, and no packet
 # crosses it.
 #
-# What each line rests on:
+# What each line rested on before that run:
 # - Ethernet0/1's V_OPER, the V_ROUTE, and the NOTE: the 2026-09-12 static-route run made the same
 #   change, and its post capture has Ethernet0/1 down, no 1.1.1.0/24, no default route, and one new
 #   line in R1's config, `shutdown`.

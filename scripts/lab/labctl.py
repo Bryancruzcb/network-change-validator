@@ -59,10 +59,9 @@ its own. The check-* commands print each show command and the raw text they pars
 before their reading, so a run's log keeps that text. R3, the second platform's router, is
 configured only by the day-0 configuration cml_lab.py gives it when it adds the node; the r3
 commands here touch R1 alone, judge R3 from R1's side, and so never send NX-OS configuration.
-The tunnel commands touch R1 alone too, R2 has no end for the tunnel, and none of them has run on a
-device. Genie is imported only when a command
-runs, so the show-output parsers, the planned configuration lines, and the command table here
-can be tested without the lab extra installed.
+The tunnel commands touch R1 alone too, and R2 has no end for the tunnel. Genie is imported only when
+a command runs, so the show-output parsers, the planned configuration lines, and the command table
+here can be tested without the lab extra installed.
 """
 
 import os
@@ -151,8 +150,8 @@ R3_DIAGNOSTICS = (f"show interfaces {R3_LINK['interface']} | include line protoc
 # The admin-state run: a GRE tunnel on R1 from its LAN port to R2's address on the R1-R2 link.
 # Cisco's technote 118361 gives a missing route to a tunnel's destination as a reason for a line
 # protocol that is down, and Ethernet0/1's connected route is the only one R1 has to 1.1.1.2. So
-# shutting Ethernet0/1 should take the tunnel down too, though nobody shut the tunnel. R2 gets no end
-# for it and no packet crosses it. This has not run on a device.
+# shutting Ethernet0/1 takes the tunnel down too, though nobody shut the tunnel, as it did on
+# 2026-12-22 (fixtures/lab-2026-12-22/admin-state). R2 gets no end for it and no packet crosses it.
 TUNNEL = {
     "interface": "Tunnel100",
     "address": "172.16.100.1/30",
@@ -170,7 +169,7 @@ PROBE_COMMANDS = (
     # no ping reply, and `show ip ssh` on both routers reported SSH disabled with no host keys.
     # On 2026-12-19, in a new reservation, they refused port 22, accepted port 23, and answered
     # ping, and `show ip ssh` still reported SSH disabled with no host keys. On 2026-12-20, in the
-    # same reservation, the probe read the same.
+    # same reservation, and on 2026-12-22, in a new one, the probe read the same.
     "show ip interface brief",
     "show vrf",
     "show ip route vrf Mgmt-intf",
