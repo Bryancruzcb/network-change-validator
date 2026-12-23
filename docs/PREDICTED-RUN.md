@@ -89,8 +89,9 @@ For this change, in this lab, the rules that would break could be written down i
 
 ## Check it yourself
 
-This needs a copy of the repository with `ncv` installed
-([how](../README.md#offline-demo-synthetic-fixtures)), and no router.
+This needs a clone of the repository with `ncv` installed
+([how](../README.md#offline-demo-synthetic-fixtures)), and no router. The first command reads
+the repository's history, which a shallow clone or a downloaded archive does not hold.
 
 ```bash
 git show ed2f49f:scripts/lab/expect-second-platform-cat8000v.txt

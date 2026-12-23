@@ -1877,6 +1877,11 @@ def test_the_readme_and_explain_count_runs_configs_and_r3s_as_the_fixtures_hold_
     readme, explain = _one_line(root / "README.md"), _one_line(root / "docs" / "EXPLAIN.md")
     assert f"sanitized captures from {total} live runs against a Cisco DevNet" in readme
     assert f"are sanitized captures from {total} DevNet CML runs, all in one" in explain
+    # The README counts its runs twice: in the summary, held above, and at the start of the live-lab
+    # section, held by the test above this one. A third count would be one that no test reads.
+    assert len(re.findall(rf"\b{total} (?:live |lab )?runs\b", readme, re.I)) == 2, (
+        "the README counts the runs in a place no test holds"
+    )
     # A closed range of days, so a later run leaves it true. The two runs of 2026-09-12 had no
     # prediction; each later day's SOURCE.md says its prediction was merged before the run.
     predicted = [day for day, _ in runs if "2026-09-18" <= day <= "2026-12-20"]

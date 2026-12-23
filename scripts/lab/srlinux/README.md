@@ -110,3 +110,9 @@ key. The folder belongs to root, so a plain `rm` cannot remove it. Git ignores i
   name.
 - Put it under `fixtures/srlinux-<day>/`, not `fixtures/lab-<day>/`: those are the runs in the Cisco
   sandbox, and the tests count them.
+- A run published there fails one test on purpose: the test of `README_SENTENCES` in
+  `tests/test_artifacts.py`, which reads every `SOURCE.json` under `fixtures/`. The root README's
+  summary says of every published run that it made one change, and that the live evidence comes
+  from one simulated lab. A second lab makes the last false. Rewrite those sentences, and the
+  summary's count of runs in the Cisco sandbox if it should cover this run, then give the test
+  the new run.

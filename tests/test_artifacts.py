@@ -100,8 +100,9 @@ def test_the_animation_shows_what_the_two_demo_commands_print_and_write(
 ):
     """Both commands are lines of the README and of docs/artifacts/SOURCE.md. They run here through
     main(), in a folder of their own. What the animation shows in a terminal's font is each command
-    and every line it printed, in order, and nothing else. Its other words hold each exit code, and
-    between the two commands each finding of the first one's report, in the report's order."""
+    and every line it printed, in order, and nothing else. Neither command prints an error line, which
+    a terminal would show and the picture would not. Its other words hold each exit code, and between
+    the two commands each finding of the first one's report, in the report's order."""
     readme = (root / "README.md").read_text(encoding="utf-8").splitlines()
     notes = (root / "docs" / "artifacts" / "SOURCE.md").read_text(encoding="utf-8")
     shutil.copytree(root / "fixtures" / "pre", tmp_path / "fixtures" / "pre")
@@ -115,7 +116,9 @@ def test_the_animation_shows_what_the_two_demo_commands_print_and_write(
         python, dash_m, ncv, *arguments = command.split()
         assert [python, dash_m, ncv] == ["python3", "-m", "ncv"]
         codes.append(main(arguments))
-        terminal += ["$", command, *capsys.readouterr().out.replace("\\\\", "/").splitlines()]
+        printed = capsys.readouterr()
+        assert printed.err == "", command
+        terminal += ["$", command, *printed.out.replace("\\\\", "/").splitlines()]
     assert codes == [1, 0]
     shown = _shown(built["demo-animation.svg"])
     assert [text for monospace, text in shown if monospace] == terminal
@@ -133,9 +136,10 @@ def test_the_animation_shows_what_the_two_demo_commands_print_and_write(
 def test_the_animation_fills_up_and_then_rests_on_a_frame_that_holds_all_of_it(root, built):
     """Read from the file's own CSS. What appears stays: no element is hidden again before the loop
     starts over. Things appear in the order they are drawn. The full picture then stands for at least
-    a third of the loop, and the loop is under a minute. Without its animations, as for a reader who
-    asks for reduced motion, the file shows everything: only the two covers that the typing takes
-    away are transparent then."""
+    a third of the loop, and the loop is under a minute. Each command is typed from the moment it
+    appears, one step for each of its characters, and its answer comes only after the last one.
+    Without its animations, as for a reader who asks for reduced motion, the file shows everything:
+    only the two covers that the typing takes away are transparent then."""
     renderer = _renderer(root)
     svg = built["demo-animation.svg"]
     style = re.search(r"<style>(.*)</style>", svg).group(1)
@@ -146,13 +150,22 @@ def test_the_animation_fills_up_and_then_rests_on_a_frame_that_holds_all_of_it(r
     assert {name for _, _, name in drawn} == set(keyframes)
     covers = [name for _, attributes, name in drawn if 'opacity="0"' in attributes]
     assert len(covers) == len(renderer.DEMO_COMMANDS) and svg.count("opacity=") == len(covers)
-    starts = []
+    starts, typed = [], []
     for _, _, name in drawn:
         if name in covers:
-            assert "scaleX(0)" in keyframes[name]
+            begin, steps, end = re.fullmatch(
+                r"0%\{opacity:1\}([\d.]+)%\{opacity:1;transform:none;animation-timing-function:steps\((\d+)\)\}"
+                r"([\d.]+)%,to\{opacity:1;transform:scaleX\(0\)\}",
+                keyframes[name],
+            ).groups()
+            # a cover is drawn right after its command, and the next thing to appear is the answer
+            assert float(begin) / 100 * renderer.LOOP == starts[-1]
+            typed.append((int(steps), float(end) / 100 * renderer.LOOP, len(starts)))
         else:
             only = re.fullmatch(r"0%\{opacity:0\}([\d.]+)%\{opacity:1\}", keyframes[name])
             starts.append(float(only.group(1)) / 100 * renderer.LOOP)
+    assert [steps for steps, _, _ in typed] == [len(command) for command, _ in renderer.DEMO_COMMANDS]
+    assert all(starts[answer - 1] < end < starts[answer] for _, end, answer in typed)
     assert starts == sorted(starts)
     assert starts[-1] <= renderer.LOOP * 2 / 3 and renderer.LOOP < 60
     notes = (root / "docs" / "artifacts" / "SOURCE.md").read_text(encoding="utf-8")
@@ -381,12 +394,15 @@ def test_the_lab_charts_two_written_sentences_match_the_fixtures_and_were_reread
     assert html.escape(renderer.R3_SENTENCE) in svg and html.escape(renderer.IMAGES_SENTENCE) in svg
 
 
-# What the README says of every published run at once: "What is proven" and "What it is not" in its
-# summary, and one line under "What the lab evidence covers, and what it does not".
+# What the README says of every published run at once: "What is proven", "What it is not", and the
+# live-lab link in its summary, the lab chart's alternative text, and one line under "What the lab
+# evidence covers, and what it does not".
 README_SENTENCES = (
     "Each run made one change. `ncv` found nothing before it, named the rules that failed after it, and"
     " found nothing after it was undone.",
     "The live evidence comes from one simulated lab, not from real hardware or a company's network.",
+    ": every lab run, with its report.",
+    "![Findings ncv wrote from the sanitized captures of every lab run](docs/artifacts/lab-findings.svg)",
     "Still one simulated lab, reached only through the CML console server.",
 )
 

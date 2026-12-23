@@ -1619,7 +1619,7 @@ first published with its intent copied, as step 4 says.
    written by hand, as `R3_SENTENCE` (which runs add R3) and `IMAGES_SENTENCE` (which images the
    runs used). `tests/test_artifacts.py` checks them against the fixtures, and fails while a run
    in `LAB_RUNS` is missing from its list of the runs they were written for. The root README also
-   says things of every run at once, that each made one change and that all come from one
+   says things of every run at once, such as that each made one change and that all come from one
    simulated lab: `README_SENTENCES` in that test file. Reread all of them, then add the run to
    that list. A run published without a `LAB_RUNS` case, from another lab for example, fails the
    test of `README_SENTENCES`.
