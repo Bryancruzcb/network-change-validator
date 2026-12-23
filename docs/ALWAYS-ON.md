@@ -19,42 +19,52 @@ Cisco's data center switches. And every published capture so far comes from one 
 - **Close the lab's VPN.** An always-on sandbox needs none, and while the lab's VPN is open its name
   server does not answer.
 - **Other people use the same device while you do.** Only read. Do not type commands into it
-  yourself, and never `configure`: a change there changes it for all of them.
+  yourself, and never `configure`: a change there changes it for all of them. The sandboxes' own pages
+  ask for no command that affects connectivity, and the NX-OS one for no change to configuration you
+  did not make.
 
 ## Step 1. Find the sandbox
 
 1. Open <https://developer.cisco.com/sandbox/search> and sign in.
-2. Type `Nexus` into the search box, then try `NX-OS`.
-3. Look at the label on each card. You want a card for a Nexus 9000 that says **Always on**. A card that
-   says **On demand** is another kind: leave it.
+2. On the left, under **Access type**, choose **Always on**. Eight cards were left when this was read
+   on 2026-12-23.
+3. Look for the card named **NX-OS Always On**. NX-OS is the system of Cisco's Nexus switches, but the
+   card does not say "Nexus", so a search for that word does not find it. The cards named **Nexus
+   Dashboard** are another product: leave them.
 
 What you may see, and what to do:
 
 | What you see | What to do |
 |---|---|
-| A Nexus card that says **Always on** | Go to step 2 |
-| That card also says **Maintenance** or **At capacity** | It cannot be started now. Try again another day |
-| No Nexus card that says **Always on** | NX-OS has to wait. Write down the date and what you searched for. Then do the same steps with an IOS XE sandbox, below |
+| **NX-OS Always On**, and its card says neither **Under maintenance** nor **At capacity** | Go to step 2 |
+| **NX-OS Always On** that says **Under maintenance** | It cannot be started now, whatever buttons the card shows. It said so on 2026-12-23. Use an IOS XE sandbox, below, and look at this card again another day |
+| A card that says **At capacity** | All its places are taken. Try again later |
+| No card named **NX-OS Always On** | NX-OS has to wait. Write down the date. Then use an IOS XE sandbox, below |
 | No cards at all, or a notice that the sandboxes are closed | Stop here, and write down what the notice says and its date |
 
-**With no NX-OS sandbox, use an IOS XE one.** Search for `Catalyst`, and take a card that says **Always
-on**. Try the Catalyst 9000 first: it is a switch, and `ncv` has read no Cisco switch. If there is
-none, take the Catalyst 8000. Two things do not help with NX-OS: the Modeling Labs sandbox, whose
-NX-OS device never started when it was tried on 2026-11-21, and an **On demand** Nexus card, which
-needs a VPN of its own that these steps do not cover. If you see such a card, note its name and ask
-before you reserve it.
+**With no NX-OS sandbox, use an IOS XE one.** Take the card named **Catalyst 9000v Always On** first: it
+is a switch, and `ncv` has read no Cisco switch. If it cannot be started, take **Catalyst 8000v Always
+On**. Neither was under maintenance on 2026-12-23. Two things do not help with NX-OS: the Modeling
+Labs sandbox, whose NX-OS device never started when it was tried on 2026-11-21, and a card that says
+**On demand**, which is another kind. Most of those need a VPN of their own, which these steps do not
+cover. If you see one for NX-OS, note its name and ask before you reserve it.
 
 ## Step 2. Start it and find four things
 
-1. Open the card's **Details** and read its **Instructions**: how long a session lasts, and any rules
-   for its use. The run needs about ten minutes.
-2. Press **Launch**. If the page says you already have a reservation, end that one first (see
-   "When you are done"). One that failed counts too.
+1. Open the card's **Details** and read its **Instructions**: its rules, and whether it asks for a
+   VPN. Cisco's pages say an always-on sandbox is reached without one. If this one asks for one all
+   the same, stop: these steps do not cover a VPN.
+2. Press **Launch**. On 2026-12-23 the two Catalyst pages said that this starts the sandbox now, for
+   six hours. The run needs about ten minutes. **Reserve**, beside it, is for choosing another time
+   and is not needed. If the page says you already have a reservation, end that one first (see "When
+   you are done"). One that failed counts too.
 3. Open the **Reservations** page and wait until the **Open sandbox** button can be pressed. That takes
    a few minutes.
 4. Press **Open sandbox**. Leave that page open. Find on it:
-   - under **Instructions**, the device's **address** and its **SSH port**. The port is often 22. If
-     several ports are listed, take the one for SSH, and not NETCONF, RESTCONF, or HTTPS;
+   - under **Instructions**, the device's **address** and its **SSH port**. On the three cards named
+     above, the address is the name on the line **Public URL**. It is a name such as
+     `sandbox.example.com`, with no `https://` in front. The port is on the line **ssh port**, and was
+     22 on all three. Do not take the port for NETCONF, RESTCONF, gNMI, or HTTPS;
    - under **Access Details**, the **user name** and the **password**. They are made for this
      reservation and stop working when it ends. The mail with the subject "[Active] Access your sandbox
      now" holds the same.
@@ -115,7 +125,8 @@ After a 1, the line above says which of these it was:
   ```
 
   When the line says `no matching key exchange method found`, the option is
-  `-o KexAlgorithms=+` and the word it offers.
+  `-o KexAlgorithms=+` and the word it offers. For an IOS XE sandbox, write `iosxe` where the first
+  and the last of the three lines say `nxos`.
 - **`running config: not read`**. This login may not read the device's configuration. Then `ncv` cannot
   capture this device at all, and that is the result. Do not look for a way around it.
 - **`ncv cannot capture it`** for every feature. The device answered in a form `ncv` does not know. What
@@ -159,17 +170,21 @@ anything, and what differs between its captures is recorded and not judged.
 
 ## What this rests on
 
-Read on 2026-12-22:
-
-- Cisco's own pages: [getting started](https://developer.cisco.com/docs/sandbox/getting-started/),
+- Cisco's own pages, read on 2026-12-22 and again the day after:
+  [getting started](https://developer.cisco.com/docs/sandbox/getting-started/),
   [reserving](https://developer.cisco.com/docs/sandbox/reservation/),
   [connecting](https://developer.cisco.com/docs/sandbox/connection/), and the
   [questions and answers](https://developer.cisco.com/docs/sandbox/faqs/). The labels and buttons above,
-  the rule of one reservation, and "no VPN" are theirs. They name one always-on sandbox, an IOS XR one.
-- The catalog itself loads its cards by script and could not be read without a browser and an account. So
-  whether it holds an NX-OS or an IOS XE sandbox today is not known here.
-- Cisco's community forum refused to be read, so this is from search summaries of its posts. There were
-  always-on sandboxes for a Nexus 9000, a Catalyst 8000, and a Catalyst 9000 in 2026, each reported
-  down and back at some time. This year a Cisco answer said of the Nexus one that it was back and not
-  planned to go. Cisco is also moving the sandboxes to a new platform and announced a closure for it
-  whose dates changed more than once. A notice on the page is more recent than this.
+  the rule of one reservation, and "no VPN" are theirs.
+- The catalog, read in a browser on 2026-12-23 without signing in. It listed eight always-on
+  sandboxes. **NX-OS Always On** said **Under maintenance**: down for scheduled maintenance, with no
+  date for its return. **Catalyst 9000v Always On**, whose page names IOS XE 17.15.01, and **Catalyst
+  8000v Always On**, whose page names IOS XE 17.12.02, were not under maintenance, and their pages
+  showed free places. Each of the three pages gives a public host name and SSH port 22, and says that
+  the login is made anew for each reservation, that the device is shared, and that each user has full
+  admin rights on it. Nothing was launched, and no device was contacted.
+- Whether such a login may read the device's configuration is not known here. Full admin rights make
+  it likely. Step 2 of the run says so when it may not.
+- Cisco's community forum refused to be read, so this is from search summaries of its posts: in 2026
+  Cisco was moving the sandboxes to a new platform, and gave dates for it that changed. A notice on
+  the catalog is more recent than anything written here.
