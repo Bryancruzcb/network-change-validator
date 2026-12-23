@@ -853,14 +853,39 @@ def test_enable_refused_reads_the_mock_refusal_with_its_escapes_and_echo(labctl)
 
 def test_enable_refused_reads_the_refusal_whatever_ends_its_lines(labctl):
     """A pty gives `\\r\\n`: the transcript Unicon wrote for its mock device behind the tap held
-    both bytes. The extracts kept from 2026-12-19 had theirs stripped. In the real transcripts of
-    2026-12-21 the lines the device printed end with `\\r\\n` and Unicon's own lines with `\\n`.
-    Every ending is read the same."""
+    both bytes. The extracts kept from 2026-12-19 had theirs stripped. Every ending is read the
+    same."""
     for ending in ("\r\n", "\r", "\r\r\n"):
         for text in (refused_transcript("R1"), MOCK_REFUSAL):
             assert labctl.enable_refused(text.replace("\n", ending)) is True
         asked_once = _transcript("R1", _CONNECTED, "R1>\n", _MARKER, "enable\nPassword: \nR1#\n")
         assert labctl.enable_refused(asked_once.replace("\n", ending)) is False
+
+
+@pytest.mark.parametrize(
+    ("text", "refused"),
+    [
+        (refused_transcript("R1"), True),
+        (MOCK_REFUSAL, True),
+        (_transcript("R1", _CONNECTED, "R1>\n", _MARKER, "enable\nPassword: \nR1#\n"), False),
+    ],
+    ids=["refused on a router", "refused on a mock", "asked once and let in"],
+)
+def test_enable_refused_reads_a_transcript_that_holds_both_line_endings(labctl, tmp_path, text, refused):
+    """In the real transcripts of 2026-12-21 the lines the device printed end with `\\r\\n` and
+    Unicon's own lines with `\\n`. The texts here are the ones above, given those endings: they are
+    not those transcripts. Each is read twice. As a string, enable_refused gets both endings, so a
+    reader that settles on one ending for the whole text fails there. From a file, as a run reads
+    it, _transcript has already turned each `\\r\\n` into `\\n`."""
+    mixed = "".join(
+        line if "%UNICON-INFO" in line else line.replace("\n", "\r\n")
+        for line in text.splitlines(keepends=True)
+    )
+    assert "enable +++\n" in mixed and "enable\r\n" in mixed  # both endings, each on its own lines
+    assert labctl.enable_refused(mixed) is refused
+    path = tmp_path / "R1.log"
+    path.write_bytes(mixed.encode())
+    assert labctl.enable_refused(labctl._transcript(SimpleNamespace(logfile=str(path)))) is refused
 
 
 def test_a_console_line_between_the_marker_and_enable_does_not_hide_the_refusal(labctl):
