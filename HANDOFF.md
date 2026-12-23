@@ -14,35 +14,35 @@ lab through pyATS and Genie, from a Nokia SR Linux lab through a collector of it
 folder. `ncv` configures no device, and its live capture is for labs only. `README.md` opens with a
 one-minute summary, and `docs/EXPLAIN.md` says what may and may not be said of the project.
 
-**What is done.** Everything asked for, but for one capture. The last request was step 14, on
-2026-12-22: "I want all of this done. Every single one done." It had 38 items. PRs #41 to #59 built
-them, or dropped them with a recorded reason, except for that capture. The published evidence is
-thirteen runs in a Cisco DevNet CML sandbox, one router there read over the console and over SSH,
-and one run of two Nokia SR Linux routers in containers on one PC. The twelve runs from 2026-09-18
-on had their findings predicted and merged first, and each gave exactly those. There are 4347
-tests.
+**What is done.** Everything asked for. The last request was step 14, on 2026-12-22: "I want all of
+this done. Every single one done." It had 38 items. PRs #41 to #61 built them, or dropped them with
+a recorded reason. The published evidence is thirteen runs in a Cisco DevNet CML sandbox, one router
+there read over the console and over SSH, one run of two Nokia SR Linux routers in containers on one
+PC, and two captures of a virtual switch that Cisco shares with everyone, which are no run. The twelve
+runs from 2026-09-18 on had their findings predicted and merged first, and each gave exactly those.
+There are 4362 tests.
 
-**What is left.** The one capture: a Cisco always-on sandbox, NX-OS if it can be started and IOS XE
-if not. `ncv` has never talked to an NX-OS device. The scripts and the steps are ready (PR #57,
-`docs/ALWAYS-ON.md`), and they have met no sandbox. Only Bryan can run it, with his Cisco account.
-Cisco allows one reservation at a time and counts an always-on sandbox as one, so it waits until his
-reservation of the CML sandbox is over: on 2026-12-24 at 19:11 PT, or earlier if he ends it. On
-2026-12-23 Cisco's catalog showed the NX-OS card under maintenance, with no date for its return.
+**What is left.** Nothing is owed. An NX-OS capture is possible later. `ncv` has never talked to an
+NX-OS device: on 2026-12-23 Cisco's catalog showed its always-on NX-OS sandbox under maintenance, with
+no date for its return, so the always-on run was made on an IOS XE one (PR #61). If Cisco brings the
+card back, `docs/ALWAYS-ON.md` has the steps. Only Bryan can run it, with his Cisco account.
 
-**How to go on.**
+**How to go on**, if the NX-OS card can be started:
 
 1. Bryan follows `docs/ALWAYS-ON.md`, which is written for a person who is not a network engineer.
-   In the end it is `git pull` and `bash scripts/lab/run-always-on.sh nxos` (or `iosxe`) in the lab
-   clone in WSL. Then he gives the exit number and the name of the log.
-2. After exit 0, publish the two captures by "Before anything is published" in that file. The device
-   is shared, so read every line first. A configuration that names a person is not published.
+   In the end it is `git pull` and `bash scripts/lab/run-always-on.sh nxos` in the lab clone in WSL.
+   Then he gives the exit number and the name of the log.
+2. After exit 0, publish the two captures by "Before anything is published" in that file, as PR #61
+   did. The device is shared, so read every line first. A configuration that names a person is not
+   published.
 3. After exit 1, start from what the run kept: the masked raw answers in
    `output/lab/always-on-<os>-<stamp>-raw` and the masked login in the folder that ends in `-unicon`.
 4. Either way, correct the sentences the run made false. `CAVEATS` in `tests/test_always_on.py`
-   lists the ones that say it has not run, and `scripts/lab/sweep.sh` finds them. The sweep leaves
-   this file out, so search it by hand for `has not run` and `always-on`.
-5. After that nothing is owed. "Open" lists limits to know about, not work somebody waits for. The
-   file ends with ideas that nobody has asked for. Ask Bryan before building one.
+   lists the ones that say it has not run on NX-OS, and `scripts/lab/sweep.sh` finds them. The sweep
+   leaves this file out, so search it by hand for `NX-OS` and `always-on`.
+
+"Open" lists limits to know about, not work somebody waits for. The file ends with ideas that nobody
+has asked for. Ask Bryan before building one.
 
 The rest of this section is for whoever does the work.
 
@@ -57,7 +57,7 @@ The rest of this section is for whoever does the work.
   its header comments may be corrected later. An always-on capture has no prediction, because
   nobody here changes anything on a shared device.
 - `main` takes fast-forwards: push a branch, let the three CI jobs pass on that exact commit, then
-  fast-forward `main` to it. PRs #13 to #59 went in this way (#54 was closed unmerged), so their
+  fast-forward `main` to it. PRs #13 to #61 went in this way (#54 was closed unmerged), so their
   hashes match on `main`.
 - The ten ideas under "Looked at and left", near the end of "Open", stay out.
 - OSPF DR and BDR roles and TCP connections stay out of the comparison (step 7 of "The steps so
@@ -134,7 +134,7 @@ The rest of this section is for whoever does the work.
   that are not on `main`; the notes of PRs #41 to #55 still do in places.
 
 **How to run and test.** "Verify" below, on Windows through `.venv/Scripts/python.exe`. In WSL,
-`.venv/bin/python -m pytest` runs all 4347. The `dev` extra now holds `markdown-it-py`. In an
+`.venv/bin/python -m pytest` runs all 4362. The `dev` extra now holds `markdown-it-py`. In an
 environment made before PR #34, run `pip install -e ".[dev]"` again, or the tests that parse
 `report.md` skip (`tests/test_report_render.py` and `tests/test_code_spans.py`). In CI they fail in
 place of skipping. Lab runs: "Running a session" in `scripts/lab/README.md`, and
@@ -359,14 +359,18 @@ run. Until PR #39, Opus built at high effort.
   status reasons of the SR Linux run".
 - PR #56 changes notes only: this file and `docs/CHANGE-CHECK.md`.
 - PR #57 prepares two read-only captures of a Cisco always-on sandbox, NX-OS or IOS XE, over SSH,
-  with steps for a person in `docs/ALWAYS-ON.md`, and adds seven sanitizer rules. It has met no
-  sandbox. See "PR #57, an always-on sandbox, prepared".
+  with steps for a person in `docs/ALWAYS-ON.md`, and adds seven sanitizer rules. It ran on an IOS XE
+  one on 2026-12-23 (PR #61), and has met no NX-OS one. See "PR #57, an always-on sandbox, prepared".
 - PR #58 publishes the 2026-12-22 session as `fixtures/lab-2026-12-22`: the eleventh, twelfth, and
   thirteenth runs, all as predicted, and R3 read over the console and over SSH with the same data.
   See "PR #58, the 2026-12-22 evidence".
 - PR #59 publishes the first recorded SR Linux run as `fixtures/srlinux-2026-12-23`: 13 findings, 3
   notes, and 2 reasons, as predicted, and not blind. See "PR #59, the first recorded SR Linux run".
-- PRs #41 to #59 went in as fast-forwards, but for #54.
+- PR #60 brings this file up to date and gives one prompt the same words in seven lab scripts.
+- PR #61 publishes two captures of Cisco's always-on Catalyst 9000v, a shared virtual switch on IOS XE,
+  as `fixtures/always-on-2026-12-23`. They hold the same data and are no run. See "PR #61, two captures
+  of a shared Cisco switch".
+- PRs #41 to #61 went in as fast-forwards, but for #54.
 - `main` is protected: a commit reaches it only after the three CI jobs passed on that
   exact commit, admins included, and force pushes and deletion are refused. Push a
   branch, let CI finish, then fast-forward `main` to it (or merge the PR).
@@ -379,8 +383,8 @@ run. Until PR #39, Opus built at high effort.
 
 ## The steps so far
 
-The numbered steps this work went through, oldest first. Every one is done, except for the one
-capture that "Start here" names. Older notes point at these numbers.
+The numbered steps this work went through, oldest first. Every one is done. Older notes point at these
+numbers.
 
 1. *OSPF neighbors keyed by interface* (no lab). Done in PR #25.
 2. *Mark repacketized retransmissions in the pcap summaries* (no lab). Done in PR #26.
@@ -398,7 +402,7 @@ capture that "Start here" names. Older notes point at these numbers.
    because he chose two, was brought to him after that. He answered "Build it" (PR #31).
 8. *Parked until another lab existed:* NX-OS evidence, the SSH path, and `add-r3`'s link-packet
    check. The packet check was built in PR #47 and has read CML's counts once. SSH was read on R3
-   on 2026-12-22 (PR #58), and R1 and R2 still have it off. NX-OS is what is left of step 14.
+   on 2026-12-22 (PR #58), and R1 and R2 still have it off. NX-OS still has no capture (PR #61).
 9. *The next lab session.* Prepared in PR #32, run by Bryan on 2026-12-20 from 19:57 to 20:10
    PT, and published in PR #36 as `fixtures/lab-2026-12-20`. The change comparison gave exactly the
    ten findings predicted.
@@ -421,7 +425,8 @@ capture that "Start here" names. Older notes point at these numbers.
       (PRs #58 and #59).
     - (e) A workflow that runs ncv when a change is proposed, and passes or fails it: PR #42.
     - (f) Evidence over SSH and on NX-OS. SSH: prepared in PR #52, published in PR #58. NX-OS:
-      prepared in PR #57 as a capture of an always-on sandbox, and not run.
+      prepared in PR #57 as a capture of an always-on sandbox. Cisco had that sandbox under maintenance,
+      so its IOS XE one was captured (PR #61), and NX-OS has no evidence.
 
 ## What landed
 
@@ -3173,6 +3178,9 @@ Paradigm: FP. No code unit changed: the prediction is data, and check_findings.p
 
 ### PR #57, an always-on sandbox, prepared
 
+Since then: the run was made on 2026-12-23 on Cisco's always-on Catalyst 9000v, on IOS XE, and its two
+captures are published (PR #61). It has not run on NX-OS.
+
 This prepares item (f) of step 14: evidence from one of Cisco's always-on DevNet sandboxes, NX-OS
 above all, over SSH. The always-on run has not run, and no sandbox was contacted. Six commits on
 `d63192f`, `4b0234f` to `b7657ef`.
@@ -3444,9 +3452,69 @@ the build and its review compared them again.
 Paradigm: FP. The renderer's new case and the tests are data and calculations. No code under `src/`
 changed.
 
+### PR #61, two captures of a shared Cisco switch
+
+`fixtures/always-on-2026-12-23` holds the two captures that `scripts/lab/run-always-on.sh iosxe`
+made on 2026-12-23, from 10:26:50 to 10:30:15 PT, on `main` at `b5f969d`: `first`, `second`, the
+intent the script wrote from the first, and `SOURCE.md`. The device is Cisco's always-on Catalyst
+9000v, a virtual switch on IOS XE 17.15 that Cisco shares with everyone. It ends step 14. Nothing
+under `src/` changed.
+
+**It is not a run.** Nobody here changed anything, and nothing was predicted. So the run counts
+stay, it has no row, no report, and no block in the chart, and the README describes it beside the
+runs, as it does the `r3-ssh` pair. Against `first`, both captures give no finding, and the two hold
+the same data.
+
+**What it adds.** The first Cisco switch ncv has read, the first device outside a lab this project
+set up or reserved for itself, the second SSH path a capture has gone over, and IOS XE on a third
+kind of image. It is one virtual switch, on one morning. It runs neither OSPF nor BGP, so the
+captures hold interfaces, routes, and the running config. Its Vlan1 reads `down` with `enabled`
+true: down, not shut, and with no reason given.
+
+**NX-OS** was the first choice, and Cisco's catalog showed its card under maintenance that morning.
+
+**What was removed.** The sanitizer replaced four lines and two certificate bodies in each config.
+Two of its rules met their first real line: the key of a `tacacs server` block, and the user of the
+last configuration change. Two addresses inside Cisco's own network, the TACACS+ server's and the
+NTP server's, were taken out by hand with one `sed` command, which `SOURCE.md` gives. No rule was
+added for it: which addresses may stay depends on the device, and the CML captures need theirs.
+`tests/test_always_on_evidence.py` holds both lines and that no other address stands in the folder.
+
+**What the first run met.** The guide did not say where the address is well enough, said eight
+minutes for what took three and a half, and did not say that the run goes on without a feature the
+device does not give. Its table of kept files left out the report of `first` against itself. Nobody
+wrote down the exit number, and the log shows it by its line `done: captures in`.
+`docs/ALWAYS-ON.md` says all of it now.
+
+**Sentences made false.** `CAVEATS` in `tests/test_always_on.py` listed the ones that said the run
+had not run. They say so of NX-OS now, and the list holds those. The sweep missed two that said
+`prepared and not run`, so its list has that phrase too. It has none for which sanitizer rules have met
+a capture: the docstring of `tests/test_lab_scripts.py` named one, and was found by hand. The counts of
+images, of configs (94), and of devices read over SSH were corrected. In `tests/test_artifacts.py`,
+`ACCESS_PATHS` is now `PAIRS_WITH_NO_CHANGE`, since the new pair is not one device read over two paths.
+
+**How it was checked.** The sanitized copy was made four times, by the main session, the plan, its
+review, and the build, and came out the same each time. Every line of it was read each time. The two
+reports built from the published captures are byte for byte the ones the script wrote before
+sanitizing. With the evidence alone, two tests failed, each on a list the folder was not in.
+`tests/test_always_on_evidence.py` has 14 tests. Twelve breaks, each in a throwaway copy, were each
+caught: eleven of the evidence, and a sanitizer that takes out the NTP server's address. The added
+lines hold no login value. Windows 3923 passed and 439 skipped, WSL 4362 passed.
+
+**Open.**
+
+- NX-OS, by the same guide, if Cisco brings the card back.
+- The step times, the device's prompt, and what it refused come from the log, the masked raw answers,
+  and the masked extracts, which are not published. No test holds them.
+- Nobody recorded whether the reservation of the CML sandbox was ended before this one began. The
+  guide keeps Cisco's written rule, one reservation at a time.
+- A capture of this switch on another day can hold something else, since anyone may change it.
+
+Paradigm: FP. The new tests are calculations over saved data. No code under `src/` changed.
+
 ## Test count
 
-**4347 tests** on 2026-12-23. This section says where they came from, in the order they were
+**4362 tests** on 2026-12-23. This section says where they came from, in the order they were
 added, up to PR #38 in detail.
 
 The 50 that existed at `11ee5bd` all survive the reorganization, plus
@@ -3802,8 +3870,8 @@ to 20, and the scripts' new lines by their text. That made 2964.
 
 From PR #41 on, each PR's note above says which tests it brought. By the whole suite in WSL after each
 merge they add: #41 12, #42 97, #43 19, #44 144, #45 92, #46 207, #47 123, #49 195, #50 15, #51 31,
-#52 185, #53 62, #55 2, #57 131, #58 43, and #59 25. That is 1383, which makes 4347. PRs #39, #40, #48,
-and #56 add none.
+#52 185, #53 62, #55 2, #57 131, #58 43, #59 25, and #61 15. That is 1398, which makes 4362. PRs #39,
+#40, #48, #56, and #60 add none.
 
 ## Verify
 
@@ -3811,8 +3879,8 @@ and #56 add none.
 python3 -m pip install -e ".[dev]"
 python3 -m ruff check .
 python3 -m ruff format --check .
-python3 -m pytest                      # on Windows: 3908 passed, 439 skipped;
-                                       # with the lab extra installed, in WSL: 4347 passed
+python3 -m pytest                      # on Windows: 3923 passed, 439 skipped;
+                                       # with the lab extra installed, in WSL: 4362 passed
 git diff --check                       # clean
 python3 scripts/render_artifacts.py    # rewrites docs/artifacts with identical bytes
 git status --short docs/artifacts      # lists nothing (on Windows, run git diff instead;
@@ -3899,47 +3967,54 @@ python -m venv .venv
   clone's Genie, Unicon, and pyATS read 26.8 on Python 3.12.14 after the 2026-12-20 and 2026-12-22
   sessions. One more run, on 2026-12-23 (`fixtures/srlinux-2026-12-23`), was of two Nokia SR Linux
   26.7.2 routers in containers on one PC, read by `ncv`'s own collector, and it is not counted with
-  the thirteen. That is four images of three operating systems, in two simulated labs.
+  the thirteen. Two captures of 2026-12-23 (`fixtures/always-on-2026-12-23`) are of a virtual Catalyst
+  9000v switch on IOS XE 17.15 that Cisco shares with everyone. That is five images of three operating
+  systems, in two simulated labs and one shared sandbox.
   A run is one planned change with a capture before it and one after it. Every capture in the
   sandbox went through the CML console server but one: on 2026-12-22 R3, a Catalyst 8000V that the
   lab scripts had configured for it, was read over the console and then over SSH, with the same data.
-  That pair has no change and is no run.
-  The evidence covers no NX-OS capture (the one attempt stopped before any, and no always-on sandbox
-  has been read), no SSH to R1 or R2, nothing beyond IPv4 unicast, no real hardware, and no other
-  Genie release. OSPF neighbors are stored by interface from 2026-12-19 on, with each neighbor on
-  exactly one link. The no-change check shows a pre capture met every rule, not that two captures
-  agreed; a restored comparison with 0 findings is not an identical lab, and the link-stop run took no
-  restored capture.
+  That pair has no change and is no run. Neither is the pair of the shared switch, read twice over SSH at
+  its public address: nobody here changed anything on it, nothing was predicted, and the two hold the
+  same data. It is one virtual switch, on one morning, with interfaces, routes, and the running config.
+  The evidence covers no NX-OS capture (the one attempt in CML stopped before any, and Cisco's always-on
+  NX-OS sandbox was under maintenance), no SSH to R1 or R2, no routing protocol beyond IPv4 unicast, no
+  switching state, no real hardware, and no other Genie release. OSPF neighbors are stored by
+  interface from 2026-12-19 on, with each neighbor on exactly one link. The no-change check shows a
+  pre capture met every rule, not that two captures agreed; a restored comparison with 0 findings is
+  not an identical lab, and the link-stop run took no restored capture.
   Four recorded intents in the sandbox named `oper_status`: the 2026-12-20 run's and the three of
   2026-12-22. They gave four `V_OPER` findings, three for an interface an operator shut and one for
   the tunnel. On the stopped link both ends read `up`, so the rule passed. On a Cisco router no capture
   holds a failed link. The SR Linux run gave two `V_OPER`: one for the port that was disabled, and one
   for the port at the far end, which lost its link because of that. That is the first link failure in
-  published evidence, and it is not a link that failed by itself. In every other published run the
+  published evidence, and it is not a link that failed by itself. The shared switch's intent names a
+  status for all 11 interfaces, and every rule passed. In every other published run the
   interface rules checked error counters only, and beyond these findings `V_OPER` is checked by replay.
   The captures of 2026-12-22 and 2026-12-23 hold the admin state, and none holds an interface marked
-  deleted. The report's interface note has listed an interface in one run's own report, the SR Linux
-  one; on Cisco captures a listed interface is checked by replay only. The SR Linux prediction was not
-  blind, and neither were all those of 2026-12-20 and 2026-12-22: those `SOURCE.md` files say what had
-  been seen before.
+  deleted. The shared switch's Vlan1 reads `down` and is not marked shut, and that is not a failed
+  link. The report's interface note has listed an interface in one run's own report, the SR Linux
+  one; on Cisco captures a listed interface is checked by replay only. The SR Linux prediction was
+  not blind, and neither were all those of 2026-12-20 and 2026-12-22: those `SOURCE.md` files say
+  what had been seen before.
   A mechanism such as a timer expiry or a NOTIFICATION is claimed only where a pcap shows it. Nothing
   in the repo may claim more than that evidence shows, and synthetic fixtures are never relabeled as
   captures. The answers in `tests/data/srlinux-26.7.2` are development data, not evidence.
 
 ## Open
 
-One thing here is owed: the always-on capture in the first bullet. The others say what is not known
-or not shown, so that no page claims more.
+Nothing here is owed. Each bullet says what is not known or not shown, so that no page claims more.
 
 - **NX-OS has no capture, and an always-on sandbox is the way that is prepared.** On 2026-11-21 the
   NX-OS R3's virtual machine never loaded NX-OS (see "PR #16, the second-platform run"). Whether
   NX-OS 9000v can boot in the CML sandbox at all rests on that one attempt. `run-always-on.sh`
-  (PR #57) reads one of Cisco's shared always-on sandboxes over SSH and has not run; "Start here" says
-  what it waits for. Everything about ncv on NX-OS is still open: the login, a first-boot dialog,
-  whether a sandbox's login may read the running config, and Genie's NX-OS output through the
-  adapter. ncv has never talked to an NX-OS device, so its NX-OS handling rests on Genie's test data
-  and Unicon's mock devices. An IOS XE sandbox would show ncv reading a device our scripts did
-  not configure, and nothing about NX-OS.
+  (PR #57) reads one of Cisco's shared always-on sandboxes over SSH. It has run on an IOS XE one (PR
+  #61) and not on NX-OS: on 2026-12-23 Cisco had that card under maintenance. Everything about ncv on
+  NX-OS is still open: the login, a first-boot dialog, whether a sandbox's login may read the running
+  config, and Genie's NX-OS output through the adapter. ncv has never talked to an NX-OS device, so
+  its NX-OS handling rests on Genie's test data and Unicon's mock devices.
+- **One Cisco switch has been read, twice on one morning** (PR #61). It is virtual and shared, it runs
+  neither OSPF nor BGP, and nothing changed between the two captures. So no rule has been seen to fail
+  on it, and ncv reads no switching state. Why its Vlan1 is down is not in the captures.
 - **`add-r3`'s checks have met three healthy boots.** On 2026-12-19, 2026-12-20, and 2026-12-22, on
   CML 2.7.2, the console check found the boot line `Press RETURN to get started!` in a Catalyst 8000V
   R3's console log. It printed a character count beside it on the last two days, 11670 and 12896
@@ -3955,12 +4030,13 @@ or not shown, so that no page claims more.
   was shut. That fits its reading of the two names. The reading rests on that sample and the one of
   2026-11-21, each with one end silent. Its four other lines have not been printed for a real CML,
   and the case of a management address that is taken has not come up.
-- **The connect guard's refusals are checked offline only** (`src/ncv/live.py`): every refusal in "PR
-  #18, the connect guard at loader, boot-mode, and other unanswered prompts" was seen against Unicon
-  26.8's mock devices, the Tcl continuation prompt on a stand-in device. No real device has been at a
-  loader, boot-mode, or first-boot prompt with ncv connected. The guard refused none of nine connects
-  to healthy routers on 2026-12-19, and none of 29 on 2026-12-22, one of those over SSH. That shows
-  only that it lets those through. The NX-OS prompts need the device the first item asks for.
+- **The connect guard's refusals are checked offline only** (`src/ncv/live.py`): every refusal in
+  "PR #18, the connect guard at loader, boot-mode, and other unanswered prompts" was seen against
+  Unicon 26.8's mock devices, the Tcl continuation prompt on a stand-in device. No real device has
+  been at a loader, boot-mode, or first-boot prompt with ncv connected. The guard refused none of
+  nine connects to healthy routers on 2026-12-19, none of 29 on 2026-12-22, one of those over SSH,
+  and none of three over SSH to a healthy switch on 2026-12-23. That shows only that it lets those
+  through. The NX-OS prompts need the device the first item asks for.
 - **The return the guard holds has met no device at a guarded prompt** (PR #53). After a console
   server's escape line, Unicon now presses no return while a guarded prompt is on the screen. On
   2026-12-22, from 23:49, six connects to healthy consoles took 3.0 to 3.3 s with that change, and 22
@@ -3997,17 +4073,21 @@ or not shown, so that no page claims more.
   next-run predictions in `scripts/lab` assume a physical interface keeps the name the intent gives
   it. A rule that names no `interface` passes when a neighbor's entry is gone from one of two links
   while the other is FULL.
-- **SSH has read one router, once.** On 2026-12-22 `r3-ssh` captured R3, a Catalyst 8000V, over the
-  console and then over SSH, and the two hold the same data. That is one image at one address, from one
-  collector, on a router the lab scripts gave its key, address, and user. The `ssh-path` run, which
-  would read R1 and R2, cannot run in this sandbox: their management addresses gave no answer on
-  2026-11-21, and on 2026-12-19, 2026-12-20, and 2026-12-22 they answered ping, accepted TCP port 23,
-  and refused port 22. Each time the routers reported SSH disabled with no host keys. Turning it on is
-  a configuration change no lab script makes, and ncv must not make it.
+- **SSH has read two devices.** On 2026-12-23 it read a shared switch twice, at its public address
+  (PR #61), and no other path to that switch was tried. On 2026-12-22 `r3-ssh` captured R3, a
+  Catalyst 8000V, over the console and then over SSH, and the two hold the same data. That is one
+  image at one address, from one collector, on a router the lab scripts gave its key, address, and
+  user. The `ssh-path` run, which would read R1 and R2, cannot run in this sandbox: their management
+  addresses gave no answer on 2026-11-21, and on 2026-12-19, 2026-12-20, and 2026-12-22 they
+  answered ping, accepted TCP port 23, and refused port 22. Each time the routers reported SSH
+  disabled with no host keys. Turning it on is a configuration change no lab script makes, and ncv
+  must not make it.
 - **Most of the sanitizer's rules have met no capture.** PRs #23, #24, and #57 wrote them from Cisco's
   pages, or search summaries of them, and tried them on made-up lines only. Those that have met a real
   line since: `license udi pid C8000V sn` and a certificate body that is not self-signed, both on
-  2026-12-19, and SR Linux's marked hashes and PEM bodies, on 2026-12-23 (PR #49's rules).
+  2026-12-19, SR Linux's marked hashes and PEM bodies, on 2026-12-23 (PR #49's rules), and, on the shared
+  switch of that day, the key of a `tacacs server` block and the user of the last configuration change.
+  No rule takes out an address: two of that switch's were taken out by hand (PR #61).
   Still not caught: a plaintext secret under a keyword no rule names, or under a rule's keyword
   where the rule does not look for it. These were run and passed: `ip ftp password <password>`,
   `mpls ldp neighbor <address> password <password>`, `ip nhrp authentication <string>`, and
@@ -4244,16 +4324,16 @@ settled:
   is not proved clean: the scan cannot see a value that a tool split or encoded.
 
 What became of the ideas the reviews had left. They stood here in four lists. On 2026-12-22 Bryan
-asked for three of them to be built, 31 ideas (step 14 of "The steps so far"), and all but one are
-done or dropped:
+asked for three of them to be built, 31 ideas (step 14 of "The steps so far"), and all are done or
+dropped:
 
 - *Bryan's call*, six, all built: the policy id as code and a finding's path in parts (PR #46), a
   prediction that covers the notes (PR #44), each device's capture times (PR #45), and the 2026-12-19
   console extracts and three comments in recorded files (PR #41).
-- *Waits for a lab*, seven, six of them built: the admin state (PR #45), the line for a console at a
+- *Waits for a lab*, seven, all built: the admin state (PR #45), the line for a console at a
   password prompt, the timed retry after a refusal, the masked extracts, and the packet check (PR
   #47), and the check of the expect file's OSPF lines before any login (PR #44). The seventh, an
-  always-on sandbox, is prepared (PR #57) and is what "Start here" says is left.
+  always-on sandbox, was prepared in PR #57 and read in PR #61, on IOS XE and not on NX-OS.
 - *Small and still open*, eighteen, seventeen of them built: seven for the report (PR #46), six for the
   pcap tools and their tests (PR #43), and four for the intent loader and the lab scripts' tests (PR
   #44). Dropped: the connect guard's sentences for 2026-12-20, because that session's transcripts are
