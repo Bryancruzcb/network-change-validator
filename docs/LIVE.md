@@ -629,9 +629,9 @@ parser, and in `show interface` on NX-OS.
 
 This was read in Genie 26.8's source, and its parsers were run on status lines made up in
 `tests/test_normalize.py`.
-No recorded run holds the field yet: `ncv` began to store it after the last one. A capture made
-before that has no `enabled` and loads as before. The policy details in the root README say how a
-`V_OPER` reason reads it.
+No recorded run holds the field yet: `ncv` began to store it after the last one.
+A capture made before that has no `enabled` and loads as before. The policy details in the
+root README say how a `V_OPER` reason reads it.
 
 `SOURCE.json` also says, under `captured`, when each device was read. The times here are made up:
 
@@ -653,8 +653,9 @@ collector's clock set back during a capture can give an `end` before its `start`
 compares two clocks. The lab run scripts' `== HH:MM:SS` log lines are the collector's clock too,
 in local time.
 No recorded run holds these times yet: they are checked with fake devices, with saved SR Linux
-answers, and with a clock passed in by the test. Older captures have no `captured` and load as
-before. `ncv diff` does not read `SOURCE.json`.
+answers, and with a clock passed in by the test. One rehearsal of the SR Linux lab wrote them, which
+is development. Older captures have no `captured` and load as before. `ncv diff` does not read
+`SOURCE.json`.
 
 The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link
 they are seen on (`interfaces.<link>.neighbors.<router id>`), with Genie's interface,
@@ -721,7 +722,7 @@ Six questions a device, all of them in one table in `src/ncv/srlinux.py`: the so
 OSPF, BGP, routes, interfaces, and the running configuration. The first five are JSON-RPC `get`
 requests on the `state` datastore. The last is the CLI command `info flat from running`, which
 prints the configuration. JSON-RPC's `set` is not in the table, and a test reads what goes over the
-wire and fails on anything but these. In three rehearsals each router gave the same time for its last
+wire and fails on anything but these. In four rehearsals each router gave the same time for its last
 configuration change before and after every capture.
 
 "Read-only" describes what `ncv` sends. The login itself may be able to change the device: no
