@@ -1065,7 +1065,7 @@ def test_a_fragments_frame_number_counts_every_record_of_the_file(bgp_pcap):
 # wide, so flows collide unless the flow key holds every field, and resends overlap often.
 WINDOW = 48
 MODEL_SEED = 20261220
-MODEL_CASES = 400
+MODEL_CASES = 1200
 MODEL_KEYS = (
     (None, R1, 11000, R2, 179),
     (100, R1, 11000, R2, 179),  # only the VLAN differs from the first
@@ -1095,28 +1095,32 @@ def _model_case(rng, segment):
     below it or at 0, and the third anywhere. Offsets fall on both sides of the first
     segment's. SYNs reuse two numbers, so the same SYN comes again and a new one comes after
     data. FINs reuse two numbers in the same way: a FIN segment with 7 payload bytes starts 7
-    below its FIN's number, so a FIN first sent with data comes again alone. Some SYNs and FINs
-    carry payload, and bare ACKs and RSTs come in between. Payloads are
-    cut from two fixed streams over three byte values, with a byte flipped now and then, so a
-    resend is often equal, partly different, or wholly different, which random bytes over 256
-    values would almost never give."""
+    below its FIN's number, so a FIN first sent with data comes again alone. Some segments carry
+    both flags: the SYN at one of the SYN numbers, and the FIN where the segment puts it. One of
+    the two FIN numbers is the first SYN's plus one, so the FIN of such a segment without payload
+    comes again alone. Some SYNs and FINs carry payload, and bare ACKs and RSTs come in between.
+    Payloads are cut from two fixed streams over three byte values, with a byte flipped now and
+    then, so a resend is often equal, partly different, or wholly different, which random bytes
+    over 256 values would almost never give."""
     centre = _one_of(
         rng, [2**32 - _uniform(rng, 1, WINDOW), _uniform(rng, 0, WINDOW), _uniform(rng, 0, 2**32 - 1)]
     )
     keys = sorted(MODEL_KEYS, key=lambda _: rng.random())[: _uniform(rng, 1, 3)]
     streams = [bytes(_one_of(rng, b"\x00\x01\xff") for _ in range(2 * WINDOW + 24)) for _ in range(2)]
-    syns = [_uniform(rng, -WINDOW, WINDOW) for _ in range(2)]
-    fins = [_uniform(rng, -WINDOW + 7, WINDOW) for _ in range(2)]  # + 7: room for 7 bytes below
+    syns = [_uniform(rng, -WINDOW + 7, WINDOW) for _ in range(2)]  # + 7: room for 7 bytes below
+    fins = [_uniform(rng, -WINDOW + 7, WINDOW), syns[0] + 1]
     segments = []
     for n in range(_uniform(rng, 5, 40)):
         vlan, src, sport, dst, dport = _one_of(rng, keys)
         roll = rng.random()
         if roll < 0.12:
             offset, flags, size = _one_of(rng, syns), SYN, _one_of(rng, [0, 0, 0, 5])
-        elif roll < 0.2:
-            size = _one_of(rng, [0, 0, 7])
+        elif roll < 0.18:
+            offset, flags, size = _one_of(rng, syns), SYN | FIN, _one_of(rng, [0, 0, 5])
+        elif roll < 0.28:
+            size = _one_of(rng, [0, 7])
             offset, flags = _one_of(rng, fins) - size, FIN_ACK
-        elif roll < 0.27:
+        elif roll < 0.35:
             offset, flags, size = _uniform(rng, -WINDOW, WINDOW), _one_of(rng, [ACK, RST]), 0
         else:
             offset, flags, size = _uniform(rng, -WINDOW, WINDOW), PSH_ACK, _uniform(rng, 1, 24)
@@ -1139,7 +1143,8 @@ def _model_marks(segments, seen):
     3.4 orders it: it starts at the segment's number, stands on the SYN if there is one and
     steps past it, steps over each payload byte, and then stands on the FIN. The payload bytes
     are numbered from 1 as the walk meets them, and the first one that differs gives the
-    overlap mark's byte. `seen` counts the kinds of case met."""
+    overlap mark's byte. A FIN on payload is looked up among the flags seen before this segment,
+    and its own mark follows the payload's. `seen` counts the kinds of case met."""
     flows, marks = {}, []
     for s in segments:
         key = (s.vlan, s.src, s.sport, s.dst, s.dport)
@@ -1177,6 +1182,9 @@ def _model_marks(segments, seen):
         if s.flags & FIN:
             fin_seen = (cursor % 2**32, "FIN") in flow["flags"]
             carried.add((cursor % 2**32, "FIN"))
+        if s.flags & SYN and s.flags & FIN:
+            seen["a SYN and a FIN on one segment with payload"] += bool(s.payload)
+            seen["a SYN and a FIN on one segment without payload"] += not s.payload
         if s.payload:
             seen["payload below the flow's first sequence number"] += (s.seq - flow["first"]) % 2**32 >= 2**31
             side = "top" if s.seq > 2**32 - 4 * WINDOW else "bottom" if s.seq < 4 * WINDOW else None
@@ -1205,60 +1213,67 @@ def _model_marks(segments, seen):
             else:
                 seen["no position seen"] += 1
             if fin_seen:
+                seen[f"a FIN seen before, on {'marked' if mark else 'new'} payload"] += 1
                 mark += "  (FIN seen before)"
             elif s.flags & FIN and mark:
+                seen["a new FIN, on marked payload"] += 1
                 mark += "  (new FIN)"
         elif carried and carried <= flow["flags"]:
             mark = "  (retransmission)"
             seen["the same SYN or FIN again"] += 1
             rode = {name for _, name in carried & flow["rode"]}
-            seen["a SYN alone that first rode on payload"] += "SYN" in rode
-            seen["a FIN alone that first rode on payload"] += "FIN" in rode
+            seen["a SYN without payload that first rode on payload"] += "SYN" in rode
+            seen["a FIN without payload that first rode on payload"] += "FIN" in rode
+            seen["the same SYN and FIN again on one segment"] += len(carried) == 2
+        elif carried & flow["flags"]:
+            seen["a SYN seen before with a new FIN, without payload"] += 1
         flow["flags"] |= carried
         marks.append(mark)
     return marks
 
 
-# The fewest of each kind of case the seeded run must meet, well below what it meets: the counts
-# move if Python ever draws differently, and the test must still cover each kind.
+# The fewest of each kind of case the seeded run must meet: half the lowest count that any of the
+# seeds 0 to 999 gave, or a little less, so a floor holds with room to spare if Python ever draws
+# differently, and still fails when a change to the generator stops covering a kind. Measured on
+# 2026-12-22. To measure again after a change to the generator, run _model_run(bgp_pcap, seed) for
+# each seed from 0 to 999 and take the lowest count of each kind. The flow key kinds are the
+# rarest: the lowest seed met 34 of the rarest one.
 MODEL_FLOORS = {
-    "no position seen": 1000,
-    "retransmission": 200,
-    "partial retransmission": 200,
-    "overlap, every position seen": 200,
-    "overlap, some positions new": 200,
-    "overlap, some of those bytes equal": 200,
-    "overlap, the first different byte is not the first byte": 330,
-    "overlap, a byte at a new position comes before the first different byte": 175,
-    "the same SYN or FIN again": 100,
-    "a SYN with payload": 100,
-    "a FIN with payload": 80,
-    "a SYN alone that first rode on payload": 15,
-    "a FIN alone that first rode on payload": 7,
-    "a new SYN on a flow that carried data": 50,
-    "payload below the flow's first sequence number": 200,
-    "payload on both sides of the 2**32 wrap in one flow": 50,
-    "flows that differ only by VLAN": 20,
-    "flows that differ only by source address": 8,
-    "flows that differ only by source port": 8,
-    "flows that differ only by destination address": 5,
-    "flows that differ only by destination port": 8,
+    "no position seen": 5900,
+    "retransmission": 570,
+    "partial retransmission": 1140,
+    "overlap, every position seen": 640,
+    "overlap, some positions new": 1230,
+    "overlap, some of those bytes equal": 1620,
+    "overlap, the first different byte is not the first byte": 1200,
+    "overlap, a byte at a new position comes before the first different byte": 680,
+    "the same SYN or FIN again": 500,
+    "the same SYN and FIN again on one segment": 40,
+    "a SYN seen before with a new FIN, without payload": 80,
+    "a SYN with payload": 610,
+    "a FIN with payload": 870,
+    "a SYN and a FIN on one segment with payload": 230,
+    "a SYN and a FIN on one segment without payload": 460,
+    "a SYN without payload that first rode on payload": 80,
+    "a FIN without payload that first rode on payload": 40,
+    "a FIN seen before, on marked payload": 85,
+    "a FIN seen before, on new payload": 29,
+    "a new FIN, on marked payload": 165,
+    "a new SYN on a flow that carried data": 1220,
+    "payload below the flow's first sequence number": 4250,
+    "payload on both sides of the 2**32 wrap in one flow": 2590,
+    "flows that differ only by VLAN": 55,
+    "flows that differ only by source address": 17,
+    "flows that differ only by source port": 17,
+    "flows that differ only by destination address": 17,
+    "flows that differ only by destination port": 17,
 }
 
 
-def test_the_marks_agree_with_a_brute_force_model_on_seeded_random_segments(bgp_pcap):
-    """describe_segments against _model_marks, which shares only Segment with the code under test,
-    on random segment lists from a fixed seed. The start of each line (endpoints, flags, and the
-    BGP messages) comes from the tool, since it is not what this test checks. Every flow stays
-    inside a window of a few dozen sequence numbers: the tool counts positions as a signed 32-bit
-    distance from a flow's first segment, so two segments more than 2**31 apart disagree with the
-    model by design, and the model cannot see where that distance changes sign. Two hand tests
-    pin it instead: test_a_position_is_a_signed_32_bit_distance_that_changes_sign_at_2_31 and
-    test_a_resend_2_31_past_the_first_sequence_number_is_not_marked_which_is_a_stated_limit.
-    Each kind of case the model can meet is counted and held to a floor, so a change to the
-    generator cannot quietly stop covering one. Among them are flows that differ by one field of
-    the flow key only, one kind for each of the five fields."""
-    rng = random.Random(MODEL_SEED)
+def _model_run(bgp_pcap, seed):
+    """MODEL_CASES random cases from one seed, each held to the model, and how many of each kind of
+    case they met. Any seed will do; the test below runs MODEL_SEED only."""
+    rng = random.Random(seed)
     seen = Counter()
     for case in range(MODEL_CASES):
         segments = _model_case(rng, bgp_pcap.Segment)
@@ -1278,8 +1293,24 @@ def test_the_marks_agree_with_a_brute_force_model_on_seeded_random_segments(bgp_
         if got != expected:
             n = next(n for n, (a, b) in enumerate(zip(got, expected, strict=True)) if a != b)
             pytest.fail(
-                f"seed {MODEL_SEED}, case {case}, segment {n}: the tool gives {got[n]!r}, the model "
+                f"seed {seed}, case {case}, segment {n}: the tool gives {got[n]!r}, the model "
                 f"{expected[n]!r}; the segments: {segments!r}"
             )
+    return seen
+
+
+def test_the_marks_agree_with_a_brute_force_model_on_seeded_random_segments(bgp_pcap):
+    """describe_segments against _model_marks, which shares only Segment with the code under test,
+    on random segment lists from a fixed seed. The start of each line (endpoints, flags, and the
+    BGP messages) comes from the tool, since it is not what this test checks. Every flow stays
+    inside a window of a few dozen sequence numbers: the tool counts positions as a signed 32-bit
+    distance from a flow's first segment, so two segments more than 2**31 apart disagree with the
+    model by design, and the model cannot see where that distance changes sign. Two hand tests
+    pin it instead: test_a_position_is_a_signed_32_bit_distance_that_changes_sign_at_2_31 and
+    test_a_resend_2_31_past_the_first_sequence_number_is_not_marked_which_is_a_stated_limit.
+    Each kind of case the model can meet is counted and held to a floor, so a change to the
+    generator cannot quietly stop covering one. Among them are flows that differ by one field of
+    the flow key only, one kind for each of the five fields."""
+    seen = _model_run(bgp_pcap, MODEL_SEED)
     short = {kind: seen[kind] for kind, floor in MODEL_FLOORS.items() if seen[kind] < floor}
     assert not short, (short, dict(seen))
