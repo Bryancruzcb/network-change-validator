@@ -39,7 +39,12 @@ auth ...` in its IOS and NX-OS forms; NTP's `authentication-key`, whose type com
 key; IKE's `crypto isakmp key`, every `pre-shared-key`, the `key` of an ISAKMP client group, an
 IKEv2 profile's `pre-share key` and `password`, and an Easy VPN client's `group <name> key` and
 `username ... password`; `ppp chap password` and `ppp pap sent-username ... password`; and the
-user that `! Last configuration change ... by <user>` names.
+user that `! Last configuration change ... by <user>` names. Before the first capture of a shared
+sandbox (run-always-on.sh) these joined them: NX-OS's `username <name> sshkey`, `sshkey2`, and
+`ssh-cert-dn`, and IOS's `key-hash`, which hold no secret but can name a person; `snmp-server
+contact`, for the same reason; `key-octet-string` in a MACsec key chain; `ldap-server ... password`;
+`vtp password`; `ip pim hello-authentication ah-md5`; and `ip msdp password` in its NX-OS and IOS
+forms.
 The body of any certificate in a `crypto pki certificate chain` goes too, an enrolled one
 included.
 
@@ -74,9 +79,12 @@ anything is created, where the old copy silently dropped the rest of the config.
 Not caught: a plaintext secret under a keyword no rule names, or where no rule expects it. `ip
 ftp password`, `mpls ldp neighbor <address> password`, `ip nhrp authentication`, and IS-IS's
 passwords are four such forms. A public SSH key is no secret, but the comment at its end can name a
-person and a PC (`user@host`), and it is kept: containerlab writes the SSH keys it finds in the
-home folder into an SR Linux router's configuration. Read a copy before publishing it, line by
-line for a platform no capture has come from yet, and record what was removed in the run's SOURCE.md.
+person and a PC (`user@host`), and on SR Linux it is kept: containerlab writes the SSH keys it finds
+in the home folder into that router's configuration. Nothing here takes out a name where Cisco's
+configuration has free text or a user: a user name itself, a description, a banner, `snmp-server
+location`, a host name. On a device other people use, those can be theirs. Read a copy before
+publishing it, line by line for a platform no capture has come from yet or a device others share,
+and record what was removed in the run's SOURCE.md.
 tests/test_lab_scripts.py pins these rules and checks that the published fixtures are this
 script's own output.
 """
@@ -120,12 +128,17 @@ RULES = [
     # scrypt` stand before the secret, and stops at the first `password` or `secret`.
     _rule(rf"enable (?:\S+ )*?(?:password|secret)(?: level \d+)?{TYPE}"),
     _rule(rf"\s*username \S+ (?:\S+ )*?(?:password|secret){TYPE}"),  # indented in an Easy VPN client
+    # NX-OS's public key or certificate name of a user, and IOS's hash of one with its comment: no
+    # secret, but the comment or the name can be a person's.
+    _rule(r"username \S+ ssh(?:key2?|-cert-dn)"),
+    _rule(r"\s+key-hash \S+"),
     # A console or vty line's password, and NX-OS's under a BGP neighbor.
     _rule(rf"\s+password{TYPE}"),
     # Routing protocols. `key-string` is a line of its own in a key chain and comes after
-    # `authentication md5` on an HSRP, VRRP, or GLBP line.
+    # `authentication md5` on an HSRP, VRRP, or GLBP line. NX-OS's MACsec key chain has
+    # `key-octet-string`.
     _rule(rf"\s*neighbor \S+ password{TYPE}"),
-    _rule(rf"\s*(?:\S+ )*?key-string{TYPE}"),
+    _rule(rf"\s*(?:\S+ )*?key-(?:octet-)?string{TYPE}"),
     # First-hop redundancy text passwords. IOS: `standby|vrrp|glbp [<group>] authentication
     # [text] <string>`; `md5 key-chain <name>` holds no secret and stays. NX-OS: `authentication
     # text <string>` inside an `hsrp`, `vrrp`, or `glbp` group.
@@ -136,18 +149,25 @@ RULES = [
     _rule(rf"\s*area \S+ virtual-link \S+ (?:\S+ )*?{OSPF_KEY}"),
     _rule(rf"\s+{OSPF_KEY}"),  # NX-OS's virtual-link mode
     _rule(r"\s*(?:\S+ )*?(?:authentication|encryption) ipsec spi \d+"),  # OSPFv3
+    # Multicast. NX-OS: `ip msdp password <peer>`; IOS: `ip msdp [vrf <vrf>] password peer <peer>`.
+    _rule(rf"\s+ip pim hello-authentication ah-md5{TYPE}"),
+    _rule(rf"\s*ip msdp (?:vrf \S+ )?password (?:peer )?\S+{TYPE}"),
     # TACACS+ and RADIUS servers. `\S*key` takes `key`, `encryption-key`, and the like. A `radius
     # server` block holds its key-wrap keys on one indented line, the second after the first.
     _rule(rf"(?:tacacs|radius)-server (?:\S+ )*?\S*key{TYPE}"),
     _rule(rf"\s+server-private (?:\S+ )*?key{TYPE}"),
     _rule(rf"\s*(?:\S+ )*?server-key{TYPE}"),
     _rule(rf"\s+key-wrap encryption-key{TYPE}"),
+    # NX-OS's LDAP server, and the VTP domain's password, whose line has no type.
+    _rule(rf"ldap-server (?:\S+ )*?password{TYPE}"),
+    _rule(r"vtp password"),
     # SNMP. The words after `snmp-server host <address>` hold the community, or a v3 user, except
     # on NX-OS's lines that give only the host's VRF or source interface, which stay.
     _rule(r"snmp-server community"),
     _rule(rf"snmp-server host \S+(?! {SNMP_HOST_NO_SECRET}$)"),
     _rule(r"snmp(?:-server)? mib community-map"),  # `snmp mib` on IOS, `snmp-server mib` on NX-OS
     _rule(r"snmp-server user \S+ (?:\S+ )*?auth"),
+    _rule(r"snmp-server contact"),  # no secret, but it names a person
     # NTP: `ntp authentication-key <n> <algorithm> <key> [<type>]`.
     _rule(r"ntp authentication-key \d+ \S+(?: password)?"),
     # IKE and PPP.

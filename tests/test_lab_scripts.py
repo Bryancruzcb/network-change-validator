@@ -561,6 +561,81 @@ SECRET_CASES = [
         "enable password 0 <removed>\n",
         id="enable password holding the word secret",
     ),
+    # NX-OS forms the first capture of a shared sandbox may hold, and their IOS twins. A public key is no
+    # secret, but its comment and a certificate's distinguished name can name a person, and so can the
+    # SNMP contact.
+    pytest.param(
+        "username ops sshkey ssh-rsa AAAAmade-up-80 made.up@example.com\n",
+        "username ops sshkey <removed>\n",
+        id="nxos username sshkey",
+    ),
+    pytest.param(
+        "username ops sshkey2 ssh-ed25519 AAAAmade-up-81 made.up@example.com\n",
+        "username ops sshkey2 <removed>\n",
+        id="nxos username sshkey2",
+    ),
+    pytest.param(
+        'username ops ssh-cert-dn "/O=Example/CN=Made Up" rsa\n',
+        "username ops ssh-cert-dn <removed>\n",
+        id="nxos username ssh-cert-dn",
+    ),
+    pytest.param(
+        "ip ssh pubkey-chain\n  username ops\n   key-hash ssh-rsa 0123456789ABCDEF made.up@example.com\n",
+        "ip ssh pubkey-chain\n  username ops\n   key-hash ssh-rsa <removed>\n",
+        id="ssh pubkey-chain key-hash",
+    ),
+    pytest.param(
+        "key chain K1 macsec\n  key 01\n"
+        "    key-octet-string made-up-82 cryptographic-algorithm AES_256_CMAC\n",
+        "key chain K1 macsec\n  key 01\n    key-octet-string <removed>\n",
+        id="nxos macsec key-octet-string",
+    ),
+    pytest.param(
+        "key chain K1 macsec\n  key 01\n    key-octet-string 7 made-up-83\n",
+        "key chain K1 macsec\n  key 01\n    key-octet-string 7 <removed>\n",
+        id="nxos macsec key-octet-string type",
+    ),
+    pytest.param(
+        'ldap-server host 192.0.2.9 rootDN "cn=made up,dc=example" password made-up-84 port 389\n',
+        'ldap-server host 192.0.2.9 rootDN "cn=made up,dc=example" password <removed>\n',
+        id="nxos ldap-server password",
+    ),
+    pytest.param(
+        "ldap-server host 192.0.2.9 rootDN cn=ops password 7 made-up-85\n",
+        "ldap-server host 192.0.2.9 rootDN cn=ops password 7 <removed>\n",
+        id="nxos ldap-server password type",
+    ),
+    pytest.param("vtp password made-up-86\n", "vtp password <removed>\n", id="vtp password"),
+    pytest.param(
+        "snmp-server contact Made Up, made.up@example.com\n",
+        "snmp-server contact <removed>\n",
+        id="snmp contact",
+    ),
+    pytest.param(
+        "interface Ethernet1/1\n  ip pim hello-authentication ah-md5 made-up-87\n",
+        "interface Ethernet1/1\n  ip pim hello-authentication ah-md5 <removed>\n",
+        id="nxos pim hello authentication",
+    ),
+    pytest.param(
+        "interface Ethernet1/1\n  ip pim hello-authentication ah-md5 3 a667d47acc18ea6b\n",
+        "interface Ethernet1/1\n  ip pim hello-authentication ah-md5 3 <removed>\n",
+        id="nxos pim hello authentication type",
+    ),
+    pytest.param(
+        "ip msdp password 192.0.2.9 3 a667d47acc18ea6b\n",
+        "ip msdp password 192.0.2.9 3 <removed>\n",
+        id="nxos msdp password",
+    ),
+    pytest.param(
+        "vrf context V1\n  ip msdp password 192.0.2.9 made-up-88\n",
+        "vrf context V1\n  ip msdp password 192.0.2.9 <removed>\n",
+        id="nxos msdp password in a vrf",
+    ),
+    pytest.param(
+        "ip msdp vrf V1 password peer 192.0.2.9 0 made-up-89\n",
+        "ip msdp vrf V1 password peer 192.0.2.9 0 <removed>\n",
+        id="msdp password peer",
+    ),
     # The catch-all, under a keyword no rule names.
     pytest.param(
         "made-up-feature secret 9 $9$madeup$madeupmadeup\n",
@@ -730,6 +805,24 @@ HARMLESS_CASES = [
         id="dynamic-author client",
     ),
     pytest.param("aaa group server radius G1\n key-wrap enable\n", id="key-wrap enable"),
+    # Beside the forms for the first capture of a shared sandbox.
+    pytest.param(
+        "username ops passphrase  lifetime 99999 warntime 14 gracetime 3\nusername ops shelltype bash\n"
+        "username ops role network-operator\n",
+        id="nxos username lines without a key",
+    ),
+    pytest.param("key chain K1 macsec\n  key 01\nkey-chain macsec-psk no-show\n", id="nxos macsec key chain"),
+    pytest.param(
+        "ldap-server deadtime 5\nldap-server host 192.0.2.9 enable-ssl\n"
+        "ldap-server host 192.0.2.9 port 389 timeout 5\n",
+        id="nxos ldap-server",
+    ),
+    pytest.param("vtp domain example\nvtp version 2\nvtp mode transparent\n", id="vtp"),
+    pytest.param(
+        "interface Ethernet1/1\n  ip pim sparse-mode\n  ip pim hello-authentication keychain K1\n"
+        "ip msdp keychain 192.0.2.9 K1\nip msdp peer 192.0.2.9 connect-source loopback0\n",
+        id="nxos pim and msdp key chains",
+    ),
     # An indented line that starts with `certificate` outside a certificate chain (made up).
     pytest.param(
         "crypto pki trustpoint TP-1\n certificate made-up-option\n", id="certificate word outside a chain"
@@ -886,7 +979,7 @@ def test_sanitizer_still_redacts_what_follows_a_pem_end_marker(root):
 
 
 @pytest.mark.parametrize(
-    ("table", "count"), [("RULES", 27), ("SECTION_RULES", 4), ("CATCH_ALL", 4)], ids=lambda value: str(value)
+    ("table", "count"), [("RULES", 34), ("SECTION_RULES", 4), ("CATCH_ALL", 4)], ids=lambda value: str(value)
 )
 def test_every_rule_is_the_only_one_to_catch_some_case(root, table, count):
     """Each rule, left out alone, lets at least one case through, so none rides on another."""
