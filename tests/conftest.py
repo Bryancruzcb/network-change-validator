@@ -94,6 +94,13 @@ def fake_lab(monkeypatch):
     # The submodules too: once an earlier test has imported them, Python's import finds them in
     # sys.modules without looking at `unicon`. A test that fakes Unicon asks for `fake_unicon`
     # after `fake_lab`, so that the fake replaces these.
-    for name in ("unicon", "unicon.eal", "unicon.eal.dialogs"):
+    for name in (
+        "unicon",
+        "unicon.eal",
+        "unicon.eal.dialogs",
+        "unicon.plugins",
+        "unicon.plugins.generic",
+        "unicon.plugins.generic.settings",
+    ):
         monkeypatch.setitem(sys.modules, name, None)
     return device, module.load

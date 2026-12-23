@@ -25,15 +25,18 @@ import secrets
 import shlex
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 from test_live import (
+    ESCAPE_LINE,
     GUARDED_PROMPT_EXAMPLES,
     MODE_PROMPT_EXAMPLES,
     PLATFORM_PROMPTS_LEFT_ALONE,
     PROMPTS_LEFT_ALONE,
     UNICON_MATCHING_EXAMPLES,
+    UNICONS_HELD_RETURN,
     unicon_finds,
 )
 
@@ -492,6 +495,72 @@ ESCAPE_LINE_ALONE = r"Escape character is '^]'.\n"
 CML_LINES = r"Connecting to console for R1\nConnected to CML terminalserver.\n" + ESCAPE_LINE_ALONE
 
 
+def _guarded(os_name: str, output: str) -> bool:
+    return any(unicon_finds(pattern, output) for pattern, _ in live.guarded_prompts(os_name))
+
+
+@pytest.mark.parametrize("os_name", sorted(live.GUARDED_MODES))
+def test_unicons_escape_line_step_presses_no_return_where_the_guard_refuses(os_name):
+    """Unicon's own step after a console server's escape line, run on a stand-in for its session
+    with the settings a capture's connect gives it, and none of its waits. It types nothing at any
+    output the guard refuses. At `R3#` it presses return seven times while nothing answers."""
+    from unicon.plugins.generic.settings import GenericSettings
+    from unicon.plugins.generic.statements import escape_char_callback
+
+    device = SimpleNamespace(os=os_name, connections={"cli": {}}, connect=lambda **_: None)
+    live.connect_for_capture(device)
+    settings = GenericSettings()
+    settings.update(device.connections["cli"].get("settings", {}))
+    settings.ESCAPE_CHAR_CHATTY_TERM_WAIT = settings.ESCAPE_CHAR_PROMPT_WAIT = 0
+
+    def typed_below_the_escape_line(output):
+        typed = []
+        spawn = SimpleNamespace(
+            settings=settings,
+            buffer=ESCAPE_LINE + output,
+            read_update_buffer=lambda: None,
+            send=typed.append,
+            log=SimpleNamespace(warning=lambda *_: None),
+        )
+        escape_char_callback(spawn)
+        return typed
+
+    refused = [output for output in EVERY_EXAMPLE_OUTPUT if _guarded(os_name, ESCAPE_LINE + output)]
+    assert len(refused) >= 400
+    assert [output for output in refused if typed_below_the_escape_line(output)] == []
+    assert typed_below_the_escape_line("R3#") == ["\r"] * 7
+
+
+@pytest.mark.parametrize(
+    "os_name, platform, server, prompt, refusal",
+    [
+        ("nxos", "n9k", ESCAPE_LINE_ALONE, "Abort Auto Provisioning (yes/no)[no]:", FIRST_BOOT),
+        ("iosxe", None, CML_LINES, "rommon 1 > ", ROMMON),
+    ],
+    ids=["poap", "rommon"],
+)
+def test_a_guarded_prompt_shown_after_the_escape_line_gets_no_return(
+    tmp_path, os_name, platform, server, prompt, refusal
+):
+    """The prompt comes up while Unicon waits after a console server's escape line. Without the
+    setting ncv adds to, Unicon pressed return at it a second later. The script writes `<shown>`
+    into the log of typed bytes just before it prints the prompt, so a byte after that mark was
+    typed at the prompt and one before it was typed at a console that showed none.
+
+    On Unicon's own waits the prompt has to come 1.0 to about 1.5 seconds after the line. A script
+    that a busy machine makes later gets Unicon's return first, which the guard cannot stop; this
+    test then passes, and says nothing about the setting in that run."""
+    log = shlex.quote(str(tmp_path / "sent.bin"))
+    script = (
+        f"printf {shlex.quote(server)}; sleep 1.2; printf '<shown>' >> {log}; printf '{prompt}'; "
+        f"while read line; do printf '{prompt}'; done"
+    )
+    testbed, sent = _console_testbed(tmp_path, os_name, script, platform=platform)
+    refused_with = _refusal_of_a_capture(testbed, tmp_path)
+    before, shown, after = sent.read_bytes().partition(b"<shown>")
+    assert (before.strip(b"\r"), shown, after, refused_with) == (b"", b"<shown>", b"", refusal)
+
+
 # Unicon's own wait for a first output, 6 seconds with this timeout. The tap drops a return typed
 # before it has started; on a machine that slow, prompt recovery's return 20 seconds later serves.
 UNICONS_OWN_WAIT = {"settings": {"TRANSITION_WAIT": 2}, "connection_timeout": 20}
@@ -555,9 +624,13 @@ def test_a_console_that_starts_late_gets_no_return_here(tmp_path):
     "os_name, platform",
     [("nxos", "n9k"), ("iosxe", None), ("iosxe", "cat8k"), ("ios", None), ("ios", "iosv")],
 )
-def test_the_plugins_keep_unicons_own_waits(tmp_path, os_name, platform):
-    """docs/LIVE.md gives these waits."""
+def test_the_plugins_keep_unicons_own_prompts_and_waits(tmp_path, os_name, platform):
+    """ncv writes the generic plugin's value of the setting, with the guard's prompts added, over a
+    plugin's own, so a plugin with prompts of its own there would lose them. tests/test_live.py
+    uses the same value, and docs/LIVE.md gives these waits."""
     settings = _unicon_connection(tmp_path, os_name, platform).settings
+    assert live._unicons_held_return() == UNICONS_HELD_RETURN
+    assert getattr(settings, live.HELD_RETURN_SETTING) == UNICONS_HELD_RETURN
     assert settings.TRANSITION_WAIT == 2
     assert settings.ESCAPE_CHAR_CHATTY_TERM_WAIT == 0.5
     assert (settings.ESCAPE_CHAR_PROMPT_WAIT, settings.ESCAPE_CHAR_PROMPT_WAIT_RETRIES) == (1, 7)

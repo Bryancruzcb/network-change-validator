@@ -563,6 +563,24 @@ session's transcripts, in `output/lab/session-<stamp>-unicon`): none of the nine
 holds `show version | include operating mode`, while the connects `labctl.py` made in the same
 session, which do not pass the argument, each ran it.
 
+`ncv` also adds the guard's patterns to a Unicon setting, `ESCAPE_CHAR_PROMPT_PATTERN`. It names
+the output at which Unicon presses no return after a console server's `Escape character is` line,
+which CML's console server prints on every connect. Unicon's own value holds login prompts only,
+and at that step Unicon does not ask the guard. On a stand-in console, without the added
+patterns, a `rommon 1 >` that came up 1.1 to 1.5 seconds after that line got a return about a
+second later, and an NX-OS POAP question at the end of six seconds of boot output got seven. With
+them neither got a keystroke, and `ncv` refused both. Unicon runs the same step after a line
+`Password OK`, and the setting holds the return there too. A testbed's own value of the setting
+is kept and added to. For a console whose output matches no row of the guard, nothing changes.
+`tests/test_live_unicon.py` runs Unicon's own step at every example prompt the guard refuses and
+checks that nothing is typed, and it connects to a stand-in for each of these two cases.
+
+Unicon searches all the output with that setting, and not the last line alone. So it also holds
+the return at a ROMMON prompt, or a mode prompt such as `R1(config)#`, with a blank line below it,
+which the guard does not refuse. Such a device gets nothing until `connection_timeout` runs out.
+Then, with prompt recovery on, as in the console examples, it gets that recovery's return and is
+refused. With prompt recovery off, the connect fails with Unicon's own `failed to connect`.
+
 What the guard does not stop:
 
 - **A return before the prompt is on the screen.** The guard sees a prompt only once the device
@@ -579,14 +597,12 @@ What the guard does not stop:
     about 1.5 seconds after it, and then up to six more, 1, 2, 3, 4, 5, and 6 seconds apart, until it
     prints something. While boot output is still coming, Unicon waits for half a second without
     any. If that does not come, it gives up and presses return into the output: 12.0 seconds after
-    the line with a boot line every 0.1 seconds, and 13.4 with one every 0.45. Unicon does not ask
-    the guard at this step, so a guarded prompt that comes up during it gets these returns too: one
-    at a `rommon 1 >` shown 1.1 to 1.5 seconds after the line, and seven at an NX-OS POAP question
-    at the end of six seconds of boot output.
+    the line with a boot line every 0.1 seconds, and 13.4 with one every 0.45.
   - Output that holds the word `Connected` and at least one more character gets a return at once,
     unless the escape line came in the same read. CML's console server prints `Connected to CML
     terminalserver.` right above its escape line. When Unicon reads the two together, the step
-    for the escape line runs. When it reads the `Connected` line first, it presses return at once.
+    for the escape line runs. When it reads the `Connected` line first, it presses return at once,
+    and the setting `ncv` adds to does not hold that return.
   - `Press any key to continue.` on the last line of the output also gets a return at once.
     `Press RETURN to get started`, `Hit Enter to proceed:`, and `Press Ctrl+x to Exit the session`
     get one after half a second.

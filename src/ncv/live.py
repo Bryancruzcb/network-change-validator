@@ -62,7 +62,9 @@ _UNICON_PASSWORD_PROMPT = r"[\s\S]*[Pp]assword( for )?(\S+)?: ?$"
 #   the question reads, takes its default: its prompt recovery does, with keys that differ by
 #   plugin, and so does its syslog statement when a syslog line follows the question.
 #   docs/LIVE.md gives the measurements.
-# The refusals are ncv's own words: no device output goes into them.
+# The refusals are ncv's own words: no device output goes into them. Every row, those of
+# GUARDED_MODES too, also becomes one part of a longer pattern (held_return_pattern), so a row has
+# no inline flag such as `(?i)` at its start and no numbered back-reference.
 GUARDED_PROMPTS: tuple[tuple[str, str], ...] = (
     (FIRST_BOOT_DIALOG, FIRST_BOOT_REFUSAL),
     (
@@ -151,6 +153,13 @@ GUARDED_MODES: dict[str, tuple[tuple[str, str], ...]] = {
 # when the connection's `operating_mode` is already set. It sets that itself only when the device
 # is controller-managed, so on an autonomous device the step runs again on every connect.
 CONNECT_ARGUMENTS: dict[str, dict[str, Any]] = {"iosxe": {"operating_mode": True}}
+# The Unicon setting that holds the prompts at which Unicon presses no return once it has seen a
+# console server's `Escape character is` line, or a line `Password OK`. After either line it waits
+# for the output to go quiet and then presses return, up to seven times, and it asks no dialog
+# first, so not the guard. Its own value holds login prompts only. On a stand-in console it
+# pressed return at a guarded prompt that came up while it waited there: at a ROMMON prompt shown
+# 1.1 to 1.5 seconds after the escape line, and seven times at a question that ended a boot log.
+HELD_RETURN_SETTING = "ESCAPE_CHAR_PROMPT_PATTERN"
 RUNNING_CONFIG_STEP = "show running-config"
 RUNNING_CONFIG_REFUSAL = "empty, non-text, or CLI error running-config response"
 
@@ -173,6 +182,31 @@ def connect_arguments(os_name: Any = None) -> dict[str, Any]:
     guard: Unicon's initialization commands emptied, and that platform's CONNECT_ARGUMENTS. The
     lists are new on every call, since Unicon keeps the ones it is given."""
     return {"init_exec_commands": [], "init_config_commands": [], **CONNECT_ARGUMENTS.get(os_name, {})}
+
+
+def held_return_pattern(os_name: Any, unicons_own: str) -> str:
+    """The value a capture gives HELD_RETURN_SETTING: Unicon's own pattern, or the testbed's, and
+    every pattern the guard stops at for a device of the given `os`. Where the guard would refuse,
+    Unicon then presses no return and goes back to its dialog, in which the guard comes first.
+
+    Unicon searches all the output with this pattern, and not its last line alone, so it also holds
+    the return at a ROMMON or mode prompt with a blank line below it, where the guard sees only
+    the blank line. Such a device gets nothing until `connection_timeout` runs out. Then, with
+    prompt recovery on, it gets that recovery's return and is refused; with it off, the connect
+    ends in Unicon's own `failed to connect`."""
+    # The value ncv adds to stays first and as it is, so that one that starts with an inline flag
+    # such as `(?i)` still compiles.
+    return "|".join([unicons_own, *(f"(?:{pattern})" for pattern, _ in guarded_prompts(os_name))])
+
+
+def _unicons_held_return() -> Any | None:
+    """Unicon's own value of HELD_RETURN_SETTING, or None when Unicon cannot be imported or has no
+    such setting. Read from Unicon, not copied here, so that a prompt a later release adds stays."""
+    try:
+        from unicon.plugins.generic.settings import GenericSettings
+    except ImportError:
+        return None
+    return getattr(GenericSettings(), HELD_RETURN_SETTING, None)
 
 
 def cause_of(exc: BaseException, kind: type[BaseException]) -> BaseException | None:
@@ -252,14 +286,24 @@ def connect_guard(os_name: Any = None) -> Any | None:
 
 def connect_for_capture(device: Any) -> None:
     """Open a device's session the one way a capture does: with Unicon's initialization commands
-    emptied, the connect arguments of the device's `os`, and the connect guard for that `os`
-    ahead of Unicon's own answers."""
+    emptied, the connect arguments of the device's `os`, the connect guard for that `os` ahead of
+    Unicon's own answers, and the guard's prompts added to those at which Unicon presses no return
+    after a console server's escape line."""
     os_name = getattr(device, "os", None)
+    unicons_held_return = _unicons_held_return()
     # Unicon defaults can initialize configuration. Disable initialization, including testbed
     # arguments which otherwise take precedence over kwargs.
     for connection in device.connections.values():
         if isinstance(connection, dict):
             connection.setdefault("arguments", {}).update(connect_arguments(os_name))
+            # Unicon reads its settings from the testbed's connection too. Settings ncv cannot
+            # add to, such as an empty `settings:`, stay as they are: Unicon connects with them.
+            if unicons_held_return is not None:
+                settings = connection.setdefault("settings", {})
+                if isinstance(settings, dict):
+                    own = settings.get(HELD_RETURN_SETTING, unicons_held_return)
+                    if isinstance(own, str):
+                        settings[HELD_RETURN_SETTING] = held_return_pattern(os_name, own)
     # A fresh guard per device: a Unicon dialog is not documented as reusable.
     guard = connect_guard(os_name)
     refuse_guarded_prompts = {} if guard is None else {"connect_reply": guard}

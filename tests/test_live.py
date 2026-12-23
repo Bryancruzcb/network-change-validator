@@ -25,6 +25,7 @@ from ncv.live import (
     FIRST_BOOT_REFUSAL,
     GUARDED_MODES,
     GUARDED_PROMPTS,
+    HELD_RETURN_SETTING,
     LINE_CARD_REFUSAL,
     LOADER_REFUSAL,
     MACRO_REFUSAL,
@@ -41,6 +42,7 @@ from ncv.live import (
     connect_for_capture,
     connect_guard,
     guarded_prompts,
+    held_return_pattern,
     snapshot_live,
 )
 from ncv.snapshot import load_snapshot
@@ -317,14 +319,26 @@ class _Dialog:
         self.statements = statements
 
 
+# Unicon 26.8's own value of the setting a capture adds the guard's prompts to: the prompts at
+# which it presses no return after a console server's escape line. tests/test_live_unicon.py
+# checks this copy against Unicon.
+UNICONS_HELD_RETURN = (
+    r".*(User Access Verification|sername:\s*$|assword:\s*$|login:\s*$|The highlighted entry will)"
+)
+
+
 @pytest.fixture
 def fake_unicon(monkeypatch):
-    """unicon.eal.dialogs with the two classes the guard builds, recording what it was given."""
+    """unicon.eal.dialogs with the two classes the guard builds, recording what it was given, and
+    unicon.plugins.generic.settings with the one setting a capture reads."""
     dialogs = ModuleType("unicon.eal.dialogs")
     dialogs.Dialog, dialogs.Statement = _Dialog, _Statement
-    monkeypatch.setitem(sys.modules, "unicon", ModuleType("unicon"))
-    monkeypatch.setitem(sys.modules, "unicon.eal", ModuleType("unicon.eal"))
+    settings = ModuleType("unicon.plugins.generic.settings")
+    settings.GenericSettings = lambda: SimpleNamespace(**{HELD_RETURN_SETTING: UNICONS_HELD_RETURN})
+    for name in ("unicon", "unicon.eal", "unicon.plugins", "unicon.plugins.generic"):
+        monkeypatch.setitem(sys.modules, name, ModuleType(name))
     monkeypatch.setitem(sys.modules, "unicon.eal.dialogs", dialogs)
+    monkeypatch.setitem(sys.modules, "unicon.plugins.generic.settings", settings)
     return dialogs
 
 
@@ -697,6 +711,15 @@ PLATFORM_PROMPTS_LEFT_ALONE = [
     ("iosxe", "Router(acm)#end\r\nRouter#"),
     ("iosxe", "{..} >\r\nRouter#"),
     ("ios", "R1(config)#end\r\nR1>"),
+    # A mode prompt with a blank line below it: one for each row whose pattern ends in
+    # `[\s\x07]*$`. Unicon matches such a row against the last line only, which is blank.
+    ("nxos", "switch(boot)#\r\n\r\n"),
+    ("nxos", "switch(config)#\r\n\r\n"),
+    ("iosxe", "Router(config)#\r\n\r\n"),
+    ("iosxe", "Router(maint-mode)#\r\n\r\n"),
+    ("iosxe", "Router(tcl)#\r\n\r\n"),
+    ("iosxe", "Router(acm)#\r\n\r\n"),
+    ("ios", "Router(config)#\r\n\r\n"),
     # A mode row belongs to its platform alone.
     ("ios", "Router(maint-mode)#"),
     ("nxos", "Router(tcl)#"),
@@ -952,3 +975,100 @@ def test_without_unicon_the_capture_still_connects_without_a_guard(tmp_path, fak
     assert connect_guard() is None
     snapshot_live("lab.yaml", str(tmp_path / "out"), True)
     device.connect.assert_called_once_with(log_stdout=False, init_exec_commands=[], init_config_commands=[])
+    assert "settings" not in device.connections["cli"]
+
+
+# The line a console server prints when it opens a console. Unicon waits there, and then presses
+# return unless what came after the line matches a setting: HELD_RETURN_SETTING.
+ESCAPE_LINE = "Escape character is '^]'.\r\n"
+
+
+@pytest.mark.parametrize("os_name", GUARDED_OSES)
+def test_unicon_is_told_to_hold_its_return_wherever_the_guard_refuses(os_name):
+    """Unicon reads the setting with `re.search` over all the output, and the guard's rows by the
+    rules of `unicon_finds`. Over every example output here, below the escape line, the setting
+    holds the return wherever the guard refuses. It holds it at a few more, listed here: a prompt
+    with a blank line below it, where the guard sees the blank line alone."""
+    held = held_return_pattern(os_name, UNICONS_HELD_RETURN)
+    examples = [
+        *(prompt for prompt, _ in GUARDED_PROMPT_EXAMPLES),
+        *(prompt for _, prompt, _ in MODE_PROMPT_EXAMPLES),
+        *(prompt for _, prompt in PLATFORM_PROMPTS_LEFT_ALONE),
+        *PROMPTS_LEFT_ALONE,
+    ]
+    refused, held_besides = [], []
+    for prompt in dict.fromkeys(examples):
+        output = ESCAPE_LINE + prompt
+        if any(unicon_finds(pattern, output) for pattern, _ in guarded_prompts(os_name)):
+            assert re.search(held, output), prompt
+            refused.append(prompt)
+        elif re.search(held, output) and not re.search(UNICONS_HELD_RETURN, output):
+            held_besides.append(prompt)
+    assert len(refused) >= 60
+    in_a_mode = {
+        None: [],
+        "nxos": ["switch(boot)#\r\n\r\n", "switch(config)#\r\n\r\n", "Router(config)#\r\n\r\n"],
+        "iosxe": [
+            "switch(config)#\r\n\r\n",
+            "Router(config)#\r\n\r\n",
+            "Router(maint-mode)#\r\n\r\n",
+            "Router(tcl)#\r\n\r\n",
+            "Router(acm)#\r\n\r\n",
+        ],
+        "ios": ["switch(config)#\r\n\r\n", "Router(config)#\r\n\r\n"],
+    }
+    assert held_besides == [*in_a_mode[os_name], "switch:\r\n\r\n", "booting...\r\nswitch: \r\n\r\n"]
+
+
+@pytest.mark.parametrize("os_name", [*GUARDED_OSES, "iosxr"])
+def test_the_held_return_pattern_compiles_behind_a_testbeds_own_value(os_name):
+    """A pattern that does not compile would raise inside Unicon at every console server's escape
+    line. A flag such as `(?i)` is allowed at the start of a pattern only, so the value ncv adds
+    to stays first."""
+    re.compile(held_return_pattern(os_name, UNICONS_HELD_RETURN))
+    held = held_return_pattern(os_name, "(?i)the line is busy")
+    assert re.search(held, ESCAPE_LINE + "The line is busy")
+    assert re.search(held, ESCAPE_LINE + "rommon 1 > ")
+    assert not re.search(held, ESCAPE_LINE + "R1#")
+
+
+@pytest.mark.parametrize("os_name", ["nxos", "iosxe", "ios", "iosxr", None])
+def test_a_capture_adds_the_guards_prompts_to_the_setting_that_holds_unicons_return(fake_unicon, os_name):
+    """In every connection of the device, beside the testbed's other settings; a value the testbed
+    has of its own takes the place of Unicon's. `defaults` is the entry a testbed can use for what
+    its connections share."""
+    connections = {
+        "defaults": {"class": "unicon.Unicon"},
+        "cli": {"settings": {"POST_DISCONNECT_WAIT_SEC": 0}},
+        "vty": {"settings": {HELD_RETURN_SETTING: "The line is busy"}},
+        "alias": "cli",
+    }
+    device = SimpleNamespace(os=os_name, connections=connections, connect=Mock())
+    connect_for_capture(device)
+    device.connect.assert_called_once()
+    held = held_return_pattern(os_name, UNICONS_HELD_RETURN)
+    assert connections["defaults"]["settings"] == {HELD_RETURN_SETTING: held}
+    assert connections["cli"]["settings"] == {"POST_DISCONNECT_WAIT_SEC": 0, HELD_RETURN_SETTING: held}
+    assert connections["vty"]["settings"] == {
+        HELD_RETURN_SETTING: held_return_pattern(os_name, "The line is busy")
+    }
+    assert connections["alias"] == "cli"
+
+
+@pytest.mark.parametrize("settings", [None, "not a mapping", {HELD_RETURN_SETTING: None}])
+def test_settings_a_capture_cannot_add_to_are_left_alone_and_it_still_connects(fake_unicon, settings):
+    """An empty `settings:` in a testbed reads as None, and Unicon connects with it."""
+    before = dict(settings) if isinstance(settings, dict) else settings
+    device = SimpleNamespace(os="iosxe", connections={"cli": {"settings": settings}}, connect=Mock())
+    connect_for_capture(device)
+    device.connect.assert_called_once()
+    assert device.connections["cli"]["settings"] == before
+
+
+def test_a_unicon_without_the_setting_still_connects_with_the_guard(fake_unicon, monkeypatch):
+    settings = sys.modules["unicon.plugins.generic.settings"]
+    monkeypatch.setattr(settings, "GenericSettings", SimpleNamespace)
+    device = SimpleNamespace(os="iosxe", connections={"cli": {}}, connect=Mock())
+    connect_for_capture(device)
+    assert device.connect.call_args.kwargs["connect_reply"].statements
+    assert "settings" not in device.connections["cli"]
