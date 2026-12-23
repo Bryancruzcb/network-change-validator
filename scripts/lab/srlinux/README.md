@@ -16,11 +16,13 @@ recorded run.
 | `srl1.cli`, `srl2.cli` | What each router starts with: OSPF on the link and eBGP across it (AS 65001 and AS 65002), each router advertising one network of its own. |
 | `devices.yaml` | Where `ncv` finds the two routers: ports 57843 and 57844 of this PC. |
 | `intent-srlinux.yaml` | The rules. |
-| `expect-srlinux.txt` | The findings the change should give. |
+| `expect-srlinux.txt` | The findings and notes the change should give. |
 
 ## What it needs
 
 - WSL or Linux, with Docker running, and `ncv` installed in the checkout (`python3 -m pip install -e .`).
+  Every rehearsal ran from a checkout in WSL's own file system. A checkout on a Windows drive
+  (`/mnt/c/...`) was not tried.
 - 5500 MB of memory free in Docker. The two routers take about 4000 MB of it. The script reads what
   is free first and starts nothing with less.
 - About 3.5 GB of disk for the two images (SR Linux 3.2 GB, containerlab 272 MB). The first run
@@ -49,8 +51,9 @@ not through `ncv`. It waits until both routers lost the OSPF neighbor and the BG
 that. However it ends, it destroys the two routers.
 
 Captures go to `captures/srlinux-<stamp>/`, and the reports and the log to `output/lab/`. It exits 0
-when every comparison ends as predicted and the change gives exactly the predicted findings, 3 when
-the run finished but one did not, 1 when it stopped early, and 2 when it could not start.
+when every comparison ends as predicted and the change gives exactly the predicted findings and
+notes, 3 when the run finished but one did not, 1 when it stopped early, and 2 when it could not
+start.
 
 While the lab is up, anything running on this PC can reach the two routers, with that published
 login. Nothing outside the PC can: the ports are open on its loopback address only.
@@ -60,7 +63,7 @@ login. Nothing outside the PC can: the ports are open on its loopback address on
 | Comparison | Exit | Findings |
 |---|---|---|
 | pre vs pre | 0 | none |
-| pre vs post (port disabled on srl1) | 1 | 13: `V_ADJ` for the OSPF neighbor and the BGP peer on both routers, `V_ROUTE` for three routes on each, `V_OPER` for `ethernet-1/1` on both, and `V_DRIFT` on srl1 for the missing `admin-state enable` line |
+| pre vs post (port disabled on srl1) | 1 | 13: `V_ADJ` for the OSPF neighbor and the BGP peer on both routers, `V_ROUTE` for three routes on each, `V_OPER` for `ethernet-1/1` on both, and `V_DRIFT` on srl1 for the missing `admin-state enable` line. And 3 notes: one config line added on srl1 that no rule names, which says the port is disabled, and `ethernet-1/1.0` going from `up` to `down` on each router |
 | pre vs restored | 0 | none |
 
 In the Cisco lab a shut port left the far end up. Here the far end goes down as well, so srl2 loses

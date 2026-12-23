@@ -489,7 +489,7 @@ An interface record holds `oper_status`, `enabled`, `in_errors`, and `crc`. `ena
 admin state as Genie reads it from the device's status line: `true`, `false`, or `null` when
 Genie gave none ([docs/LIVE.md](docs/LIVE.md) says what each means). The demo fixtures and the
 captures made before the field was added do not have it. They still load, and their reports read
-as before.
+as before. A `--srlinux` capture does not have it yet either.
 
 Copy a validated snapshot without connecting to devices:
 
@@ -611,6 +611,9 @@ Tests use synthetic data and mocked connections. They verify the lab flag,
 initialization safeguards, normalization, cleanup, and failure reporting **without
 pyATS installed**. One module, `tests/test_live_unicon.py`, checks the connect guard
 against Unicon's own mock devices; it needs the `lab` extra and is skipped without it.
+The tests of the SR Linux collector replay answers that two SR Linux containers gave in
+development, and send its requests to a server they start on the same machine. Those answers
+are development data, not lab evidence.
 Ten live runs with published snapshots have happened in a Cisco DevNet CML sandbox: two on
 2026-09-12, one on 2026-09-18, one on 2026-11-20, four on 2026-11-21, one on 2026-12-19, and one
 on 2026-12-20.

@@ -781,6 +781,10 @@ Three things to know when writing an intent for SR Linux:
 
 - IPv6 routes, OSPFv3, and routes the router lists but does not use. In the lab the management
   subnet was in the table twice, once from Linux and not in use.
+- The admin state and the capture times. A `--testbed` capture stores `enabled` for each interface
+  and, in `SOURCE.json`, when each device was read. This collector stores neither yet, so a
+  `V_OPER` reason for an SR Linux port does not say whether the capture marks it administratively
+  down. SR Linux does report an `admin-state` for every port. It is not mapped.
 - Anything ambiguous in a snapshot is refused: one router id twice on one link, and one active
   prefix twice in one network instance.
 - Not seen on a device: a static route (the word `static` comes from Nokia's model), a second
