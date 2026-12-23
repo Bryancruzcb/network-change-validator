@@ -7,10 +7,10 @@ not that a prediction is right. It reads the two files and contacts nothing.
 
 Exit 0 when both can be read, printing nothing. Exit 2 with one line on stderr for each file
 that cannot, the intent first. Each line names the file and gives the reason, made from the
-reader's error, and never quotes the file: no line of it and no value from it, since an intent's
-config rule holds config lines. So a YAML error gives its line and column, a bad expect line its
-line number, and a complaint of ncv's loader keeps its field and its words but not the value it
-names. Exit 2 also on bad usage, and with one line when this interpreter cannot import ncv. It
+parts of the reader's error, and never quotes the file: no line of it and no value from it, since
+an intent's config rule holds config lines. So a YAML error gives its line and column, a bad
+expect line its line number, and a refusal of ncv's loader its field and its words but not the
+value it names. Exit 2 also on bad usage, and with one line when this interpreter cannot import ncv. It
 imports ncv, which no other tool in scripts/lab does, because the intent's reader is ncv's.
 
 Usage:
@@ -35,14 +35,6 @@ NOT_AN_INTENT = "not an intent ncv can load"
 NOT_AN_EXPECT_FILE = "not an expect file check_findings.py can read"
 EXPECT_LINE = "expected '<policy> <device> <path>'"
 
-# The complaints of ncv's loader that name a value from the file, each with what is said in its
-# place. Every other complaint is a field and fixed words.
-_NAMING_A_VALUE = (
-    (re.compile(r"unknown field\(s\): .*"), "unknown field(s)"),
-    (re.compile(r"""(?:'.*'|".*") is not declared in devices"""), "a device not declared in devices"),
-    (re.compile(r"invalid network prefix .*"), "invalid network prefix"),
-)
-
 
 def problem(path: str, kind: str, reason: str) -> str:
     """One line for a file that cannot be read: the file, what it is not, and why."""
@@ -58,27 +50,17 @@ def unreadable(error: Exception) -> str | None:
     return None
 
 
-def intent_reason(path: str, error: Exception, yaml_error: type[Exception]) -> str:
-    """Why ncv's loader refused the intent at path, from its error, quoting nothing of the file.
-    The loader names the file and the field first, as in `<path>.devices: expected a list`."""
+def intent_reason(path: str, error: Exception, intent_error: type[Exception]) -> str:
+    """Why ncv's loader refused the intent at path, quoting nothing of the file. An IntentError
+    gives its field and its words, which hold no value from the file; its field names the file
+    first, which is left out here. Any other error gives its type alone."""
     reason = unreadable(error)
     if reason:
         return reason
-    cause = error.__cause__
-    if isinstance(cause, yaml_error):
-        mark = getattr(cause, "problem_mark", None) or getattr(cause, "context_mark", None)
-        return (
-            f"not valid YAML at line {mark.line + 1}, column {mark.column + 1}" if mark else "not valid YAML"
-        )
-    message = str(error)
-    if not isinstance(error, ValueError) or not message.startswith(path):
+    if not isinstance(error, intent_error):
         return f"ncv's loader stopped with {type(error).__name__}"
-    field, _, words = message[len(path) :].lstrip(".").partition(": ")
-    for pattern, said in _NAMING_A_VALUE:
-        words = pattern.sub(said, words)
-    if "'" in words or '"' in words or "\n" in words:  # a value in a complaint not listed above
-        words = "a value it refused"
-    return f"{field}: {words}" if field else words
+    field = error.field.removeprefix(path).lstrip(".")
+    return f"{field}: {error.words}" if field else error.words
 
 
 def expect_reason(path: str, error: Exception) -> str:
@@ -92,7 +74,7 @@ def expect_reason(path: str, error: Exception) -> str:
 
 
 def problems(
-    intent_path: str, expected_path: str, load_intent: Callable[[str], object], yaml_error: type[Exception]
+    intent_path: str, expected_path: str, load_intent: Callable[[str], object], intent_error: type[Exception]
 ) -> list[str]:
     """A line for each of the two files that cannot be read, the intent first. Empty when both
     can."""
@@ -100,7 +82,7 @@ def problems(
     try:
         load_intent(intent_path)
     except Exception as error:  # whatever ncv's loader raises, the run could not read this intent
-        lines.append(problem(intent_path, NOT_AN_INTENT, intent_reason(intent_path, error, yaml_error)))
+        lines.append(problem(intent_path, NOT_AN_INTENT, intent_reason(intent_path, error, intent_error)))
     try:
         check_findings.parse_expected(Path(expected_path).read_text(encoding="utf-8"), expected_path)
     except (OSError, ValueError) as error:
@@ -113,16 +95,14 @@ def main(argv: list[str]) -> int:
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        import yaml
-
-        from ncv.intent import load_intent
+        from ncv.intent import IntentError, load_intent
     except ImportError as error:
         print(
             f"check_inputs.py: this interpreter cannot import ncv ({' '.join(str(error).split())})",
             file=sys.stderr,
         )
         return 2
-    lines = problems(argv[1], argv[2], load_intent, yaml.YAMLError)
+    lines = problems(argv[1], argv[2], load_intent, IntentError)
     for line in lines:
         print(line, file=sys.stderr)
     return 2 if lines else 0

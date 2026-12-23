@@ -9,14 +9,14 @@ file here holds a made-up secret there, and the line printed must not hold it.
 
 from __future__ import annotations
 
-import ast
 import os
 import subprocess
 import sys
 
 import pytest
-import yaml
 from test_lab_scripts import _load_script
+
+from ncv.intent import IntentError
 
 SECRET = "made-up-SECRET-value"
 PLATFORMS = ("iosv", "cat8000v", "nxosv9000")
@@ -72,7 +72,7 @@ BAD_INTENTS = [
     # The loader's message would put the second line of this name on a line of its own.
     pytest.param(
         GOOD_START + f'"first line\\n{SECRET}": 1\n',
-        "a value it refused",
+        "unknown field(s)",
         id="an unknown field that holds a line end",
     ),
     pytest.param(
@@ -113,7 +113,17 @@ BAD_INTENTS = [
         "not valid YAML at line 6, column 15",
         id="a tag YAML will not build",
     ),
-    pytest.param(f"intent_id: t\x01{SECRET}\n", "not valid YAML", id="a character YAML refuses"),
+    # YAML's error for a control character has no line of its own; ncv works it out.
+    pytest.param(
+        f"intent_id: t\x01{SECRET}\n",
+        "not valid YAML at line 1, column 13",
+        id="a character YAML refuses",
+    ),
+    pytest.param(
+        GOOD_START + f"note: {SECRET}\x07\n",
+        f"not valid YAML at line 3, column {len('note: ' + SECRET) + 1}",
+        id="a character YAML refuses, after a line end",
+    ),
     # YAML reads this as a date and stops with a ValueError of its own, which names no file.
     pytest.param(
         GOOD_START + f"since: 2001-13-45\nnote: {SECRET}\n",
@@ -146,40 +156,26 @@ def test_any_other_error_of_the_loader_gives_its_type_and_none_of_its_text(root,
         raise RuntimeError(f"stopped while reading {SECRET}")
 
     intent, expect = _pair(root, "iosv")
-    assert check.problems(intent, expect, stops, yaml.YAMLError) == [
+    assert check.problems(intent, expect, stops, IntentError) == [
         f"check_inputs.py: {intent}: {NOT_AN_INTENT} (ncv's loader stopped with RuntimeError)"
     ]
 
 
-def test_a_complaint_of_the_loader_in_other_words_that_quotes_a_value_is_not_printed(check):
-    """The loader quotes a value in two complaints today, and each has its rule. A complaint it may
-    gain later that quotes one the same way loses the value too."""
+def test_an_error_of_the_loader_with_no_parts_gives_its_type_and_none_of_its_text(check):
+    """Only an IntentError says which of its words are fixed. The text of any other ValueError may
+    quote a value, so none of it is printed, though it names the file and a field the same way."""
     error = ValueError(f"intent.yaml.devices[0]: {SECRET!r} is too long")
-    reason = check.intent_reason("intent.yaml", error, yaml.YAMLError)
-    assert reason == "devices[0]: a value it refused"
+    reason = check.intent_reason("intent.yaml", error, IntentError)
+    assert reason == "ncv's loader stopped with ValueError"
 
 
-def test_each_value_the_loader_puts_in_a_complaint_is_one_this_tool_takes_out(root):
-    """check_inputs.py prints the loader's own words for a complaint, so a complaint that holds a
-    value from the file needs a rule here that takes the value out. This reads the loader's source:
-    each message it raises, and the names each one formats. The four that hold a value from the
-    file are the unknown field names, the undeclared device, the bad prefix, and YAML's own error,
-    and each has a bad intent above. Every other name is the place in the file or a fixed word:
-    `protocol` is formatted only once it is known to be ospf or bgp. A complaint that formats a new
-    name fails here, so it cannot start printing a value unseen."""
-    tree = ast.parse((root / "src" / "ncv" / "intent.py").read_text(encoding="utf-8"))
-    messages = [node.exc for node in ast.walk(tree) if isinstance(node, ast.Raise)]
-    formatted = set()
-    for raised in messages:
-        assert isinstance(raised, ast.Call) and isinstance(raised.func, ast.Name), ast.dump(raised)
-        assert raised.func.id == "ValueError" and len(raised.args) == 1, ast.dump(raised)
-        for part in ast.walk(raised.args[0]):
-            if isinstance(part, ast.FormattedValue):
-                formatted |= {name.id for name in ast.walk(part.value) if isinstance(name, ast.Name)}
-    places_and_fixed_words = {"where", "loc", "path", "field_name", "protocol", "empty"}
-    helpers = {"sorted", "map", "str", "ADJACENCY_FIELDS"}
-    assert len(messages) == 14
-    assert formatted - places_and_fixed_words - helpers == {"unknown", "device", "prefix", "exc"}
+def test_the_value_a_refusal_of_the_loader_names_is_not_printed(check):
+    """The words of an IntentError hold no value from the file (tests/test_intent.py holds that), so
+    the reason is its field and its words, and neither its message nor its value."""
+    path = "intent.yaml"
+    for field, reason in ((".devices[0]", "devices[0]: too long"), ("", "too long")):
+        error = IntentError(path + field, "too long", SECRET, f"{path}{field}: {SECRET!r} is too long")
+        assert check.intent_reason(path, error, IntentError) == reason
 
 
 BAD_EXPECT_FILES = [
