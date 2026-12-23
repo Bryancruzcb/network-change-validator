@@ -726,6 +726,16 @@ def test_no_published_capture_leans_on_what_the_two_readings_share():
     assert statuses == {"up", "down"}
 
 
+def test_the_second_reading_of_the_srlinux_run_is_its_checked_in_report_with_its_two_v_opers():
+    folder = ROOT / "fixtures" / "srlinux-2026-12-23"
+    want = second.read(folder / "intent-srlinux.yaml", folder / "pre", folder / "post")
+    report, markdown = _checked_in(f"{folder.name}-post")
+    assert _ordered(report["not_checked"]) == _ordered(want["not_checked"])
+    assert _v_oper(report["findings"]) == want["v_oper"] and len(want["v_oper"]) == 2
+    assert _section(markdown) == second.markdown(want["not_checked"])
+    assert _v_oper_rows(markdown) == second.v_oper_rows(want["v_oper_cells"])
+
+
 def test_the_second_reading_of_the_demo_is_its_checked_in_report_with_its_one_v_oper():
     want = second.read(ROOT / "intents" / "demo.yaml", ROOT / "fixtures" / "pre", ROOT / "fixtures" / "post")
     report, markdown = _checked_in("demo-report")

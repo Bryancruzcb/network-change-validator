@@ -1,0 +1,26 @@
+{
+  "srl1": {
+    "vrfs": {
+      "default": {
+        "neighbors": {
+          "10.1.12.2": {
+            "state": "established",
+            "remote_as": 65002
+          }
+        }
+      }
+    }
+  },
+  "srl2": {
+    "vrfs": {
+      "default": {
+        "neighbors": {
+          "10.1.12.1": {
+            "state": "established",
+            "remote_as": 65001
+          }
+        }
+      }
+    }
+  }
+}

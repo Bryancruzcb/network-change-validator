@@ -1,7 +1,9 @@
 # The rules for the SR Linux lab in this folder, read by run-srlinux.sh. The names and words are
 # SR Linux's own where ncv keeps them: a neighbor is seen on a subinterface (ethernet-1/1.0), and
 # a counter or status rule names the port (ethernet-1/1). docs/LIVE.md, "Nokia SR Linux", has the
-# list. It may be corrected before a recorded run, never after one.
+# list. The first recorded run, on 2026-12-23, read these rules, and its copy of this file is in
+# fixtures/srlinux-2026-12-23. This one is for the next run. It may be corrected before a run, never after
+# one.
 intent_id: srlinux-two-node-lab
 version: 1
 

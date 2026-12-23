@@ -331,7 +331,7 @@ The first real run followed this runbook with a few differences worth knowing:
     At the polls 7 s and 13 s later R1 had lost its OSPF neighbor and then its BGP peer. Both ends
     of the link still read `up`, so no interface rule gave a finding. Cisco's CML 2.7 page says that
     of IOL interfaces. Here R3's end, on a Catalyst 8000V, stayed up too. That is one link and one
-    run. No capture holds a failed link yet.
+    run. On a Cisco router no capture holds a failed link yet.
   - `labctl.py enable-retry` had R2 refuse made-up enable passwords and timed the right one after
     each refusal. `scripts/lab/README.md` has its lines, under "What a retry soon after a refusal
     meets".
@@ -751,7 +751,9 @@ before. The policy details in the root README say how a `V_OPER` reason reads it
 
 The admin-state run of that day has both values on interfaces that went down in one capture of R1:
 `false` on Ethernet0/1, which the operator shut, and `true` on Tunnel100, a GRE tunnel that lost its
-route to its destination. Both ends of the link that CML stopped read `up` and `true`.
+route to its destination. Both ends of the link that CML stopped read `up` and `true`. The SR Linux
+captures of 2026-12-23 hold the field too, `null` included: see
+[What each field means](#what-each-field-means).
 
 `SOURCE.json` also says, under `captured`, when each device was read. The times here are made up:
 
@@ -775,16 +777,19 @@ in local time.
 
 The captures of 2026-12-22 are the first published ones that hold these times. In them a device took
 9 to 33 seconds to read, the next one began about 10 seconds after it, and each run's change fell
-between the last router of `pre` and the first of `post` (`fixtures/lab-2026-12-22/SOURCE.md`). The
-tests also use fake devices, saved SR Linux answers, and a clock passed in by the test. Older
-captures have no `captured` and load as before. `ncv diff` does not read `SOURCE.json`.
+between the last router of `pre` and the first of `post` (`fixtures/lab-2026-12-22/SOURCE.md`). In
+the SR Linux captures of 2026-12-23 a router took 4 to 7 seconds, and the next one began in the
+second the first ended. The tests also use fake devices, saved SR Linux answers, and a clock passed
+in by the test. Older captures have no `captured` and load as before. `ncv diff` does not read
+`SOURCE.json`.
 
 The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link they are
 seen on (`interfaces.<link>.neighbors.<router id>`), with Genie's interface, virtual link, or sham
 link name as the key; that shape was prepared from Genie 26.8's Ops model and its shipped test data
 for IOS XE, IOS, NX-OS, and IOS XR. The published captures in it are the ones from 2026-12-19 on
-that hold OSPF, with the same neighbors, IOS XE on IOL and on a Catalyst 8000V, and there each
-neighbor sits on exactly one link, all in area 0. One router id on two links, virtual and sham
+that hold OSPF. The Cisco ones, IOS XE on IOL and on a Catalyst 8000V, hold the same neighbors, and
+the SR Linux ones hold their own two routers'. In all of them each neighbor sits on exactly one link,
+all in area 0. One router id on two links, virtual and sham
 links, and IOS 15.9 or NX-OS in that shape are still test data only. So one router id on two links
 is two records. There is no VRF, instance, or area level, which leaves two rare cases: a virtual
 link repeated across VRFs or instances aborts the capture as ambiguous, and two sham links with the
@@ -809,8 +814,11 @@ same five section files, so the rules and the report read them unchanged. It nee
 `ncv` itself: no pyATS and no Genie.
 
 It was written from the answers of one version, SR Linux 26.7.2, in two containers on one PC.
-SR Linux has no recorded run. [scripts/lab/srlinux](../scripts/lab/srlinux/README.md) holds that
-lab, its intent, and the predicted findings and notes of its first recorded run.
+SR Linux has one recorded run, of 2026-12-23, in the same lab
+([what was captured](../fixtures/srlinux-2026-12-23/SOURCE.md)): port `ethernet-1/1` was disabled on srl1,
+and the change comparison gave the 13 findings, 3 notes, and 2 reasons merged before it.
+[scripts/lab/srlinux](../scripts/lab/srlinux/README.md) holds the lab, its intent, and the prediction for
+the next run.
 
 ```bash
 read -rp 'SR Linux user: ' NCV_SRL_USER && export NCV_SRL_USER
@@ -839,8 +847,8 @@ Six questions a device, all of them in one table in `src/ncv/srlinux.py`: the so
 OSPF, BGP, routes, interfaces, and the running configuration. The first five are JSON-RPC `get`
 requests on the `state` datastore. The last is the CLI command `info flat from running`, which
 prints the configuration. JSON-RPC's `set` is not in the table, and a test reads what goes over the
-wire and fails on anything but these. In four rehearsals each router gave the same time for its last
-configuration change before and after every capture.
+wire and fails on anything but these. In four rehearsals and in the recorded run each router gave the same
+time for its last configuration change before and after every capture.
 
 "Read-only" describes what `ncv` sends. The login itself may be able to change the device: no
 read-only SR Linux role was tried.
@@ -880,11 +888,14 @@ make them. Other tests check on every platform that the two checks are turned on
 
 The two quoted lines are in `srl_nokia-interfaces.yang`, in the 26.7.2 image, and the meaning rests
 on them. In development `in-error-packets` counted one packet, once, on a port whose link had just
-come back, and nothing showed what was wrong with that packet. `in-crc-error-frames` was never
-above 0. The same statistics hold `in-fcs-error-packets`, which `ncv` does not read.
+come back, and nothing showed what was wrong with that packet. `in-crc-error-frames` was never above
+0. In the recorded run both read 0 on both ports in every capture. The same statistics hold
+`in-fcs-error-packets`, which `ncv` does not read.
 
 `admin-state` is, in the same model, "The configured, desired state of the interface", and a
-subinterface has one of its own. What the two containers answered in development:
+subinterface has one of its own. The `post` capture of the recorded run holds four of the values below:
+`false` for srl1's port, `null` for its subinterface, and `true` for srl2's port and its subinterface. What
+the two containers answered in development:
 
 - **`false` on a port** means that the port is disabled. It does not say that somebody shut it: a
   port that the configuration does not name reads `disable` too.

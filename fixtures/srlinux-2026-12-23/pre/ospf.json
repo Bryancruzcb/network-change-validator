@@ -1,0 +1,24 @@
+{
+  "srl1": {
+    "interfaces": {
+      "ethernet-1/1.0": {
+        "neighbors": {
+          "2.2.2.2": {
+            "state": "full"
+          }
+        }
+      }
+    }
+  },
+  "srl2": {
+    "interfaces": {
+      "ethernet-1/1.0": {
+        "neighbors": {
+          "1.1.1.1": {
+            "state": "full"
+          }
+        }
+      }
+    }
+  }
+}

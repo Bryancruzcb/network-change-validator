@@ -684,7 +684,8 @@ def test_the_interface_note_holds_interface_names_and_status_text_and_no_config_
 
 
 def _fixture_runs():
-    """(intent, snapshot directories) for the demo and every published lab run."""
+    """(intent, snapshot directories) for the demo, every published run in the Cisco sandbox, and the
+    SR Linux one."""
     runs = [(ROOT / "intents" / "demo.yaml", [ROOT / "fixtures" / "pre", ROOT / "fixtures" / "post"])]
     for pre in sorted((ROOT / "fixtures").glob("lab-*/*/pre")):
         run = pre.parent
@@ -694,6 +695,8 @@ def _fixture_runs():
                 [run / c for c in ("pre", "post", "restored") if (run / c).is_dir()],
             )
         )
+    srl = ROOT / "fixtures" / "srlinux-2026-12-23"
+    runs.append((srl / "intent-srlinux.yaml", [srl / c for c in ("pre", "post", "restored")]))
     return runs
 
 

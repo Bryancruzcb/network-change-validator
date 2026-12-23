@@ -9,7 +9,8 @@
 # CLI, outside ncv, which only reads. It waits until both routers lost both sessions, takes the
 # post capture, compares, enables the port again, waits, and takes the restored capture. At the
 # end, however it ends, it destroys the two routers. The predicted findings and notes of the change
-# comparison, and the two status reasons word for word, are in expect-srlinux.txt.
+# comparison, and the two status reasons word for word, are in expect-srlinux.txt. The first recorded run,
+# on 2026-12-23, gave exactly those: fixtures/srlinux-2026-12-23.
 #
 # Around each capture it logs when each router last changed its configuration, as the router says
 # it, so the log shows whether a capture changed one.

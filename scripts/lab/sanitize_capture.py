@@ -48,8 +48,9 @@ forms.
 The body of any certificate in a `crypto pki certificate chain` goes too, an enrolled one
 included.
 
-Nokia SR Linux writes its secrets in two ways these rules did not know. Both came from the
-configuration of two SR Linux 26.7.2 containers in development, not from a published capture. One
+Nokia SR Linux writes its secrets in two ways these rules did not know. Both were written from the
+configuration of two SR Linux 26.7.2 containers in development. The first published captures of that
+image, of 2026-12-23, held both: in each configuration three values and one certificate body went. One
 is a hash or an encrypted string whose mark is a word, as in `$y$...`, `$aes1$...`, and
 `$ar2$...`: the check on crypt hashes below takes it. The other is a certificate or key in PEM
 form, between a `-----BEGIN` and an `-----END` marker, inside a quoted value: both markers stay

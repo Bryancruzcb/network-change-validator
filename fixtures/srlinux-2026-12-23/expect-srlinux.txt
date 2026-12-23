@@ -1,0 +1,43 @@
+# The predicted findings, status reasons, and notes of the first recorded SR Linux run: port
+# ethernet-1/1 disabled on srl1, compared with intent-srlinux.yaml beside this file. The run is in
+# pre/, post/, and restored/ here (see SOURCE.md). The findings and the notes were merged in PR #49 and
+# the two reasons in PR #55, all before the run, and copied here with their lines unchanged once the run
+# was recorded. The run gave exactly these 13 findings, both reasons word for word, and these 3 notes.
+# This was not written blind. Six development rehearsals on 2026-12-22, two of the script's draft and
+# four of the whole script, gave these 13 findings first. The path of the V_DRIFT line was corrected
+# after the first. The next run's prediction is scripts/lab/srlinux/expect-srlinux.txt, which held the
+# same lines when this copy was made.
+#
+# From here on the comments are as written before the run.
+# There is no V_ERR line: srl1's port still reports both counters as 0 after it is disabled.
+V_ADJ srl1 ospf.interfaces.ethernet-1/1.0.neighbors.2.2.2.2
+V_ADJ srl2 ospf.interfaces.ethernet-1/1.0.neighbors.1.1.1.1
+V_ADJ srl1 bgp.vrfs.default.neighbors.10.1.12.2
+V_ADJ srl2 bgp.vrfs.default.neighbors.10.1.12.1
+V_ROUTE srl1 routing.vrfs.default.routes.10.1.12.0/24
+V_ROUTE srl1 routing.vrfs.default.routes.2.2.2.2/32
+V_ROUTE srl1 routing.vrfs.default.routes.172.16.2.0/24
+V_ROUTE srl2 routing.vrfs.default.routes.10.1.12.0/24
+V_ROUTE srl2 routing.vrfs.default.routes.1.1.1.1/32
+V_ROUTE srl2 routing.vrfs.default.routes.172.16.1.0/24
+V_OPER srl1 interface.ethernet-1/1.oper_status
+V_OPER srl2 interface.ethernet-1/1.oper_status
+V_DRIFT srl1 config.running.must_include
+
+# The reasons of the two V_OPER findings, word for word. The change disables srl1's port, and
+# srl2's port only loses its link, so the two end differently. Both lines are what ncv gave for the
+# answers saved in tests/data/srlinux-26.7.2, which are development data. The fourth rehearsal of
+# the script as it is had these two endings. The lines were added after it, so no rehearsal was
+# checked against them.
+WHY V_OPER srl1 interface.ethernet-1/1.oper_status ethernet-1/1 must be up, is down; the post snapshot marks it administratively down or deleted
+WHY V_OPER srl2 interface.ethernet-1/1.oper_status ethernet-1/1 must be up, is down; the post snapshot does not mark it administratively down
+
+# The report's "Not checked by this intent" notes. With these lines any other note is unexpected
+# (scripts/lab/check_findings.py lists the forms). They are the one changed config line no rule
+# names, which says the port is disabled, and on each router the subinterface that went down with
+# its port. The report of each rehearsal of the script as it is held these three notes and no
+# other. The lines were added after the second, and the third and the fourth were checked against
+# them.
+NOTE srl1 config +1 -0
+NOTE srl1 status ethernet-1/1.0 up down
+NOTE srl2 status ethernet-1/1.0 up down

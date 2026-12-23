@@ -161,7 +161,8 @@ QUIET_RUNS = {"lab-2026-09-18/bgp", "lab-2026-11-20/bgp-holdtimer", "lab-2026-11
 
 
 def _published_runs(root):
-    return sorted(path.parent for path in root.glob("fixtures/lab-*/*/pre"))
+    labs = ("lab-*/*", "srlinux-*")
+    return sorted(path.parent for lab in labs for path in root.glob(f"fixtures/{lab}/pre"))
 
 
 def test_the_written_intent_holds_on_every_published_pre_capture_and_sees_its_change(root, capsys, tmp_path):

@@ -12,8 +12,9 @@ the second-platform run, and `cml_lab.py remove-r3` takes them out again. The li
 stops that link for a few minutes.
 
 [srlinux/](srlinux/README.md) is a lab of its own: two Nokia SR Linux routers in containers on one
-PC, with no sandbox and no VPN. It has its own run script, intent, and prediction, and
-no recorded run yet. The rest of this page is about the Cisco lab.
+PC, with no sandbox and no VPN. It has its own run script, intent, and prediction, and one recorded run,
+in `fixtures/srlinux-2026-12-23`. The rest of this page is about the Cisco lab, and "published" and
+"recorded" mean that lab's runs.
 
 | Script | What it does |
 |---|---|
@@ -44,7 +45,7 @@ no recorded run yet. The rest of this page is about the Cisco lab.
 | `intent_from_snapshot.py` | Writes an intent that says "stay as this snapshot is": each interface that reads up or down, each neighbor that is FULL or Established, and the first 40 routes a device has of its own. It writes no config rule, since a config line can hold a secret. `run-always-on.sh` uses it on a device nobody here set up. |
 | `sweep.sh` | `sweep.sh <word> [<word> ...]` searches the repository for sentences a published run may have made false: each word given (the old count word and its ordinal) as a whole word, and a fixed list of phrases, in any case, untracked files included, leaving out `HANDOFF.md`, the SVGs under `docs/artifacts`, and itself. Exit 0 with the hits, or with `no hits`; 2 on bad usage; any other failure of `git grep` passes through. See "Publishing a run", step 11. |
 | `labctl.py` | The lab actions the scripts above call: `setup-ospf`, `shut`, `noshut`, `wait-full`, `wait-gone`, `setup-bgp`, `bgp-shut`, `bgp-noshut`, `wait-bgp-up`, `wait-bgp-down`, `setup-bgp-fast`, `check-hold-time`, `bgp-block`, `bgp-unblock`, `setup-ospf-fast`, `check-dead-time`, `ospf-block`, `ospf-unblock`, `wait-ospf-lost`, `setup-ibgp`, `wait-ibgp-up`, `wait-ibgp-down`, `check-ibgp-hold-time`, `wait-vrf-gone`, `setup-vrf`, `wait-vrf-bgp-up`, `wait-vrf-bgp-down`, `check-vrf-hold-time`, `vrf-shut`, `vrf-noshut`, `setup-r3-link`, `wait-r3-up`, `wait-r3-down`, `r3-shut`, `r3-noshut`, `setup-tunnel`, `wait-tunnel-up`, `wait-tunnel-down`, `reset`, which removes what these scripts add from both routers, `probe`, which only reads, `enable-retry`, which gives R2 made-up enable passwords on purpose to time a retry (see "What a retry soon after a refusal meets"), and `enable-check`, which asks each router for the enable password by sending disable and then enable and first ran against the lab on 2026-12-20, where R1 and R2 accepted the password. `enable-check` first met a refusal on real routers on 2026-12-21, when the routers refused the enable password in three starts. When a router refuses the enable password, or its console was still at a password prompt from an earlier refusal, every command says so in one line and exits 1 (see "A whole session with one login"). The R3 commands touch R1 alone: R3 is configured only by the day-0 configuration cml_lab.py gives it when it adds the node. |
-| `sanitize_capture.py` | Copies a run's stage directories (`pre/`, `post/`, `restored/`, or the SSH path run's `console/` and `ssh/`: each subdirectory holding a `config.json`) for publishing with passwords, keys, communities, and certificate bodies replaced and `raw/` left out. It exits 2 with its usage when the run holds no stage, and checks the source before it creates anything, so a refused run leaves no half-made destination; a certificate body with no `quit`, or a `-----BEGIN` block with no `-----END`, refuses the run the same way, by line number only. Besides the forms the sandbox routers carried, it knows the IOS, IOS XE, and NX-OS secret forms listed in its docstring, written from Cisco's documentation (the docstring names the two that rest on weaker sources), and under any other keyword it replaces a hash, a type 7 string that holds a letter, a type 6 string that ends in `AAB`, any quoted string after a `7` that stands alone as a word, and a long quoted base64 string after such a `6`. It also removes what lies between `-----BEGIN` and `-----END` markers, and the hashes whose mark is a word, such as `$y$`: SR Linux writes its secrets so, seen on development captures only. A plaintext secret under a keyword it does not know still passes, as does a type 7 string of digits only there, so read every copy before publishing it. Of those forms only `license udi` has met a capture: on the Catalyst 8000V R3 of 2026-12-19 it removed the serial. The 2026-11-21 NX-OS attempt stopped before any capture. On the IOSv R3 of 2026-11-21 and the Catalyst 8000V R3 of 2026-12-19, its `username ... secret` rule replaced the `username admin` line, and on the Catalyst 8000V R3 its certificate rule removed the body of the `certificate ca 01` under `SLA-TrustPoint`. |
+| `sanitize_capture.py` | Copies a run's stage directories (`pre/`, `post/`, `restored/`, or the SSH path run's `console/` and `ssh/`: each subdirectory holding a `config.json`) for publishing with passwords, keys, communities, and certificate bodies replaced and `raw/` left out. It exits 2 with its usage when the run holds no stage, and checks the source before it creates anything, so a refused run leaves no half-made destination; a certificate body with no `quit`, or a `-----BEGIN` block with no `-----END`, refuses the run the same way, by line number only. Besides the forms the sandbox routers carried, it knows the IOS, IOS XE, and NX-OS secret forms listed in its docstring, written from Cisco's documentation (the docstring names the two that rest on weaker sources), and under any other keyword it replaces a hash, a type 7 string that holds a letter, a type 6 string that ends in `AAB`, any quoted string after a `7` that stands alone as a word, and a long quoted base64 string after such a `6`. It also removes what lies between `-----BEGIN` and `-----END` markers, and the hashes whose mark is a word, such as `$y$`: SR Linux writes its secrets so, and on the captures of 2026-12-23 the two rules replaced three values and one certificate body in each configuration. A plaintext secret under a keyword it does not know still passes, as does a type 7 string of digits only there, so read every copy before publishing it. Of those forms only `license udi` has met a capture: on the Catalyst 8000V R3 of 2026-12-19 it removed the serial. The 2026-11-21 NX-OS attempt stopped before any capture. On the IOSv R3 of 2026-11-21 and the Catalyst 8000V R3 of 2026-12-19, its `username ... secret` rule replaced the `username admin` line, and on the Catalyst 8000V R3 its certificate rule removed the body of the `certificate ca 01` under `SLA-TrustPoint`. |
 | `keep_transcripts.py` | `run-session.sh` calls it on its way out: it keeps masked extracts of the console transcripts Unicon wrote to `/tmp` during that session, in `output/lab/session-<stamp>-unicon` (see "The console transcripts a session keeps"). It masks every login value, hides what follows a password prompt, leaves out what a capture's commands printed, and applies `sanitize_capture.py`'s rules; then it checks its own result, and when a login value is still in it, it keeps nothing. It never changes or deletes a transcript. Standard library only. |
 | `bgp_pcap.py` | Lists the BGP messages in a pcap of the lab link: TCP flags, each message by name, with NOTIFICATION error codes spelled out, and retransmissions. A segment is marked `(retransmission)` when all its payload bytes sit at sequence positions seen before on the same flow (VLAN, addresses, and ports) in the capture and equal the bytes first seen there, also when TCP resent them in a larger segment, and `(retransmission of N of M bytes)` when only some do. A segment with a byte that differs from the one first seen at its position is marked `(overlap: N of M bytes at positions seen before, D of them different, the first at byte K)` instead, where K counts the bytes of the segment's payload from 1. No published capture holds an overlap mark. A SYN or FIN without payload is marked `(retransmission)` when the same one came before at the sequence number it uses, also when it first rode on a segment with payload. A FIN on a segment with payload gets a mark of its own after the payload's: `(FIN seen before)`, or `(new FIN)` when the payload has a mark and the FIN was not seen. No published capture holds such a FIN. It stops with exit 2 at a frame the capture cut short. It reads no IPv4 fragment and ends with a line that counts the fragments of TCP and gives their frame numbers, when there are any. |
 | `link_pcap.py` | One timeline of the OSPF packets and BGP segments in a pcap of the lab link: each OSPF packet by type (a hello's timers, DR, BDR, and neighbor list; a database description's flags; an update's LSA count) and each BGP segment as `bgp_pcap.py` shows it, tagged with its VLAN when it has one. It reads no IPv4 fragment and ends with a line for each of TCP and OSPF that counts its fragments and gives their frame numbers, when there are any. |
@@ -1388,8 +1389,8 @@ other run is touched.
 
 ## The link-stop run
 
-Each interface that went down in a published capture was one an operator shut, but for the admin-state
-run's tunnel. This run takes the link away instead: CML stops the link between R1 Ethernet0/3 and R3
+Each interface that went down in a published capture of this lab was one an operator shut, but for the
+admin-state run's tunnel. This run takes the link away instead: CML stops the link between R1 Ethernet0/3 and R3
 GigabitEthernet1, and no router gets a command. It was recorded on 2026-12-22
 (`fixtures/lab-2026-12-22/link-stop`) and gave its prediction. It is optional in a session: leave it out
 first when time is short.
@@ -1397,8 +1398,8 @@ first when time is short.
 Do not expect an interface that is down. Cisco's CML 2.7 page on IOL nodes says that turning a link off
 "stops forwarding packets, but there's no link loss", and that the interface is still shown as up. The run
 showed that on both ends: R1's, an IOL interface, and R3's, a Catalyst 8000V one. Every interface rule
-passed, and only the adjacency and route rules saw that the link was gone. So no capture holds a failed
-link yet, and this run will not give one while CML behaves so.
+passed, and only the adjacency and route rules saw that the link was gone. So on a Cisco router
+no capture holds a failed link yet, and this run will not give one while CML behaves so.
 
 `cml_lab.py stop-r3-link` finds R3 and its link to R1, sends `PUT /labs/{id}/links/{id}/state/stop`,
 and reads the link's state until it is `STOPPED`, for at most 15 s. `start-r3-link` does the same
@@ -1991,9 +1992,10 @@ second-platform intent and all three expect files were copied.
    clean), and `IMAGES_SENTENCE` (which images the runs used). `tests/test_artifacts.py` checks them
    against the fixtures, and fails while a run in `LAB_RUNS` is missing from its list of the runs
    they were written for. The root README also says things of every run at once, such as that each
-   made one change and that all come from one simulated lab: `README_SENTENCES` in that test file.
-   Reread all of them, then add the run to that list. A run published without a `LAB_RUNS` case,
-   from another lab for example, fails the test of `README_SENTENCES`. The same file has two lists
+   made one change and that they come from two simulated labs: `README_SENTENCES` in that test file.
+   Reread all of them, then add the run to that list. A run published without a case in the renderer
+   fails the test of `README_SENTENCES`. `SRLINUX_RUN` is the case of the run from the SR Linux lab,
+   which the chart leaves out. The same file has two lists
    of exceptions: a pair of captures with no change between them is no run and goes in
    `ACCESS_PATHS`, and `NO_RESTORED` names the run that took no `restored` capture.
 7. Add replay tests to `tests/test_lab_evidence.py`: the change comparison gives exactly the
@@ -2041,12 +2043,15 @@ second-platform intent and all three expect files were copied.
     `height` or `weight`; no suffix rule could stand in for the ordinal, since `ninth` is not
     `nine` plus a suffix. It also searches for each of these phrases, in any case:
 
-        has not (run|been tried)|was not tried|not been tried|no recorded run|still untried|no capture holds|have no capture|No capture has|no capture has held|flat shape|keep the flat shape|the same day|that evening|three sessions|UNVERIFIED|no .?add-r3.? has|do not answer|no answer on ports|not yet|only against|mock devices only|so far\)|the only one|in one run|last (two|three) runs|on a device|has not happened|never run|only by replay|replay only|by replaying|no lab session
+        has not (run|been tried)|was not tried|not been tried|no recorded run|still untried|no capture holds|have no capture|No capture has|no capture has held|flat shape|keep the flat shape|the same day|that evening|three sessions|UNVERIFIED|no .?add-r3.? has|do not answer|no answer on ports|not yet|only against|mock devices only|so far\)|the only one|in one run|last (two|three) runs|on a device|has not happened|never run|only by replay|replay only|by replaying|no lab session|one simulated lab|from one lab|not known here|one recorded run
 
     The seven from `not yet` to `last (two|three) runs` are how this repository says something
-    has run only on mocks, not yet in the lab, or in only some of the runs so far. The last seven
-    are how it says a rule or a prediction has been checked by replay and not in the lab, as it
-    said of the `V_OPER` prediction until a run checked it.
+    has run only on mocks, not yet in the lab, or in only some of the runs so far. The seven from
+    `on a device` to `no lab session` are how it says a rule or a prediction has been checked by
+    replay and not in the lab, as it said of the `V_OPER` prediction until a run checked it. The last
+    four are how it says what the evidence covers: one lab, the platforms seen so far, and the one
+    recorded run of SR Linux. The first run of a second lab made such sentences false, and the list
+    had no phrase for them.
     `tests/test_lab_scripts.py` holds that list to the one in `sweep.sh`. With no hits it prints
     `no hits` and exits 0. A failed search, for example outside a repository, exits with
     `git grep`'s own status, never as a clean sweep.

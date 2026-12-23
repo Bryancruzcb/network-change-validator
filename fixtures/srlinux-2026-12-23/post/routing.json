@@ -1,0 +1,74 @@
+{
+  "srl1": {
+    "vrfs": {
+      "default": {
+        "routes": {
+          "1.1.1.1/32": {
+            "protocol": "host"
+          },
+          "172.16.1.0/24": {
+            "protocol": "connected"
+          },
+          "172.16.1.1/32": {
+            "protocol": "host"
+          },
+          "172.16.1.255/32": {
+            "protocol": "host"
+          }
+        }
+      },
+      "mgmt": {
+        "routes": {
+          "0.0.0.0/0": {
+            "protocol": "dhcp"
+          },
+          "172.20.20.0/24": {
+            "protocol": "connected"
+          },
+          "172.20.20.2/32": {
+            "protocol": "host"
+          },
+          "172.20.20.255/32": {
+            "protocol": "host"
+          }
+        }
+      }
+    }
+  },
+  "srl2": {
+    "vrfs": {
+      "default": {
+        "routes": {
+          "2.2.2.2/32": {
+            "protocol": "host"
+          },
+          "172.16.2.0/24": {
+            "protocol": "connected"
+          },
+          "172.16.2.1/32": {
+            "protocol": "host"
+          },
+          "172.16.2.255/32": {
+            "protocol": "host"
+          }
+        }
+      },
+      "mgmt": {
+        "routes": {
+          "0.0.0.0/0": {
+            "protocol": "dhcp"
+          },
+          "172.20.20.0/24": {
+            "protocol": "connected"
+          },
+          "172.20.20.3/32": {
+            "protocol": "host"
+          },
+          "172.20.20.255/32": {
+            "protocol": "host"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,424 @@
+{
+  "report_version": 1,
+  "ncv_version": "0.1.0",
+  "intent_id": "srlinux-two-node-lab",
+  "finding_count": 13,
+  "by_policy": {
+    "V_ADJ": 4,
+    "V_ROUTE": 6,
+    "V_OPER": 2,
+    "V_DRIFT": 1
+  },
+  "not_checked": {
+    "devices": [],
+    "config_lines": {
+      "srl1": {
+        "added": 1,
+        "removed": 0
+      },
+      "srl2": {
+        "added": 0,
+        "removed": 0
+      }
+    },
+    "interface_status": {
+      "srl1": {
+        "ethernet-1/1.0": {
+          "before": "up",
+          "after": "down",
+          "in_pre": true,
+          "in_post": true,
+          "counters_rule": false
+        }
+      },
+      "srl2": {
+        "ethernet-1/1.0": {
+          "before": "up",
+          "after": "down",
+          "in_pre": true,
+          "in_post": true,
+          "counters_rule": false
+        }
+      }
+    },
+    "interface_status_unreported": {
+      "srl1": 0,
+      "srl2": 0
+    },
+    "not_compared": {
+      "config_lines": {},
+      "interface_status": {}
+    }
+  },
+  "findings": [
+    {
+      "policy_id": "V_ADJ",
+      "device": "srl1",
+      "path": "ospf.interfaces.ethernet-1/1.0.neighbors.2.2.2.2",
+      "before": {
+        "state": "full"
+      },
+      "after": null,
+      "why": "required OSPF neighbor 2.2.2.2 must be FULL on ethernet-1/1.0",
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "2.2.2.2"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "ethernet-1/1.0"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_ADJ",
+      "device": "srl2",
+      "path": "ospf.interfaces.ethernet-1/1.0.neighbors.1.1.1.1",
+      "before": {
+        "state": "full"
+      },
+      "after": null,
+      "why": "required OSPF neighbor 1.1.1.1 must be FULL on ethernet-1/1.0",
+      "action": "inspect peer state and interface configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required OSPF neighbor "
+        },
+        {
+          "value": "1.1.1.1"
+        },
+        {
+          "words": " must be FULL on "
+        },
+        {
+          "value": "ethernet-1/1.0"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_ADJ",
+      "device": "srl1",
+      "path": "bgp.vrfs.default.neighbors.10.1.12.2",
+      "before": {
+        "state": "established",
+        "remote_as": 65002
+      },
+      "after": {
+        "state": "active",
+        "remote_as": 65002
+      },
+      "why": "required BGP neighbor 10.1.12.2 must be Established in vrf default with remote AS 65002",
+      "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+      "why_parts": [
+        {
+          "words": "required BGP neighbor "
+        },
+        {
+          "value": "10.1.12.2"
+        },
+        {
+          "words": " must be Established in vrf "
+        },
+        {
+          "value": "default"
+        },
+        {
+          "words": " with remote AS "
+        },
+        {
+          "value": "65002"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_ADJ",
+      "device": "srl2",
+      "path": "bgp.vrfs.default.neighbors.10.1.12.1",
+      "before": {
+        "state": "established",
+        "remote_as": 65001
+      },
+      "after": {
+        "state": "active",
+        "remote_as": 65001
+      },
+      "why": "required BGP neighbor 10.1.12.1 must be Established in vrf default with remote AS 65001",
+      "action": "inspect the peer session, its vrf, and its remote AS in the lab",
+      "why_parts": [
+        {
+          "words": "required BGP neighbor "
+        },
+        {
+          "value": "10.1.12.1"
+        },
+        {
+          "words": " must be Established in vrf "
+        },
+        {
+          "value": "default"
+        },
+        {
+          "words": " with remote AS "
+        },
+        {
+          "value": "65001"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_ROUTE",
+      "device": "srl1",
+      "path": "routing.vrfs.default.routes.10.1.12.0/24",
+      "before": "connected",
+      "after": null,
+      "why": "required prefix 10.1.12.0/24 missing from srl1 vrf default",
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "10.1.12.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "srl1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_ROUTE",
+      "device": "srl1",
+      "path": "routing.vrfs.default.routes.2.2.2.2/32",
+      "before": "ospf",
+      "after": null,
+      "why": "required prefix 2.2.2.2/32 missing from srl1 vrf default",
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "2.2.2.2/32"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "srl1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_ROUTE",
+      "device": "srl1",
+      "path": "routing.vrfs.default.routes.172.16.2.0/24",
+      "before": "bgp",
+      "after": null,
+      "why": "required prefix 172.16.2.0/24 missing from srl1 vrf default",
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "172.16.2.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "srl1"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_ROUTE",
+      "device": "srl2",
+      "path": "routing.vrfs.default.routes.10.1.12.0/24",
+      "before": "connected",
+      "after": null,
+      "why": "required prefix 10.1.12.0/24 missing from srl2 vrf default",
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "10.1.12.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "srl2"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_ROUTE",
+      "device": "srl2",
+      "path": "routing.vrfs.default.routes.1.1.1.1/32",
+      "before": "ospf",
+      "after": null,
+      "why": "required prefix 1.1.1.1/32 missing from srl2 vrf default",
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "1.1.1.1/32"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "srl2"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_ROUTE",
+      "device": "srl2",
+      "path": "routing.vrfs.default.routes.172.16.1.0/24",
+      "before": "bgp",
+      "after": null,
+      "why": "required prefix 172.16.1.0/24 missing from srl2 vrf default",
+      "action": "in lab, restore the originating advertisement and re-learn routing",
+      "why_parts": [
+        {
+          "words": "required prefix "
+        },
+        {
+          "value": "172.16.1.0/24"
+        },
+        {
+          "words": " missing from "
+        },
+        {
+          "value": "srl2"
+        },
+        {
+          "words": " vrf "
+        },
+        {
+          "value": "default"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_OPER",
+      "device": "srl1",
+      "path": "interface.ethernet-1/1.oper_status",
+      "before": "up",
+      "after": "down",
+      "why": "ethernet-1/1 must be up, is down; the post snapshot marks it administratively down or deleted",
+      "action": "inspect the interface and its configuration in the lab",
+      "why_parts": [
+        {
+          "value": "ethernet-1/1"
+        },
+        {
+          "words": " must be "
+        },
+        {
+          "value": "up"
+        },
+        {
+          "words": ", is "
+        },
+        {
+          "value": "down"
+        },
+        {
+          "words": "; the post snapshot marks it administratively down or deleted"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_OPER",
+      "device": "srl2",
+      "path": "interface.ethernet-1/1.oper_status",
+      "before": "up",
+      "after": "down",
+      "why": "ethernet-1/1 must be up, is down; the post snapshot does not mark it administratively down",
+      "action": "inspect the interface and its configuration in the lab",
+      "why_parts": [
+        {
+          "value": "ethernet-1/1"
+        },
+        {
+          "words": " must be "
+        },
+        {
+          "value": "up"
+        },
+        {
+          "words": ", is "
+        },
+        {
+          "value": "down"
+        },
+        {
+          "words": "; the post snapshot does not mark it administratively down"
+        }
+      ]
+    },
+    {
+      "policy_id": "V_DRIFT",
+      "device": "srl1",
+      "path": "config.running.must_include",
+      "before": true,
+      "after": false,
+      "why": "required line missing: set / interface ethernet-1/1 admin-state enable",
+      "action": "review the intended configuration in the lab",
+      "why_parts": [
+        {
+          "words": "required line missing: "
+        },
+        {
+          "value": "set / interface ethernet-1/1 admin-state enable"
+        }
+      ]
+    }
+  ]
+}

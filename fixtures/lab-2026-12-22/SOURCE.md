@@ -291,7 +291,7 @@ and these lines to the configs. The RSA key is not in a running config. The sani
 - SSH: one capture, of one router of one image at one address, from one collector. The lab scripts gave that
   router its address, its key, and its user. R1 and R2 still have SSH off, and the `ssh-path` run, which
   would read them, has not run.
-- No capture holds a failed link yet. A GRE tunnel that lost its route to its destination is not one, and a
+- No capture here holds a failed link. A GRE tunnel that lost its route to its destination is not one, and a
   link that CML stopped left both of its ends `up`. What a cut cable or a dead neighbor looks like is not
   shown here.
 - `enabled` `false` was seen only on interfaces whose config holds `shutdown`. The word `deleted` was not

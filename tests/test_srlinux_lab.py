@@ -1,11 +1,11 @@
 """scripts/lab/srlinux: the files of the SR Linux run agree, and its script does what it says.
 
 No router, no Docker, and no network. The prediction is checked against the answers of the
-development rehearsal (tests/data/srlinux-26.7.2, see SOURCE.md there), which is not a recorded
-run. The script is run under bash, from a copy, with a stand-in `docker` that logs its calls and
-answers as SR Linux's CLI does, and an interpreter stand-in that gives `ncv snapshot` those saved
-answers. Those tests are skipped on Windows, which has no dependable bash on PATH; the Ubuntu CI
-jobs run them.
+development rehearsal (tests/data/srlinux-26.7.2, see SOURCE.md there), which is not the recorded
+run: test_srlinux_evidence.py reads that one's captures. The script is run under bash, from a copy, with
+a stand-in `docker` that logs its calls and answers as SR Linux's CLI does, and an interpreter stand-in
+that gives `ncv snapshot` those saved answers. Those tests are skipped on Windows, which has no
+dependable bash on PATH; the Ubuntu CI jobs run them.
 """
 
 from __future__ import annotations
@@ -225,8 +225,11 @@ PUBLISHED_LENGTH = 10
 PUBLISHED_SHA256 = "098d659361a5c98b61e12973ea3bb966a8b0920f2fcf9d7a5e2459cd83505ef9"
 
 
-def test_no_file_of_this_collector_holds_the_images_published_password(root):
-    files = [root / "src" / "ncv" / "srlinux.py", root / "docs" / "LIVE.md", root / "README.md"]
+def test_no_file_of_this_collector_or_its_run_holds_the_images_published_password(root):
+    files = [root / "src" / "ncv" / "srlinux.py", root / "README.md", *(root / "docs").glob("*.md")]
+    recorded = [path for path in (root / "fixtures").glob("srlinux-*/**/*") if path.is_file()]
+    assert len(recorded) == 3 * 6 + 3
+    files += [*recorded, *(root / "docs" / "artifacts").glob("srlinux-*")]
     files += [root / "scripts" / "lab" / "README.md", root / "scripts" / "lab" / "_lib.sh"]
     files += (root / "tests").glob("*srlinux*.py")
     files += [path for path in (root / LAB).glob("*") if path.is_file()]

@@ -22,21 +22,23 @@ exit code 1, so a script or a [pull request check](#check-a-change-in-a-pull-req
 on it.
 
 **What is proven.** The tests replay sanitized captures from thirteen live runs against a Cisco
-DevNet CML sandbox, a lab of simulated routers. Each run made one change. `ncv` found nothing before
-it and named the rules that failed after it. Twelve runs took one more capture after the change was
-undone, and `ncv` found nothing there. For the eleven runs from 2026-09-18 to 2026-12-22, the
-expected findings were merged here before the run, and each run gave exactly those.
+DevNet CML sandbox, a lab of simulated routers, and from one recorded run of two Nokia SR Linux
+routers in containers on one PC. Each run made one change. `ncv` found nothing before it and named
+the rules that failed after it. All but one took one more capture after the change was undone, and
+`ncv` found nothing there. For the twelve runs from 2026-09-18 to 2026-12-23, the expected findings
+were merged here before the run, and each run gave exactly those.
 
 **What it is not.** It is not a production change tool or a home Wi-Fi tool, and it has no command
-that changes a device. The animation uses made-up snapshots. The live evidence comes from one
-simulated lab, not from real hardware or a company's network. A finding does not prove that the
-change was the cause.
+that changes a device. The animation uses made-up snapshots. The live evidence comes from two
+simulated labs and two vendors, Cisco and Nokia, not from real hardware or a company's network. One
+of the labs is two containers on one PC. A finding does not prove that the change was the cause.
 
 **Where to look next.**
 
 - [One lab run, predicted before it happened](docs/PREDICTED-RUN.md): one page, for any reader.
 - [Offline demo](#offline-demo-synthetic-fixtures): run it yourself, with no router.
-- [Live lab](#live-lab-cisco-devnet-cml): every lab run, with its report.
+- [Live lab](#live-lab-cisco-devnet-cml): every run in the Cisco sandbox, with its report.
+- [Nokia SR Linux lab](#nokia-sr-linux-lab): the one recorded run on another vendor's routers.
 - [What the lab evidence covers, and what it does not](#optional-live-path-and-limitations).
 - [How the pieces fit](#how-the-pieces-fit): for a reader of the code.
 
@@ -261,21 +263,24 @@ captures. In all 92 of their configs, every line the count skips is blank, a bar
 out when it appears or disappears, since that is what the rule checks. One copy more or fewer
 of a named line is counted, because the rule compares a set of lines and cannot see it.
 
-In the published lab runs, R1's config count is the change the operator made: the `shutdown` line,
-or the ACL and the line that applies it. The 2026-09-18 change is the one line a rule names,
-so it counts 0. In the link-stop run of 2026-12-22 no router got a command, so it counts 0 too.
-Against `restored`, every count is 0.
+In the published runs in the Cisco sandbox, R1's config count is the change the operator made: the
+`shutdown` line, or the ACL and the line that applies it. The 2026-09-18 change is the one line a
+rule names, so it counts 0. In the link-stop run of 2026-12-22 no router got a command, so it counts
+0 too. Against `restored`, every count is 0. In the SR Linux run of 2026-12-23 srl1's count is 1
+added, the line that says the port is disabled. The six configs of that run hold no line of the
+three kinds the count skips.
 
-Replayed on the published captures, five post comparisons list one R1 interface each, up then
-down: the interface the operator shut. In four of them a rule names the interface for its
-counters and none names its status, so the line carries the counters mark. No rule names the
-fifth, Ethernet0/1.100 in the vrf NCV run. The other eight post comparisons and all twelve
-restored comparisons list none. In three of those eight, one on 2026-12-20 and two on 2026-12-22,
-an interface did change status, and a status rule names each one that did, so the change is a
-`V_OPER` finding and not a note. Every interface record in those captures reports a status, so
-no device has a count of interfaces with no status, and every intent device was compared. The
-statuses in those captures were captured live. The lists are `ncv diff` run on the saved
-captures after the fact.
+Replayed on the published Cisco captures, five post comparisons list one R1 interface each, up then
+down: the interface the operator shut. In four of them a rule names the interface for its counters
+and none names its status, so the line carries the counters mark. No rule names the fifth,
+Ethernet0/1.100 in the vrf NCV run. The other eight post comparisons and all twelve restored
+comparisons list none. In three of those eight, one on 2026-12-20 and two on 2026-12-22, an
+interface did change status, and a status rule names each one that did, so the change is a `V_OPER`
+finding and not a note. Every interface record in those captures reports a status, so no device has
+a count of interfaces with no status, and every intent device was compared. The statuses in those
+captures were captured live. The lists are `ncv diff` run on the saved captures after the fact. In
+the SR Linux run the note lists one interface on each router, the subinterface `ethernet-1/1.0`, up
+then down. The rules there name the port and not the subinterface.
 
 What the config count cannot see:
 
@@ -289,12 +294,12 @@ What the config count cannot see:
 
 What the interface note cannot see:
 
-- The note ran in the lab on 2026-12-20 and on 2026-12-22, and listed no interface on either day:
-  a status rule named each interface whose status changed. A listed interface and the counters
-  mark have been seen only by replay on the published captures and on snapshots built in the
-  tests. A count of interfaces with no status above 0 and a "not compared" line have been seen
-  only on snapshots built in the tests. The count of interfaces with no status is 0 on every
-  published capture.
+- The note ran in the Cisco sandbox on 2026-12-20 and on 2026-12-22, and listed no interface on
+  either day: a status rule named each interface whose status changed. In the SR Linux run of
+  2026-12-23 it listed one subinterface on each router, as predicted. The counters mark has been
+  seen only by replay on the published captures and on snapshots built in the tests. A count of
+  interfaces with no status above 0 and a "not compared" line have been seen only on snapshots built
+  in the tests. The count of interfaces with no status is 0 on every published capture.
 - An interface with no status in either snapshot is not listed, also when it is in one
   snapshot only. ncv cannot tell whether its status changed. It is counted on its device's
   line instead, and only the count is given, not its name.
@@ -305,12 +310,12 @@ What the interface note cannot see:
   two snapshots is listed twice when both report a status, once as not in each snapshot. A
   rule that spells the name another way does not name the interface: it is still listed, and
   that rule gives `V_OPER` for missing evidence.
-- An interface an operator shut reads `down`, and one on a link that failed may too. The note does
-  not say why an interface went down. A status rule's finding says whether the post snapshot marks the
-  interface administratively down, when the capture holds `enabled` (see the policy details
-  below).
+- An interface an operator shut reads `down`. So did srl2's port in the SR Linux run, which lost its
+  link because the far end was disabled. The note does not say why an interface went down. A status
+  rule's finding says whether the post snapshot marks the interface administratively down, when the
+  capture holds `enabled` (see the policy details below).
 - A device the intent does not list is not compared.
-- The published captures are IOS XE and IOS only, and they hold `up` and `down` only. What
+- The published captures are IOS XE, IOS, and SR Linux only, and they hold `up` and `down` only. What
   other platforms report is not known here.
 - `report.md` does not show every value exactly; `report.json` holds the exact one. A
   control or invisible format character becomes a space, and spaces at the ends are dropped. So
@@ -384,7 +389,7 @@ sequenceDiagram
     Note over NCV: pre vs restored → exit 0
 ```
 
-![Findings ncv wrote from the sanitized captures of every lab run](docs/artifacts/lab-findings.svg)
+![Findings ncv wrote from the sanitized captures of every run in the Cisco sandbox](docs/artifacts/lab-findings.svg)
 
 | Date | Change | `ncv diff` pre vs post | Report |
 |---|---|---|---|
@@ -489,6 +494,29 @@ sandbox, so no NX-OS capture exists and ncv has still never talked to an NX-OS d
 That is evidence about IOS XE 17.15 on IOL and on Catalyst 8000V and classic IOS 15.9 on
 IOSv in that lab, not about routers in general.
 
+### Nokia SR Linux lab
+
+One recorded run, on 2026-12-23, of two Nokia SR Linux 26.7.2 routers in containers on one PC, with
+OSPF and eBGP on the link between them. `ncv` read them with `--srlinux`. One command starts the
+lab, makes the run, and destroys the lab: [scripts/lab/srlinux](scripts/lab/srlinux/README.md). What
+was captured, and what was removed from it, is in
+[fixtures/srlinux-2026-12-23](fixtures/srlinux-2026-12-23/SOURCE.md).
+
+| Date | Change | `ncv diff` pre vs post | Report |
+|---|---|---|---|
+| 2026-12-23 | port `ethernet-1/1` disabled on srl1 | exit 1, 13 findings: on each router the OSPF neighbor gone and the BGP peer `active` (`V_ADJ`), three routes missing (`V_ROUTE`), and the port `up` before and `down` after (`V_OPER`); on srl1 the required `admin-state enable` line missing (`V_DRIFT`) | [report](docs/artifacts/srlinux-2026-12-23-post.md) |
+
+`pre` vs `pre` and `pre` vs `restored` exited **0** with zero findings. The intent, the 13 findings,
+the three notes of the report, and the two `V_OPER` reasons were merged before the run (PRs #49 and
+#55), and the run gave exactly those. It was not a blind prediction: rehearsals on the same image
+had given the findings first.
+
+The two reasons end differently. srl1's port was disabled, and its reason says that the post
+snapshot marks it administratively down. srl2's port lost its link because the far end was disabled,
+and its reason says that it is not marked. That is the first link failure in published evidence.
+
+That is evidence about one version of one image, in one topology, with one change.
+
 ## How the pieces fit
 
 ```mermaid
@@ -503,7 +531,7 @@ flowchart TB
 
     subgraph offline["Default / CI — no SSH, no pyATS"]
         F[fixtures/pre and fixtures/post]
-        LabFix["fixtures/lab-2026-*"]
+        LabFix["fixtures/lab-2026-*<br/>fixtures/srlinux-2026-*"]
     end
     F --> S
     LabFix --> S
@@ -589,25 +617,29 @@ Policy details:
   in one report, word for word as predicted: R1 Ethernet0/1, which the operator shut, is marked, and
   R1 Tunnel100, a GRE tunnel that lost its route to its destination, is not
   ([report](docs/artifacts/lab-2026-12-22-admin-state-post.md)). `deleted` is a state that IOS and
-  IOS XE show, and no published capture holds a deleted interface. The endings are also checked on
-  snapshots built in the tests and on answers two SR Linux containers gave in development.
+  IOS XE show, and no published capture holds a deleted interface. The SR Linux run of 2026-12-23 showed
+  both endings too: srl1's port, which was disabled, is marked, and srl2's, which lost its link because the
+  far end was disabled, is not ([report](docs/artifacts/srlinux-2026-12-23-post.md)). The endings are also
+  checked on snapshots built in the tests.
 - An interface rule checks what it names. A rule that names `oper_status` and no limit checks
   the status only. A rule that names a limit, even a limit of 0, checks both counters, the
   one it leaves out against 0. A rule that names none of the three checks both counters
   against 0. A rule that names a limit and a status can give both `V_ERR` and `V_OPER`, at
   two paths.
-- The published captures hold only `up` and `down` (IOS XE 17.15 on IOL and Catalyst 8000V,
-  IOS 15.9 on IOSv). What other platforms report is not known here. Any other word is a
+- The published captures hold only `up` and `down` (IOS XE 17.15 on IOL and Catalyst 8000V, IOS 15.9
+  on IOSv, and SR Linux 26.7.2). What other platforms report is not known here. Any other word is a
   finding for either wanted state, which is checked on snapshots built in the tests, since no
   capture holds one.
-- The status rule ran in the lab on 2026-12-20 and on 2026-12-22. On 2026-12-20 the second-platform
+- The status rule ran in the Cisco sandbox on 2026-12-20 and on 2026-12-22. On 2026-12-20 the second-platform
   run's intent named `oper_status: up` on R1 Ethernet0/3, the operator shut that interface, and the
   change comparison gave one `V_OPER`, `up` before and `down` after, as predicted. On 2026-12-22 the
   second-platform run gave the same finding again, the admin-state run gave two, and the link-stop
   run gave none: CML had stopped the link, and both ends still read `up`, so only the adjacency and
-  route rules caught it. No capture holds a failed link yet. No other recorded run's intent named
-  `oper_status`. Beyond that the rule is checked by replaying the published captures, whose
-  `oper_status` values were captured live. The replay puts a status-only rule on every interface of
+  route rules caught it. On a Cisco router no capture holds a failed link yet. In the SR Linux run of
+  2026-12-23 the rule gave two: srl1's port, which was disabled, and srl2's, which lost its link
+  because the far end was disabled. No other recorded run's intent named `oper_status`. Beyond that
+  the rule is checked by replaying the published Cisco captures, whose `oper_status` values were
+  captured live. The replay puts a status-only rule on every interface of
   every device an intent lists, wanting the status its pre capture holds. Those rules give no
   `V_OPER` in any pre or restored capture. In post they give nine. Eight are one for each time an
   operator shut an interface down: three interfaces, all on R1, in eight runs. The ninth is R1's
@@ -683,28 +715,30 @@ pyATS installed**. One module, `tests/test_live_unicon.py`, checks the connect g
 against Unicon's own mock devices; it needs the `lab` extra and is skipped without it.
 The tests of the SR Linux collector replay answers that two SR Linux containers gave in
 development, and send its requests to a server they start on the same machine. Those answers
-are development data, not lab evidence.
+are development data, not lab evidence. `tests/test_srlinux_evidence.py` replays the captures of the
+recorded run.
 
 What the lab evidence covers, and what it does not:
 
-- Three images of two operating systems have been captured: IOS XE 17.15 on IOL (R1 and R2,
-  in every run) and on a Catalyst 8000V (R3, in four runs), and classic IOS 15.9 on IOSv (R3,
-  in one run). The Catalyst 8000V was read by the same Unicon and Genie `iosxe` plugin as R1
-  and R2. Genie's output for both R3 platforms normalized into the same snapshot layout as
-  R1's, with no adapter change.
+- Four images of three operating systems have been captured. Three are Cisco's: IOS XE 17.15 on IOL
+  (R1 and R2, in every run in the sandbox) and on a Catalyst 8000V (R3, in four runs), and classic
+  IOS 15.9 on IOSv (R3, in one run). The Catalyst 8000V was read by the same Unicon and Genie
+  `iosxe` plugin as R1 and R2. Genie's output for both R3 platforms normalized into the same
+  snapshot layout as R1's, with no adapter change. The fourth is Nokia SR Linux 26.7.2, in two
+  containers (srl1 and srl2, in one run), which `ncv` reads without Genie.
 - OSPF, eBGP, iBGP between loopbacks, and BGP in one non-default VRF beside the default one,
   all IPv4 unicast.
 - The captures before 2026-12-19 store OSPF neighbors in the flat shape. The later ones are in the
-  by-interface shape new captures write. They hold the same OSPF data wherever they hold any (the
-  admin-state run captured none), and there each neighbor sits on exactly one link, all in area 0. One
-  router id on two links, virtual and sham links, and IOS 15.9 or NX-OS in that shape are still
-  test data only, prepared from Genie 26.8's Ops model and test data.
-- Still one simulated lab. Every capture but one went through the CML console server. The one
-  other read R3 over SSH.
-- Nokia SR Linux has no recorded run. Its collector was written from the answers of SR Linux
-  26.7.2 containers, and the whole lab script was rehearsed on 2026-12-22. That is development,
-  not evidence. The intent and the predicted findings of the first recorded run are in
-  [scripts/lab/srlinux](scripts/lab/srlinux/README.md).
+  by-interface shape new captures write. The later Cisco ones hold the same OSPF data wherever they
+  hold any (the admin-state run captured none). In every later one each neighbor sits on exactly one
+  link, all in area 0. One router id on two links, virtual and sham links, and IOS 15.9 or NX-OS in
+  that shape are still test data only, prepared from Genie 26.8's Ops model and test data.
+- Two simulated labs, a Cisco sandbox and two Nokia containers on one PC. Every capture in the
+  sandbox but one went through the CML console server. The one other read R3 over SSH. The Nokia
+  routers were read over HTTPS from the same PC.
+- Nokia SR Linux has one recorded run: one version, one change, and a prediction that was not blind.
+  The collector was written from the answers of the same image, and the whole script was rehearsed
+  four times the day before. Nothing here is about SR Linux on hardware.
 - NX-OS has no capture. Catalyst 8000V has four runs, on 2026-12-19, 2026-12-20, and 2026-12-22, and
   one pair of captures over two paths. All are of one image in one topology, with two changes: a
   `shutdown` at R1's end of the link, and a stopped link. The one NX-OS node tried, on 2026-11-21,

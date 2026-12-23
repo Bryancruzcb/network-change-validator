@@ -3,8 +3,8 @@
 
     python3 scripts/render_artifacts.py
 
-Runs `ncv diff` from this checkout's src/ on the demo pair and on every recorded lab run (see LAB_RUNS),
-copies each report into docs/artifacts, and draws the two SVG summaries from those
+Runs `ncv diff` from this checkout's src/ on the demo pair and on every recorded run (see LAB_RUNS and
+SRLINUX_RUN), copies each report into docs/artifacts, and draws the two SVG summaries from those
 reports. It also runs the demo's two commands as a reader would, and draws the animation at
 the top of the README from what they print and from the report they write. The files come out
 byte for byte the same on every platform, and tests/test_artifacts.py fails when a checked-in
@@ -128,7 +128,13 @@ LAB_RUNS = (
         "CML stopped the R1-R3 link; no router got a command",
     ),
 )
-CASES = (DEMO, *(case for case, _, _ in LAB_RUNS))
+# The recorded run of the Nokia SR Linux lab. It has a report and no block in the lab chart, whose words
+# are about the DevNet CML runs above.
+SRLINUX = FIXTURES / "srlinux-2026-12-23"
+SRLINUX_RUN = Case(
+    f"{SRLINUX.name}-post", SRLINUX / "pre", SRLINUX / "post", SRLINUX / "intent-srlinux.yaml", 13
+)
+CASES = (DEMO, *(case for case, _, _ in LAB_RUNS), SRLINUX_RUN)
 
 # The two commands of the demo animation, as the README gives them, and each one's finding count.
 # The animation shows these words, and run_demo runs these words.

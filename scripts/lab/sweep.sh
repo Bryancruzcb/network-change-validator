@@ -63,6 +63,10 @@ phrases=(
   'replay only'
   'by replaying'
   'no lab session'
+  'one simulated lab'
+  'from one lab'
+  'not known here'
+  'one recorded run'
 )
 
 pattern=

@@ -243,6 +243,34 @@ def test_every_lab_run_in_the_fixtures_is_rendered_and_has_a_readme_row(root):
     ]
 
 
+def test_every_srlinux_run_is_rendered_and_named_where_the_docs_speak_of_it(root):
+    """A run of the SR Linux lab is a fixtures/srlinux-<day> folder. The renderer has a case for it, the
+    README's SR Linux section has its row and links its note, docs/artifacts/SOURCE.md has its command with
+    the finding count, its file row, and its link, and the pages that say what was recorded name it."""
+    case = _renderer(root).SRLINUX_RUN
+    folders = [path.name for path in (root / "fixtures").glob("srlinux-*")]
+    assert folders == [case.pre.parent.name] and case.name == f"{folders[0]}-post"
+    folder = f"fixtures/{folders[0]}"
+    readme, explain, live, artifacts, lab_readme, srl_readme = (
+        (root / name).read_text(encoding="utf-8") for name in (*DAY_LISTS, "scripts/lab/srlinux/README.md")
+    )
+    section = readme[readme.index("### Nokia SR Linux lab") : readme.index("## How the pieces fit")]
+    assert f"[{folder}]({folder}/SOURCE.md)" in section
+    (row,) = re.findall(r"^\| \d{4}-\d{2}-\d{2} \|.*$", section, re.M)
+    assert row.startswith(f"| {folders[0].removeprefix('srlinux-')} |")
+    assert f"exit 1, {case.findings} findings: " in row
+    assert row.endswith(f"[report](docs/artifacts/{case.name}.md) |")
+    intent = f"--intent {folder}/intent-srlinux.yaml"
+    words = (f"python3 -m ncv diff {folder}/pre", f"{folder}/post", intent, "--report ")
+    command = re.escape(" \\\n  ".join(words))
+    documented = re.search(command + r"\S+\n# exit 1, finding_count (\d+)\n", artifacts)
+    assert documented and int(documented.group(1)) == case.findings
+    assert f"| `{case.name}.*` |" in artifacts
+    assert f"[{folder}/SOURCE.md](../../{folder}/SOURCE.md)" in artifacts
+    assert f"`{folder}`" in explain and f"(../{folder}/SOURCE.md)" in live
+    assert f"`{folder}`" in lab_readme and f"[{folder}](../../../{folder}/SOURCE.md)" in srl_readme
+
+
 DAY_LISTS = (
     "README.md",
     "docs/EXPLAIN.md",
@@ -338,16 +366,16 @@ def test_every_policy_id_in_a_checked_in_report_or_an_expect_file_is_one_of_the_
     to a known form."""
     reports = sorted((root / "docs" / "artifacts").glob("*.json"))
     expect_files = sorted(
-        [*(root / "fixtures").glob("lab-*/expect-*.txt"), *(root / "scripts" / "lab").glob("expect-*.txt")]
+        [*(root / "fixtures").glob("*/expect-*.txt"), *(root / "scripts" / "lab").rglob("expect-*.txt")]
     )
-    assert len(reports) == 14 and len(expect_files) == 16
+    assert len(reports) == 15 and len(expect_files) == 18
     seen = {}
     for path in reports:
         report = json.loads(path.read_text(encoding="utf-8"))
         seen[path.name] = {f["policy_id"] for f in report["findings"]} | set(report["by_policy"])
     for path in expect_files:
         lines = path.read_text(encoding="utf-8").splitlines()
-        seen[path.name] = {
+        seen[path.relative_to(root).as_posix()] = {
             line.split("#", 1)[0].split()[0] for line in lines if line.split("#", 1)[0].split()
         } - {"NOTE", "WHY"}
     assert {name: sorted(ids - set(POLICY_IDS)) for name, ids in seen.items()} == dict.fromkeys(seen, [])
@@ -371,6 +399,7 @@ SENTENCES_WRITTEN_FOR = [
     "lab-2026-12-22-admin-state-post",
     "lab-2026-12-22-second-platform-cat8000v-post",
     "lab-2026-12-22-link-stop-post",
+    "srlinux-2026-12-23-post",
 ]
 COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 TIMES = {1: "once", 2: "twice", 3: "three times", 4: "four times", 5: "five times"}
@@ -387,7 +416,7 @@ def test_the_lab_charts_three_written_sentences_match_the_fixtures_and_were_rere
     numbers are the version lines of every router. The run the header says took no restored capture is
     the one with none."""
     renderer = _renderer(root)
-    assert [case.name for case, _, _ in renderer.LAB_RUNS] == SENTENCES_WRITTEN_FOR, (
+    assert [case.name for case in renderer.CASES[1:]] == SENTENCES_WRITTEN_FOR, (
         "reread R3_SENTENCE, IMAGES_SENTENCE, and README_SENTENCES, then update this list"
     )
     versions, r3 = set(), []
@@ -415,41 +444,44 @@ def test_the_lab_charts_three_written_sentences_match_the_fixtures_and_were_rere
         assert html.escape(sentence) in svg, sentence
 
 
-# What the README says of every published run at once: "What is proven", "What it is not", and the
-# live-lab link in its summary, the lab chart's alternative text, and one line under "What the lab
-# evidence covers, and what it does not".
+# What the README says of every published run at once: "What is proven" and "What it is not" in its
+# summary, and one line under "What the lab evidence covers, and what it does not". And what it says of
+# every run in the Cisco sandbox: the live-lab link in the summary, and the lab chart's alternative text.
 README_SENTENCES = (
     "Each run made one change. `ncv` found nothing before it and named the rules that failed after it."
-    " Twelve runs took one more capture after the change was undone, and `ncv` found nothing there.",
-    "The live evidence comes from one simulated lab, not from real hardware or a company's network.",
-    ": every lab run, with its report.",
-    "![Findings ncv wrote from the sanitized captures of every lab run](docs/artifacts/lab-findings.svg)",
-    "Still one simulated lab. Every capture but one went through the CML console server. The one other"
-    " read R3 over SSH.",
+    " All but one took one more capture after the change was undone, and `ncv` found nothing there.",
+    "The live evidence comes from two simulated labs and two vendors, Cisco and Nokia, not from real hardware"
+    " or a company's network. One of the labs is two containers on one PC.",
+    ": every run in the Cisco sandbox, with its report.",
+    "![Findings ncv wrote from the sanitized captures of every run in the Cisco sandbox]"
+    "(docs/artifacts/lab-findings.svg)",
+    "Two simulated labs, a Cisco sandbox and two Nokia containers on one PC. Every capture in the sandbox but"
+    " one went through the CML console server. The one other read R3 over SSH. The Nokia routers were read"
+    " over HTTPS from the same PC.",
 )
 
 
 def test_what_the_readme_says_of_every_run_holds_for_every_capture_in_the_fixtures(root, tmp_path, capsys):
     """A capture is a directory under fixtures/ that holds a SOURCE.json, whatever its parent is
     called, so a run from another lab or with other steps counts here too. Every one belongs to a
-    LAB_RUNS case, all from the one DevNet lab, or is one of ACCESS_PATHS, which are not runs. Each run
-    has a pre, a post, and, but for one, a restored capture. Compared with the run's pre capture, only
-    post gives findings. That each run made one change, and the one lab, are read by a person: see
-    SENTENCES_WRITTEN_FOR."""
+    LAB_RUNS case, all from the one DevNet lab, or to SRLINUX_RUN, or is one of ACCESS_PATHS, which are not
+    runs. Each run has a pre, a post, and, but for one, a restored capture. Compared with the run's pre
+    capture, only post gives findings. That each run made one change, and the two labs, are read by a
+    person: see SENTENCES_WRITTEN_FOR."""
     readme = " ".join((root / "README.md").read_text(encoding="utf-8").split())
     assert [sentence for sentence in README_SENTENCES if sentence not in readme] == []
     published = {}
     for path in (root / "fixtures").rglob("SOURCE.json"):
         published.setdefault(path.parents[1].relative_to(root).as_posix(), set()).add(path.parent.name)
-    cases = [case for case, _, _ in _renderer(root).LAB_RUNS]
+    cases = _renderer(root).CASES[1:]
     runs = {case.pre.parent.relative_to(root).as_posix() for case in cases}
     stages = {run: {"pre", "post"} if run == NO_RESTORED else {"pre", "post", "restored"} for run in runs}
     assert published == stages | ACCESS_PATHS, (
-        "a published run is not in LAB_RUNS or has other captures: reread README_SENTENCES, all in README.md"
+        "a published run has no case in the renderer or has other captures: reread README_SENTENCES"
     )
     for case in cases:
         codes = {}
-        captures = [path.name for path in case.pre.parent.iterdir()]
+        captures = [path.name for path in case.pre.parent.iterdir() if path.is_dir()]
         for capture in captures:
             after = str(case.pre.parent / capture)
             report = str(tmp_path / case.name / capture)

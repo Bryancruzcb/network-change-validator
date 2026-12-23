@@ -810,7 +810,12 @@ def _ospf_files(root, place):
 
 
 # The OSPF evidence published in the shape ncv writes since the interface key, named one by one.
-BY_INTERFACE_OSPF_EVIDENCE = ("fixtures/lab-2026-12-19", "fixtures/lab-2026-12-20", "fixtures/lab-2026-12-22")
+BY_INTERFACE_OSPF_EVIDENCE = (
+    "fixtures/lab-2026-12-19",
+    "fixtures/lab-2026-12-20",
+    "fixtures/lab-2026-12-22",
+    "fixtures/srlinux-2026-12-23",
+)
 
 
 @pytest.mark.parametrize("place", BY_INTERFACE_OSPF_EVIDENCE)
@@ -823,11 +828,10 @@ def test_the_ospf_evidence_published_after_the_interface_key_is_all_by_interface
 
 
 def test_every_published_snapshot_directory_is_classed_flat_or_by_interface(root):
-    """A new fixtures/lab-* day cannot be left out of both lists above."""
+    """No folder of fixtures/, whatever lab it is from, can be left out of both lists above."""
     classed = [*FLAT_OSPF_EVIDENCE, *BY_INTERFACE_OSPF_EVIDENCE]
     assert len(set(classed)) == len(classed)
-    published = {"fixtures/pre", "fixtures/post"}
-    published |= {f"fixtures/{path.name}" for path in (root / "fixtures").glob("lab-*") if path.is_dir()}
+    published = {f"fixtures/{path.name}" for path in (root / "fixtures").iterdir() if path.is_dir()}
     assert set(classed) == published
 
 

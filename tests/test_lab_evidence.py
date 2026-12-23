@@ -2233,14 +2233,17 @@ def test_the_readme_and_explain_count_runs_configs_and_r3s_as_the_fixtures_hold_
         "the README counts the runs in a place no test holds"
     )
     # A closed range of days, so a later run leaves it true. The two runs of 2026-09-12 had no
-    # prediction; each later day's SOURCE.md says its prediction was merged before the run.
-    predicted = [day for day, _ in runs if "2026-09-18" <= day <= "2026-12-22"]
+    # prediction; each later day's SOURCE.md says its prediction was merged before the run. Of the counts
+    # here, this one and the one of restored captures also cover the SR Linux run.
+    folders = {day: f"lab-{day}" for day, _ in runs} | {"2026-12-23": "srlinux-2026-12-23"}
+    days = [*(day for day, _ in runs), "2026-12-23"]
+    predicted = [day for day in days if "2026-09-18" <= day <= "2026-12-23"]
     merged_before = {
         day
-        for day, _ in runs
+        for day, folder in folders.items()
         if re.search(
             r"merged (the day )?before (the run|it ran)",
-            _one_line(root / "fixtures" / f"lab-{day}" / "SOURCE.md"),
+            _one_line(root / "fixtures" / folder / "SOURCE.md"),
         )
     }
     assert set(predicted) <= merged_before and "2026-09-12" not in merged_before
@@ -2258,7 +2261,9 @@ def test_the_readme_and_explain_count_runs_configs_and_r3s_as_the_fixtures_hold_
     assert f"{word[listing]} post comparisons list one R1 interface each" in readme
     others = word[len(runs) - listing]
     restored = word[len(list((root / "fixtures").glob("lab-*/*/restored")))]
-    assert f"{restored.capitalize()} runs took one more capture after the change was undone" in readme
+    stages = [path.parent.name for path in (root / "fixtures").rglob("SOURCE.json")]
+    assert stages.count("pre") - stages.count("restored") == 1
+    assert "All but one took one more capture after the change was undone" in readme
     assert f"The other {others} post comparisons and all {restored} restored comparisons list none." in readme
 
     listed = [case.values[3] for case in SHUT_INTERFACES]

@@ -1,8 +1,8 @@
 """The lab-side scripts: the sanitizer that produced the published evidence, and the BGP run.
 
 scripts/lab/sanitize_capture.py is what removed the passwords and certificate bodies from
-the captures under fixtures/lab-* before they were committed. The first tests pin its rules on
-a synthetic config and check that every published config.json is its own fixed point, so the
+the captures under fixtures/lab-* and fixtures/srlinux-* before they were committed. The first tests
+pin its rules on a synthetic config and check that every published config.json is its own fixed point, so the
 evidence in the repository is exactly what those rules leave behind. Then come the forms written
 from Cisco's command references (of which only `license udi` has met a capture, the Catalyst
 8000V R3 of 2026-12-19), each with made-up values and a harmless line beside it, a check that
@@ -109,10 +109,13 @@ def test_sanitizer_replaces_passwords_and_certificate_bodies_only(root):
 
 def test_published_lab_configs_are_the_sanitizers_fixed_point(root):
     sanitize = _load_script(root, "sanitize_capture.py").sanitize
-    configs = sorted((root / "fixtures").glob("lab-*/**/config.json"))
+    configs = sorted(
+        path for lab in ("lab-*", "srlinux-*") for path in (root / "fixtures").glob(f"{lab}/**/config.json")
+    )
     # 3 stages of 12 runs (4 before 2026-11-21, 4 that day, 1 each on 2026-12-19 and 2026-12-20, 2 on
-    # 2026-12-22), then 2026-12-22's link-stop pre and post and r3-ssh console and ssh
-    assert len(configs) == 40
+    # 2026-12-22), then 2026-12-22's link-stop pre and post and r3-ssh console and ssh, and the 3 stages of
+    # the SR Linux run
+    assert len(configs) == 43
     for path in configs:
         for device, record in json.loads(path.read_text(encoding="utf-8")).items():
             sanitized, secrets, _ = sanitize(record["running"])
@@ -887,7 +890,8 @@ def test_sanitizer_removes_a_certificate_body_under_each_section_line(root, star
 
 
 # SR Linux's forms, as `info flat from running` of a 26.7.2 container writes them, with made-up
-# values. The marks `$y$`, `$aes1$`, and `$ar2$` are the ones it used.
+# values. The marks `$y$`, `$aes1$`, and `$ar2$` are the ones it used. The captures of 2026-12-23 were the
+# first published ones to meet these rules.
 SRLINUX_SYNTHETIC = """set / system tls profile clab-profile key $aes1$madeup1$madeup2==
 set / system tls profile clab-profile certificate "-----BEGIN CERTIFICATE-----
 MIIBmadeup1
@@ -3835,18 +3839,38 @@ def _assert_the_sweep_finds(root, name, caveats):
         assert all(pattern.search(line) for line in holding), caveat
 
 
-# Where the repository says that no capture holds a failed link: each interface that went down in one was
-# shut, or is a tunnel that lost its route to its destination. The first published capture of one makes
-# each of these false.
+# Where the repository says that no capture of a Cisco router holds a failed link: each interface that went
+# down in one was shut, or is a tunnel that lost its route to its destination. The first published capture
+# of one makes each of these false. On SR Linux srl2's port lost its link on 2026-12-23, because the far end
+# was disabled.
 FAILED_LINK_CAVEATS = {
-    "README.md": ["No capture holds a failed link yet"],
-    "docs/EXPLAIN.md": ["No capture holds a failed link yet"],
-    "docs/LIVE.md": ["No capture holds a failed link yet"],
-    "scripts/lab/README.md": ["So no capture holds a failed"],
-    "fixtures/lab-2026-12-22/SOURCE.md": ["No capture holds a failed link yet"],
+    "README.md": ["no capture holds a failed link yet"],
+    "docs/EXPLAIN.md": ["no capture holds a failed link yet"],
+    "docs/LIVE.md": ["no capture holds a failed link yet"],
+    "scripts/lab/README.md": ["no capture holds a failed link yet"],
 }
 
 
 @pytest.mark.parametrize("name", sorted(FAILED_LINK_CAVEATS))
-def test_the_sweep_finds_each_sentence_the_first_capture_of_a_failed_link_makes_false(root, name):
+def test_the_sweep_finds_each_sentence_the_first_cisco_capture_of_a_failed_link_makes_false(root, name):
     _assert_the_sweep_finds(root, name, FAILED_LINK_CAVEATS[name])
+
+
+# Where the repository says that SR Linux has one recorded run. The next published one makes each false.
+ONE_SRLINUX_RUN = {
+    "README.md": [
+        "one recorded run of two Nokia",
+        "the one recorded run on another vendor's routers",
+        "One recorded run, on 2026-12-23",
+        "SR Linux has one recorded run",
+    ],
+    "docs/EXPLAIN.md": ["the captures of one recorded run", "SR Linux has one recorded run"],
+    "docs/LIVE.md": ["SR Linux has one recorded run"],
+    "scripts/lab/README.md": ["one recorded run,"],
+    "scripts/lab/srlinux/README.md": ["This lab has one recorded run"],
+}
+
+
+@pytest.mark.parametrize("name", sorted(ONE_SRLINUX_RUN))
+def test_the_sweep_finds_each_sentence_the_next_srlinux_run_makes_false(root, name):
+    _assert_the_sweep_finds(root, name, ONE_SRLINUX_RUN[name])

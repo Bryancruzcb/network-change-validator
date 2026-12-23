@@ -8,7 +8,7 @@ The always-on run has not run. Its scripts were tried on made-up devices only, s
 to find something. A run that stops early is a result too, and it keeps what is needed to see why.
 
 It is worth doing for two reasons. `ncv` has never read a device that runs NX-OS, the system of
-Cisco's data center switches. And every published capture so far comes from one lab.
+Cisco's data center switches. And every published capture of a Cisco device so far comes from one lab.
 
 ## Before you start
 
