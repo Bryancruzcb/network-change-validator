@@ -1,0 +1,37 @@
+# Extract of a Unicon console transcript: the connect, Unicon's own marker lines, and the two
+# connect-time commands. Device output of the capture's commands is left out, and password
+# prompts are masked.
+2026-12-19 18:59:44,700: %UNICON-INFO: +++ R1 logfile /tmp/R1-cli-20261219T185944700.log +++
+2026-12-19 18:59:44,701: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+developer@10.10.20.161's password: <hidden>
+2026-12-19 18:59:44,848: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new developer@10.10.20.161 "open /default-lab/R1/0", id: 137685733646144 +++
+2026-12-19 18:59:44,849: %UNICON-INFO: connection to R1
+Connecting to console for R1
+Connected to CML terminalserver.
+Escape character is '^]'.
+R1#
+2026-12-19 18:59:47,856: %UNICON-INFO: +++ R1 with via 'cli': enable +++
+enable
+R1#
+2026-12-19 18:59:47,974: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-19 18:59:47,975: %UNICON-INFO: Learned hostname(s): 'R1'.
+R1#
+2026-12-19 18:59:48,320: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show version | include operating mode' +++
+show version | include operating mode
+R1#
+2026-12-19 18:59:48,597: %UNICON-INFO: +++ initializing handle +++
+2026-12-19 18:59:48,597: %UNICON-INFO: +++ R1 with via 'cli': enable +++
+enable
+R1#
+2026-12-19 18:59:48,783: %UNICON-INFO: Learned hostname(s): 'R1'.
+2026-12-19 18:59:48,911: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R1#
+2026-12-19 18:59:49,199: %UNICON-ERROR: Could not learn the os version
+2026-12-19 18:59:49,453: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show ip ospf neighbor' +++
+show ip ospf neighbor
+Neighbor ID     Pri   State           Dead Time   Address         Interface
+2.2.2.2           1   FULL/DR         00:00:38    1.1.1.2         Ethernet0/1
+2026-12-19 18:59:49,832: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show bgp ipv4 unicast summary' +++

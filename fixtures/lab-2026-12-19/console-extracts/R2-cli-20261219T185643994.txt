@@ -1,0 +1,37 @@
+# Extract of a Unicon console transcript: the connect, Unicon's own marker lines, and the two
+# connect-time commands. Device output of the capture's commands is left out, and password
+# prompts are masked.
+2026-12-19 18:56:43,996: %UNICON-INFO: +++ R2 logfile /tmp/R2-cli-20261219T185643994.log +++
+2026-12-19 18:56:43,996: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+developer@10.10.20.161's password: <hidden>
+2026-12-19 18:56:44,147: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new developer@10.10.20.161 "open /default-lab/R2/0", id: 126827013257264 +++
+2026-12-19 18:56:44,148: %UNICON-INFO: connection to R2
+Connecting to console for R2
+Connected to CML terminalserver.
+Escape character is '^]'.
+R2#
+2026-12-19 18:56:47,171: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-19 18:56:47,305: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-19 18:56:47,306: %UNICON-INFO: Learned hostname(s): 'R2'.
+R2#
+2026-12-19 18:56:47,564: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show version | include operating mode' +++
+show version | include operating mode
+R2#
+2026-12-19 18:56:47,830: %UNICON-INFO: +++ initializing handle +++
+2026-12-19 18:56:47,830: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-19 18:56:48,010: %UNICON-INFO: Learned hostname(s): 'R2'.
+2026-12-19 18:56:48,137: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R2#
+2026-12-19 18:56:48,434: %UNICON-ERROR: Could not learn the os version
+2026-12-19 18:56:48,565: %UNICON-INFO: +++ R2 with via 'cli': configure +++
+config term
+Enter configuration commands, one per line.  End with CNTL/Z.
+R2(config)#router bgp 65002
+R2(config-router)#bgp router-id 2.2.2.2

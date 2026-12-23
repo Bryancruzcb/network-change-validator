@@ -542,10 +542,10 @@ mock of a controller-managed ISR the device received exactly that, followed by `
 Unicon release can change it; the test on that mock would then fail. The IOS XE captures
 recorded before 2026-12-19 (R1 and R2, IOL IOS XE 17.15) connected without this argument, so
 their connects also sent that return and show command. The 2026-12-19 captures were the first
-with it on real devices. Unicon keeps a transcript of each console connection on the collector
-(not published): none of the nine `ncv` connects holds `show version | include operating
-mode`, while the connects `labctl.py` made in the same session, which do not pass the
-argument, each ran it.
+with it on real devices. Extracts of that session's console transcripts are in
+`fixtures/lab-2026-12-19/console-extracts`: none of the nine `ncv` connects holds
+`show version | include operating mode`, while the connects `labctl.py` made in the same
+session, which do not pass the argument, each ran it.
 
 What the guard does not stop:
 

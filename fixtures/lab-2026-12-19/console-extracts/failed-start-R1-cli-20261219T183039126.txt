@@ -1,0 +1,20 @@
+# Extract of a Unicon console transcript from a start that stopped at the probe: the connect and
+# Unicon's own marker lines. Device output of the probe's commands is left out, and password
+# prompts are masked.
+2026-12-19 18:30:39,126: %UNICON-INFO: +++ R1 logfile /tmp/R1-cli-20261219T183039126.log +++
+2026-12-19 18:30:39,127: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+developer@10.10.20.161's password: <hidden>
+2026-12-19 18:30:39,296: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new developer@10.10.20.161 "open /default-lab/R1/0", id: 125026336290864 +++
+2026-12-19 18:30:39,296: %UNICON-INFO: connection to R1
+Connecting to console for R1
+Connected to CML terminalserver.
+Escape character is '^]'.
+R1>
+2026-12-19 18:30:42,303: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-19 18:30:42,306: %UNICON-INFO: Learned hostname(s): 'R1'.
+R1>
+2026-12-19 18:30:42,419: %UNICON-INFO: +++ R1 with via 'cli': enable +++
+enable
+Password: <hidden>
+Password: <hidden>
+Password: <hidden>

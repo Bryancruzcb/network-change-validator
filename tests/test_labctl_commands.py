@@ -784,7 +784,9 @@ def test_probe_exits_1_when_it_cannot_connect_and_still_probes_the_other_router(
 # connects with `CredentialsExhaustedError: The following credentials have been tried without
 # success : ['default']`, which reads like a failed CML login. The five console transcripts of
 # those connects (R1 and R2 at 18:16 and 18:30, R2 at 18:48) all have the shape below, between
-# Unicon's own marker lines; the timestamps and paths here are made up, and no password is in it.
+# Unicon's own marker lines. The lines, times, and path are those of R1's 18:16 connect, without
+# the line that names the ssh command, and no password is in it. Extracts of all five are in
+# fixtures/lab-2026-12-19/console-extracts, and tests/test_console_extracts.py reads those.
 # The first prompt is the CML console server's own, for the CML login: it is not the router's.
 
 

@@ -2,3 +2,5 @@
 *.sh text eol=lf
 # Packet captures are binary evidence; never convert their line endings.
 *.pcap binary
+# Console extracts are evidence too: keep their bytes, LF endings included, on every checkout.
+fixtures/lab-*/console-extracts/*.txt -text

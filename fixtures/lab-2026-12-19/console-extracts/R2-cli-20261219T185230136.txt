@@ -1,0 +1,50 @@
+# Extract of a Unicon console transcript: the connect, Unicon's own marker lines, and the two
+# connect-time commands. Device output of the capture's commands is left out, and password
+# prompts are masked.
+2026-12-19 18:52:30,137: %UNICON-INFO: +++ R2 logfile /tmp/R2-cli-20261219T185230136.log +++
+2026-12-19 18:52:30,137: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+developer@10.10.20.161's password: <hidden>
+2026-12-19 18:52:30,278: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new developer@10.10.20.161 "open /default-lab/R2/0", id: 138612213510224 +++
+2026-12-19 18:52:30,278: %UNICON-INFO: connection to R2
+Connecting to console for R2
+Connected to CML terminalserver.
+Escape character is '^]'.
+R2>
+2026-12-19 18:52:33,290: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-19 18:52:33,291: %UNICON-INFO: Learned hostname(s): 'R2'.
+R2>
+2026-12-19 18:52:33,465: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+Password: <hidden>
+R2#
+enable
+R2#
+2026-12-19 18:52:33,967: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show version | include operating mode' +++
+show version | include operating mode
+R2#
+2026-12-19 18:52:34,262: %UNICON-INFO: +++ initializing handle +++
+2026-12-19 18:52:34,262: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-19 18:52:34,351: %UNICON-INFO: Learned hostname(s): 'R2'.
+2026-12-19 18:52:34,478: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R2#
+2026-12-19 18:52:34,766: %UNICON-ERROR: Could not learn the os version
+2026-12-19 18:52:35,016: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip interface brief' +++
+show ip interface brief
+Interface              IP-Address      OK? Method Status                Protocol
+Ethernet0/0            20.20.20.100    YES TFTP   up                    up      
+Ethernet0/1            1.1.1.2         YES TFTP   up                    up      
+2026-12-19 18:52:35,395: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show vrf' +++
+2026-12-19 18:52:35,807: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip route vrf Mgmt-intf' +++
+2026-12-19 18:52:36,201: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip arp vrf Mgmt-intf' +++
+2026-12-19 18:52:36,616: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ssh' +++
+2026-12-19 18:52:37,013: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show users' +++
+2026-12-19 18:52:37,410: %UNICON-INFO: +++ R2 with via 'cli': executing command 'ping vrf Mgmt-intf 10.10.20.254 repeat 2' +++
+2026-12-19 18:52:37,822: %UNICON-INFO: +++ R2 with via 'cli': executing command 'ping vrf Mgmt-intf 10.10.20.161 repeat 2' +++
+2026-12-19 18:52:40,231: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show cdp neighbors' +++
+2026-12-19 18:52:40,642: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show interfaces Ethernet0/3' +++
+2026-12-19 18:52:41,238: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show version | include Version' +++

@@ -1,0 +1,47 @@
+# Extract of a Unicon console transcript: the connect, Unicon's own marker lines, and the two
+# connect-time commands. Device output of the capture's commands is left out, and password
+# prompts are masked.
+2026-12-19 18:52:11,619: %UNICON-INFO: +++ R1 logfile /tmp/R1-cli-20261219T185211618.log +++
+2026-12-19 18:52:11,620: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+developer@10.10.20.161's password: <hidden>
+2026-12-19 18:52:11,786: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new developer@10.10.20.161 "open /default-lab/R1/0", id: 138612246877232 +++
+2026-12-19 18:52:11,786: %UNICON-INFO: connection to R1
+Connecting to console for R1
+Connected to CML terminalserver.
+Escape character is '^]'.
+R1#
+2026-12-19 18:52:14,781: %UNICON-INFO: +++ R1 with via 'cli': enable +++
+enable
+R1#
+2026-12-19 18:52:14,872: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-19 18:52:14,875: %UNICON-INFO: Learned hostname(s): 'R1'.
+R1#
+2026-12-19 18:52:15,120: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show version | include operating mode' +++
+show version | include operating mode
+R1#
+2026-12-19 18:52:15,290: %UNICON-INFO: +++ initializing handle +++
+2026-12-19 18:52:15,290: %UNICON-INFO: +++ R1 with via 'cli': enable +++
+enable
+R1#
+2026-12-19 18:52:15,368: %UNICON-INFO: Learned hostname(s): 'R1'.
+2026-12-19 18:52:15,496: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R1#
+2026-12-19 18:52:15,690: %UNICON-ERROR: Could not learn the os version
+2026-12-19 18:52:15,942: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show ip interface brief' +++
+show ip interface brief
+Interface              IP-Address      OK? Method Status                Protocol
+Ethernet0/0            10.10.10.100    YES TFTP   up                    up      
+Ethernet0/1            1.1.1.1         YES TFTP   up                    up      
+2026-12-19 18:52:16,319: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show vrf' +++
+2026-12-19 18:52:16,636: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show ip route vrf Mgmt-intf' +++
+2026-12-19 18:52:17,035: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show ip arp vrf Mgmt-intf' +++
+2026-12-19 18:52:17,432: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show ip ssh' +++
+2026-12-19 18:52:17,728: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show users' +++
+2026-12-19 18:52:18,131: %UNICON-INFO: +++ R1 with via 'cli': executing command 'ping vrf Mgmt-intf 10.10.20.254 repeat 2' +++
+2026-12-19 18:52:18,536: %UNICON-INFO: +++ R1 with via 'cli': executing command 'ping vrf Mgmt-intf 10.10.20.161 repeat 2' +++
+2026-12-19 18:52:18,954: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show cdp neighbors' +++
+2026-12-19 18:52:19,348: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show interfaces Ethernet0/3' +++
+2026-12-19 18:52:19,854: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show version | include Version' +++

@@ -1,0 +1,36 @@
+# Extract of a Unicon console transcript: the connect, Unicon's own marker lines, and the two
+# connect-time commands. Device output of the capture's commands is left out, and password
+# prompts are masked.
+2026-12-19 18:52:52,947: %UNICON-INFO: +++ R1 logfile /tmp/R1-cli-20261219T185252947.log +++
+2026-12-19 18:52:52,948: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+developer@10.10.20.161's password: <hidden>
+2026-12-19 18:52:53,107: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new developer@10.10.20.161 "open /default-lab/R1/0", id: 135679331570736 +++
+2026-12-19 18:52:53,107: %UNICON-INFO: connection to R1
+Connecting to console for R1
+Connected to CML terminalserver.
+Escape character is '^]'.
+R1#
+2026-12-19 18:52:56,117: %UNICON-INFO: +++ R1 with via 'cli': enable +++
+enable
+R1#
+2026-12-19 18:52:56,265: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-19 18:52:56,267: %UNICON-INFO: Learned hostname(s): 'R1'.
+R1#
+2026-12-19 18:52:56,505: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show version | include operating mode' +++
+show version | include operating mode
+R1#
+2026-12-19 18:52:56,693: %UNICON-INFO: +++ initializing handle +++
+2026-12-19 18:52:56,694: %UNICON-INFO: +++ R1 with via 'cli': enable +++
+enable
+R1#
+2026-12-19 18:52:56,760: %UNICON-INFO: Learned hostname(s): 'R1'.
+2026-12-19 18:52:56,888: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R1#
+2026-12-19 18:52:57,082: %UNICON-ERROR: Could not learn the os version
+2026-12-19 18:52:57,340: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show running-config' +++
+show running-config
+Building configuration...
+Current configuration : 3614 bytes

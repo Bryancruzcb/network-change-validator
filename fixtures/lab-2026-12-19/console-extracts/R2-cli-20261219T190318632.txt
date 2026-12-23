@@ -1,0 +1,76 @@
+# Extract of a Unicon console transcript: the connect, Unicon's own marker lines, and the two
+# connect-time commands. Device output of the capture's commands is left out, and password
+# prompts are masked.
+2026-12-19 19:03:18,633: %UNICON-INFO: +++ R2 logfile /tmp/R2-cli-20261219T190318632.log +++
+2026-12-19 19:03:18,633: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+developer@10.10.20.161's password: <hidden>
+2026-12-19 19:03:18,783: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new developer@10.10.20.161 "open /default-lab/R2/0", id: 139989918519600 +++
+2026-12-19 19:03:18,783: %UNICON-INFO: connection to R2
+Connecting to console for R2
+Connected to CML terminalserver.
+Escape character is '^]'.
+R2#
+2026-12-19 19:03:21,801: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-19 19:03:21,934: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-19 19:03:21,935: %UNICON-INFO: Learned hostname(s): 'R2'.
+2026-12-19 19:03:21,935: %UNICON-INFO: +++ initializing handle +++
+2026-12-19 19:03:21,935: %UNICON-INFO: +++ R2 with via 'cli': enable +++
+enable
+R2#
+2026-12-19 19:03:22,034: %UNICON-INFO: Learned hostname(s): 'R2'.
+2026-12-19 19:03:22,163: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show install summary' +++
+show install summary
+          ^
+% Invalid input detected at '^' marker.
+R2#
+2026-12-19 19:03:22,457: %UNICON-ERROR: Could not learn the os version
+2026-12-19 19:03:22,758: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf' +++
+show ip ospf
+ Routing Process "ospf 1" with ID 2.2.2.2
+ Start time: 01:12:29.099, Time elapsed: 00:07:05.790
+ Supports only single TOS(TOS0) routes
+2026-12-19 19:03:23,609: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip protocols' +++
+2026-12-19 19:03:24,203: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show running-config | section router ospf 1' +++
+2026-12-19 19:03:24,603: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf mpls ldp interface' +++
+2026-12-19 19:03:25,005: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf mpls traffic-eng link' +++
+2026-12-19 19:03:25,410: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show running-config | section router ospf 1' +++
+2026-12-19 19:03:25,810: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf database router' +++
+2026-12-19 19:03:26,637: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf database network' +++
+2026-12-19 19:03:27,230: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf database external' +++
+2026-12-19 19:03:27,626: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf database summary' +++
+2026-12-19 19:03:28,029: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf database opaque-area' +++
+2026-12-19 19:03:28,430: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf virtual-links' +++
+2026-12-19 19:03:28,837: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf interface' +++
+2026-12-19 19:03:29,353: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show running-config | section router ospf 1' +++
+2026-12-19 19:03:29,754: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf neighbor detail' +++
+2026-12-19 19:03:30,050: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf interface Ethernet0/1' +++
+2026-12-19 19:03:30,455: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show running-config | section router ospf 1' +++
+2026-12-19 19:03:30,853: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip ospf sham-links' +++
+2026-12-19 19:03:31,230: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all summary' +++
+2026-12-19 19:03:31,570: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip bgp template peer-session' +++
+2026-12-19 19:03:31,966: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip bgp template peer-policy' +++
+2026-12-19 19:03:32,262: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show vrf detail | inc \(VRF' +++
+2026-12-19 19:03:32,564: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all cluster-ids' +++
+2026-12-19 19:03:32,970: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip bgp all dampening parameters' +++
+2026-12-19 19:03:33,266: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all neighbors' +++
+2026-12-19 19:03:34,434: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all neighbors 1.1.1.1 policy' +++
+2026-12-19 19:03:34,789: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all' +++
+2026-12-19 19:03:35,188: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all detail' +++
+2026-12-19 19:03:35,750: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all neighbors 1.1.1.1 advertised-routes' +++
+2026-12-19 19:03:36,091: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all neighbors | i BGP neighbor' +++
+2026-12-19 19:03:36,497: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all neighbors 1.1.1.1 routes' +++
+2026-12-19 19:03:36,892: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all neighbors | i BGP neighbor' +++
+2026-12-19 19:03:37,302: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all neighbors 1.1.1.1 received-routes' +++
+2026-12-19 19:03:37,700: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show bgp all neighbors | i BGP neighbor' +++
+2026-12-19 19:03:38,113: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show vrf detail' +++
+2026-12-19 19:03:38,516: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip route vrf Mgmt-intf' +++
+2026-12-19 19:03:38,914: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip route' +++
+2026-12-19 19:03:39,423: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ipv6 route' +++
+2026-12-19 19:03:39,842: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show vrf' +++
+2026-12-19 19:03:40,327: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show interfaces' +++
+2026-12-19 19:03:41,173: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show interfaces accounting' +++
+2026-12-19 19:03:41,527: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ip interface' +++
+2026-12-19 19:03:42,446: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show ipv6 interface' +++
+2026-12-19 19:03:42,870: %UNICON-INFO: +++ R2 with via 'cli': executing command 'show running-config' +++

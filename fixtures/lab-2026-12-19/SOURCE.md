@@ -159,12 +159,12 @@ Markdown forms are the same text. So sanitizing changed nothing in that report.
 
 ## What ncv's connects showed
 
-Unicon keeps a transcript of each console connection on the collector. They are not
-published. What they show about the nine connects ncv made (R1, R2, and R3 for each of the
-three captures):
+Unicon writes a transcript of each console connection on the collector. Extracts of that
+evening's transcripts are in `console-extracts/` (see "The console extracts" below). What they
+show about the nine connects ncv made (R1, R2, and R3 for each of the three captures):
 
 - ncv passes `operating_mode=True` on an IOS XE connect so that Unicon skips its
-  controller-mode step. None of the nine transcripts holds `show version | include operating
+  controller-mode step. None of the nine extracts holds `show version | include operating
   mode`. The connects `labctl.py` made in the same session do not pass the argument, and each
   of them ran that command. Before this run the argument had been seen to work on Unicon's
   mock devices only.
@@ -179,10 +179,69 @@ three captures):
   healthy routers. No router was at a loader, boot-mode, first-boot, or configuration prompt,
   so the refusals themselves are still checked offline only.
 
+## The console extracts
+
+`console-extracts/` holds 29 text files, 1392 lines in all: one for each of the session's 23
+router connects, and one for each of the six connects of the three earlier starts that stopped at
+the probe. They were made that evening and added here on 2026-12-22. In time order, by the step
+that made the connect:
+
+| Step | Extracts |
+|---|---|
+| failed start 1, 18:16 | `failed-start-R1-cli-20261219T181613419.txt`, `failed-start-R2-cli-20261219T181627044.txt` |
+| failed start 2, 18:30 | `failed-start-R1-cli-20261219T183039126.txt`, `failed-start-R2-cli-20261219T183052712.txt` |
+| failed start 3, 18:48 | `failed-start-R1-cli-20261219T184814940.txt`, `failed-start-R2-cli-20261219T184836167.txt` |
+| labctl.py probe | `R1-cli-20261219T185211618.txt`, `R2-cli-20261219T185230136.txt` |
+| labctl.py reset | `R1-cli-20261219T185252947.txt`, `R2-cli-20261219T185308415.txt` |
+| labctl.py setup-ospf | `R1-cli-20261219T185557131.txt`, `R2-cli-20261219T185612563.txt` |
+| labctl.py setup-bgp | `R1-cli-20261219T185628180.txt`, `R2-cli-20261219T185643994.txt` |
+| labctl.py setup-r3-link | `R1-cli-20261219T185701306.txt` |
+| labctl.py wait-r3-up, before pre | `R1-cli-20261219T185719424.txt` |
+| ncv pre | `R1-cli-20261219T185735476.txt`, `R2-cli-20261219T185818329.txt`, `R3-cli-20261219T185853630.txt` |
+| labctl.py r3-shut | `R1-cli-20261219T185927852.txt` |
+| labctl.py wait-r3-down | `R1-cli-20261219T185944700.txt` |
+| ncv post | `R1-cli-20261219T190016022.txt`, `R2-cli-20261219T190057034.txt`, `R3-cli-20261219T190130994.txt` |
+| labctl.py r3-noshut | `R1-cli-20261219T190204177.txt` |
+| labctl.py wait-r3-up, after the undo | `R1-cli-20261219T190220118.txt` |
+| ncv restored | `R1-cli-20261219T190236229.txt`, `R2-cli-20261219T190318632.txt`, `R3-cli-20261219T190354040.txt` |
+
+Two short scripts, not kept in the repo, made each file from the transcript of the same name,
+which Unicon had written to `/tmp`. One made the session's 23 files and the other the six of the
+failed starts:
+
+- Each kept every line before the first command Unicon ran, so the whole connect up to there,
+  and after that every line marked as Unicon's own (`%UNICON-`, or `+++` on both sides). A
+  refused connect ran no command, so its extract is the whole transcript but for the last
+  bullet's changes.
+- In the session's 23 files the script also kept the 13 lines of the transcript, blank ones
+  included, after the marker of each of the two connect-time commands, `show version | include
+  operating mode` and `show install summary`. IOL refuses the second one in a few lines, so in the
+  20 files from R1 and R2 those 13 lines run on into what came next: its echo and the first two or
+  three lines after it. R3's answer fills the 13 lines, so R3's three files hold nothing of what
+  came next. The header in the files does not say so.
+- Each left out every other line: what the routers answered to the captures', the probe's, and the
+  polls' own commands, and the configuration lines the setups sent. So an extract shows which
+  commands Unicon ran and when, not what they answered. Of a configuration step it shows the
+  marker and, in those 13 lines, the first two lines sent.
+- Each dropped blank lines and carriage returns, replaced whatever followed the colon of a
+  password prompt with `<hidden>`, and put the three `#` lines at the top.
+
+Before they were added, every line was read, and nothing more was masked or removed. No password
+is in them: what follows a password prompt, if anything, is another prompt or a line of Unicon's,
+never typed text. `sanitize_capture.py` changes nothing in them. The login name `developer` and
+the addresses are ones this repository already names. The full transcripts were looked for on
+2026-12-22 and are no longer on the collector, so the extracts cannot be made again.
+
+`tests/test_console_extracts.py` checks the table and these claims against the files: what the
+nine ncv connects met and typed (above), the five refused connects under "Environment", how long
+after the shutdown ncv read R1 and R3 (step 6 of the run), and, in `scripts/lab/README.md`, that
+21 of the session's 23 connects found the console in enable mode and one was asked for the
+password.
+
 ## What was sanitized
 
-`scripts/lab/sanitize_capture.py` made these copies. Only `config.json` was edited, the same
-way in each of the three captures:
+`scripts/lab/sanitize_capture.py` made the copies of the captures. Only `config.json` was edited,
+the same way in each of the three captures:
 
 - R1, five lines: the values after `enable password`, `username cisco password 0`,
   `username admin password 0`, and the console and vty `password` lines were replaced with

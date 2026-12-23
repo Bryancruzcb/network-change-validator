@@ -230,7 +230,8 @@ these configs are the sanitizer's fixed point. No packet capture was taken in th
 - No new image and no new topology. A second capture of the same data adds no new shape: OSPF
   by interface is still one neighbor per link, all in area 0.
 - Unicon's transcripts of this session, R3's `show install summary`, and CML's lab events were
-  not read. Nothing here says what ncv's connects showed or what the connect guard did.
+  not read. Nothing here says what ncv's connects showed or what the connect guard did. The
+  transcripts were looked for on the collector on 2026-12-22 and are gone.
 - No run used the SSH path, and nothing here is evidence about ncv on NX-OS.
 - ncv saw results, not causes, and there is no packet capture. A restored comparison with 0
   findings does not mean an identical lab: R1's config differs in its timestamp, and ncv

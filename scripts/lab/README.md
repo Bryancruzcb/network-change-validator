@@ -1265,8 +1265,9 @@ console answered and asked for it after `enable`, so the CML login worked.`` Uni
 refusal as `CredentialsExhaustedError ... ['default']`, the error a wrong CML login also gives,
 so the line is chosen from the console transcript Unicon keeps: after the last `enable` Unicon
 sent, the console showed password prompts and nothing else, the shape of the five refused
-connects of 2026-12-19. The transcript itself is never printed, since a device that echoes what
-is typed would put the password in it. Any other failed connect prints the error as before,
+connects of 2026-12-19 (`fixtures/lab-2026-12-19/console-extracts`). The transcript itself is
+never printed, since a device that echoes what is typed would put the password in it. Any other
+failed connect prints the error as before,
 `R1: could not connect: <type>: <message>`, and `reset`, the setups, and the waits now end with
 that line and exit 1 instead of a traceback. The message is Unicon's own text, and the
 transcript rule does not cover it: on a mock it ran to a second line that quoted the output of
@@ -1340,7 +1341,8 @@ way. So on R1 and R2 no connect met a console left at its password prompt, and n
 seen. That does not disprove what the mocks showed. Both start 1 transcripts end at the third
 `Password:`, and what the routers printed after it is not known. So how long a real console
 stays at that prompt is not known: the next thing seen is the plain user prompt, about 46 to
-48 s later. On 2026-12-19 the retries came 14 and 18 minutes later and found `R1>` and `R2>`.
+48 s later. On 2026-12-19 the first retry came 14 minutes later and found `R1>` and `R2>`. The
+second came 18 minutes after that and found `R2>`, with R1 already in enable mode at `R1#`.
 The check left both consoles in user mode, where the earlier sessions had left them in enable
 mode. No run depends on the mode, since every connect sends `enable`.
 

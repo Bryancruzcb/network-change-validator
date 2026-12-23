@@ -1,0 +1,35 @@
+# Extract of a Unicon console transcript from a start that stopped at the probe: the connect and
+# Unicon's own marker lines. Device output of the probe's commands is left out, and password
+# prompts are masked.
+2026-12-19 18:48:14,941: %UNICON-INFO: +++ R1 logfile /tmp/R1-cli-20261219T184814940.log +++
+2026-12-19 18:48:14,942: %UNICON-INFO: +++ Unicon plugin iosxe (unicon.plugins.iosxe) +++
+developer@10.10.20.161's password: <hidden>
+2026-12-19 18:48:15,130: %UNICON-INFO: +++ connection to spawn: ssh -tt -o StrictHostKeyChecking=accept-new developer@10.10.20.161 "open /default-lab/R1/0", id: 129594796807216 +++
+2026-12-19 18:48:15,131: %UNICON-INFO: connection to R1
+Connecting to console for R1
+Connected to CML terminalserver.
+Escape character is '^]'.
+R1#
+2026-12-19 18:48:18,134: %UNICON-INFO: +++ R1 with via 'cli': enable +++
+enable
+R1#
+2026-12-19 18:48:18,288: %UNICON-INFO: Storing credentials from default as current_credentials
+2026-12-19 18:48:18,290: %UNICON-INFO: Learned hostname(s): 'R1'.
+R1#
+2026-12-19 18:48:18,534: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show version | include operating mode' +++
+2026-12-19 18:48:18,804: %UNICON-INFO: +++ initializing handle +++
+2026-12-19 18:48:18,804: %UNICON-INFO: +++ R1 with via 'cli': enable +++
+2026-12-19 18:48:18,992: %UNICON-INFO: Learned hostname(s): 'R1'.
+2026-12-19 18:48:19,119: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show install summary' +++
+2026-12-19 18:48:19,412: %UNICON-ERROR: Could not learn the os version
+2026-12-19 18:48:19,670: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show ip interface brief' +++
+2026-12-19 18:48:20,046: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show vrf' +++
+2026-12-19 18:48:20,445: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show ip route vrf Mgmt-intf' +++
+2026-12-19 18:48:20,844: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show ip arp vrf Mgmt-intf' +++
+2026-12-19 18:48:21,251: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show ip ssh' +++
+2026-12-19 18:48:21,652: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show users' +++
+2026-12-19 18:48:22,051: %UNICON-INFO: +++ R1 with via 'cli': executing command 'ping vrf Mgmt-intf 10.10.20.254 repeat 2' +++
+2026-12-19 18:48:22,455: %UNICON-INFO: +++ R1 with via 'cli': executing command 'ping vrf Mgmt-intf 10.10.20.161 repeat 2' +++
+2026-12-19 18:48:24,877: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show cdp neighbors' +++
+2026-12-19 18:48:25,275: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show interfaces Ethernet0/3' +++
+2026-12-19 18:48:25,876: %UNICON-INFO: +++ R1 with via 'cli': executing command 'show version | include Version' +++
