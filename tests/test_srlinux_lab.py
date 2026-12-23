@@ -40,8 +40,9 @@ needs_bash = pytest.mark.skipif(
 
 
 EXPECT = f"{LAB}/expect-srlinux.txt"
-# What check_findings.py prints when a report is exactly what the expect file predicts.
+# The two lines check_findings.py prints when a report is exactly what the expect file predicts.
 AS_PREDICTED = "13 findings and 3 notes, as {} predicts"
+REASONS_AS_PREDICTED = "2 reasons, word for word as predicted"
 
 
 def _check_findings(root):
@@ -127,7 +128,7 @@ def test_the_change_gives_the_predicted_findings_and_notes_and_no_other(root, tm
     monkeypatch.chdir(root)
     report_json = str(tmp_path / "report" / "report.json")
     assert check.main(["check_findings.py", report_json, EXPECT]) == 0
-    assert capsys.readouterr().out == AS_PREDICTED.format(Path(EXPECT)) + "\n"
+    assert capsys.readouterr().out == f"{AS_PREDICTED.format(Path(EXPECT))}\n{REASONS_AS_PREDICTED}\n"
     written = (tmp_path / "report" / "report.md").read_text(encoding="utf-8")
     assert "  - `srl1`: 1 added, 0 removed\n" in written
     assert written.count("    - `ethernet-1/1.0`: was `up`, is `down`\n") == 2
@@ -138,11 +139,17 @@ NOT_MARKED = "; the post snapshot does not mark it administratively down"
 
 
 def test_the_two_status_reasons_tell_the_disabled_port_from_the_one_that_lost_its_link(root, tmp_path):
-    """README.md in the lab's folder predicts the two endings."""
+    """The expect file predicts the two reasons word for word, and README.md in the lab's folder
+    gives the two endings."""
     _, report = _compare(root, tmp_path, replay("pre"), replay("post"))
     reasons = {item["device"]: item["why"] for item in report["findings"] if item["policy_id"] == "V_OPER"}
     down = "ethernet-1/1 must be up, is down"
     assert reasons == {"srl1": down + MARKED, "srl2": down + NOT_MARKED}
+    text = (root / EXPECT).read_text(encoding="utf-8")
+    assert _check_findings(root).parse_expected_reasons(text, EXPECT) == {
+        ("WHY", "V_OPER", device, "interface.ethernet-1/1.oper_status", *why.split())
+        for device, why in reasons.items()
+    }
     readme = " ".join((root / LAB / "README.md").read_text(encoding="utf-8").split())
     assert f'srl1\'s port was disabled, so its reason ends "{MARKED}"' in readme
     assert f'srl2\'s port only lost its link, so its reason ends "{NOT_MARKED}"' in readme
@@ -337,6 +344,7 @@ def test_the_script_run_on_the_saved_answers_ends_with_the_prediction(lab):
     assert code == 0, out + err
     assert err == ""
     assert AS_PREDICTED.format(EXPECT) in out.splitlines()
+    assert REASONS_AS_PREDICTED in out.splitlines()
     for line in ("baseline exit=0", "change exit=1", "restored exit=0"):
         assert line in out.splitlines()
     kept = re.findall(

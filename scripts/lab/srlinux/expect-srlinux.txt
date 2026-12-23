@@ -1,5 +1,5 @@
-# The predicted findings and notes of the first recorded SR Linux run: port ethernet-1/1 disabled
-# on srl1, compared with intent-srlinux.yaml. This lab has no recorded run yet.
+# The predicted findings, status reasons, and notes of the first recorded SR Linux run: port
+# ethernet-1/1 disabled on srl1, compared with intent-srlinux.yaml. This lab has no recorded run yet.
 # This was not written blind. Six development rehearsals on 2026-12-22, two of the script's draft
 # and four of the script as it is, gave these 13 findings. The path of the V_DRIFT line was
 # corrected after the first. It may be corrected before a recorded run, never after one.
@@ -17,6 +17,14 @@ V_ROUTE srl2 routing.vrfs.default.routes.172.16.1.0/24
 V_OPER srl1 interface.ethernet-1/1.oper_status
 V_OPER srl2 interface.ethernet-1/1.oper_status
 V_DRIFT srl1 config.running.must_include
+
+# The reasons of the two V_OPER findings, word for word. The change disables srl1's port, and
+# srl2's port only loses its link, so the two end differently. Both lines are what ncv gave for the
+# answers saved in tests/data/srlinux-26.7.2, which are development data. The fourth rehearsal of
+# the script as it is had these two endings. The lines were added after it, so no rehearsal was
+# checked against them.
+WHY V_OPER srl1 interface.ethernet-1/1.oper_status ethernet-1/1 must be up, is down; the post snapshot marks it administratively down or deleted
+WHY V_OPER srl2 interface.ethernet-1/1.oper_status ethernet-1/1 must be up, is down; the post snapshot does not mark it administratively down
 
 # The report's "Not checked by this intent" notes. With these lines any other note is unexpected
 # (scripts/lab/check_findings.py lists the forms). They are the one changed config line no rule

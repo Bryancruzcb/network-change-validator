@@ -18,7 +18,7 @@ prediction in this folder are for the first recorded run.
 | `srl1.cli`, `srl2.cli` | What each router starts with: OSPF on the link and eBGP across it (AS 65001 and AS 65002), each router advertising one network of its own. |
 | `devices.yaml` | Where `ncv` finds the two routers: ports 57843 and 57844 of this PC. |
 | `intent-srlinux.yaml` | The rules. |
-| `expect-srlinux.txt` | The findings and notes the change should give. |
+| `expect-srlinux.txt` | The findings and notes the change should give, and the two `V_OPER` reasons word for word. |
 
 ## What it needs
 
@@ -53,9 +53,9 @@ not through `ncv`. It waits until both routers lost the OSPF neighbor and the BG
 that. However it ends, it destroys the two routers.
 
 Captures go to `captures/srlinux-<stamp>/`, and the reports and the log to `output/lab/`. It exits 0
-when every comparison ends as predicted and the change gives exactly the predicted findings and
-notes, 3 when the run finished but one did not, 1 when it stopped early, and 2 when it could not
-start.
+when every comparison ends as predicted and the change gives exactly the predicted findings,
+reasons, and notes, 3 when the run finished but one did not, 1 when it stopped early, and 2 when it
+could not start.
 
 While the lab is up, anything running on this PC can reach the two routers, with that published
 login. Nothing outside the PC can: the ports are open on its loopback address only.
@@ -74,8 +74,14 @@ its connected route and gives its own `V_OPER`.
 The two `V_OPER` reasons should end differently, because each capture holds the port's admin state.
 srl1's port was disabled, so its reason ends "; the post snapshot marks it administratively down or
 deleted". srl2's port only lost its link, so its reason ends "; the post snapshot does not mark it
-administratively down". No recorded run has shown either ending yet. The expect file names findings
-by rule, router, and path, so the script does not check a reason. Read the two in the change report.
+administratively down". No recorded run has shown either ending yet. The expect file gives both
+reasons word for word, in two `WHY` lines, so the script checks them. On a match the log holds
+`2 reasons, word for word as predicted`, and the reasons themselves are in the change report. When one
+differs, the log holds it in `missing: WHY` and `unexpected: WHY` lines, and the run exits 3.
+
+The two `WHY` lines are what `ncv` gave for the answers saved in `tests/data/srlinux-26.7.2`, which
+are development data. They were added after the fourth rehearsal, so no rehearsal was checked against
+them.
 
 The prediction was not written blind: development runs gave these findings first. It may be
 corrected before a recorded run, never after one.
