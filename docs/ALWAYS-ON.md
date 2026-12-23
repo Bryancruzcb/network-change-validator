@@ -139,10 +139,10 @@ After a 1, the line above says which of these it was:
 1. **End the reservation**: on the **Reservations** page, press **End reservation**. Only then can you
    start another, an IOS XE one after the NX-OS one for example.
 2. **Tell the person or the assistant who works on this project** that it ran, the number from step 4,
-   and the name of the log: `output/lab/always-on-nxos-<date>-<time>.log`. Do not send the password, and
-   do not paste the captures.
+   and the name of the log: `output/lab/always-on-<os>-<date>-<time>.log`, where `<os>` is `nxos` or
+   `iosxe`. Do not send the password, and do not paste the captures.
 
-The files stay on this computer, in two folders git ignores:
+The files stay on this computer, in two folders git ignores. `<stamp>` is the date and time of the run:
 
 | Where | What it is |
 |---|---|
@@ -159,7 +159,7 @@ shared, so its configuration can name other people: a user name, a mail address 
 description, a banner. `sanitize_capture.py` takes out passwords, keys, and a few places where names
 stand. It cannot know a name when it sees one.
 
-1. Make the copy: `.venv/bin/python scripts/lab/sanitize_capture.py captures/always-on-nxos-<stamp> <new folder>`.
+1. Make the copy: `.venv/bin/python scripts/lab/sanitize_capture.py captures/always-on-<os>-<stamp> <new folder>`.
 2. Read every line of each `config.json` in it, and the other files too.
 3. If anyone is named, that capture's configuration is not published.
 4. Write down in the run's `SOURCE.md` what was removed, and that the sandbox was a shared one.
