@@ -790,6 +790,92 @@ def test_sanitizer_removes_a_certificate_body_under_each_section_line(root, star
     assert sanitize(expected) == (expected, 0, 0)
 
 
+# SR Linux's forms, as `info flat from running` of a 26.7.2 container writes them, with made-up
+# values. The marks `$y$`, `$aes1$`, and `$ar2$` are the ones it used.
+SRLINUX_SYNTHETIC = """set / system tls profile clab-profile key $aes1$madeup1$madeup2==
+set / system tls profile clab-profile certificate "-----BEGIN CERTIFICATE-----
+MIIBmadeup1
+MIIBmadeup2=
+-----END CERTIFICATE-----
+"
+set / system tls profile clab-profile authenticate-client false
+set / system aaa authentication linuxadmin-user password $y$j9T$madeup3
+set / system aaa authentication admin-user password $ar2$madeup4==
+set / system snmp access-group g community-entry c community "$aes1$madeup5$madeup6=="
+set / system name host-name srl1
+"""
+SRLINUX_EXPECTED = """set / system tls profile clab-profile key <removed>
+set / system tls profile clab-profile certificate "-----BEGIN CERTIFICATE-----
+  <certificate body removed>
+-----END CERTIFICATE-----
+"
+set / system tls profile clab-profile authenticate-client false
+set / system aaa authentication linuxadmin-user password <removed>
+set / system aaa authentication admin-user password <removed>
+set / system snmp access-group g community-entry c community "<removed>"
+set / system name host-name srl1
+"""
+
+
+def test_sanitizer_removes_sr_linuxs_marked_hashes_and_its_pem_blocks(root):
+    sanitize = _load_script(root, "sanitize_capture.py").sanitize
+    assert sanitize(SRLINUX_SYNTHETIC) == (SRLINUX_EXPECTED, 4, 2)
+    assert sanitize(SRLINUX_EXPECTED) == (SRLINUX_EXPECTED, 0, 0)
+
+
+BEGIN, END = "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----"
+GONE = "  <certificate body removed>"
+
+
+@pytest.mark.parametrize(
+    ("config", "expected", "secrets", "cert_lines"),
+    [
+        pytest.param(
+            f'set / a key "{BEGIN}made-up{END}"\n',
+            f'set / a key "{BEGIN}<removed>{END}"\n',
+            1,
+            0,
+            id="one line",
+        ),
+        pytest.param(
+            f'key "{BEGIN}made-up-1\nmade-up-2{END}"\n',
+            f'key "{BEGIN}\n{GONE}\n{END}"\n',
+            0,
+            2,
+            id="on both markers",
+        ),
+        pytest.param(
+            f"{BEGIN}\nmade-up-1\n{END} {BEGIN}\nmade-up-2\n{END}\n",
+            f"{BEGIN}\n{GONE}\n{END} {BEGIN}\n{GONE}\n{END}\n",
+            0,
+            2,
+            id="a block that starts where another ends",
+        ),
+        pytest.param(
+            f"{BEGIN}\nmade-up\n  {END} the rest\n",
+            f"{BEGIN}\n{GONE}\n  {END} the rest\n",
+            0,
+            1,
+            id="indented end marker",
+        ),
+    ],
+)
+def test_sanitizer_keeps_the_pem_markers_and_nothing_between_them(
+    root, config, expected, secrets, cert_lines
+):
+    """Made-up blocks."""
+    sanitize = _load_script(root, "sanitize_capture.py").sanitize
+    assert sanitize(config) == (expected, secrets, cert_lines)
+    assert sanitize(expected) == (expected, 0, 0)
+
+
+def test_sanitizer_still_redacts_what_follows_a_pem_end_marker(root):
+    """The rest of that line is config again, so the rules read it. Made up."""
+    config = f"{BEGIN}\nmade-up-1\n{END} key $aes1$made-up-2\nenable password 0 made-up-3\n"
+    expected = f"{BEGIN}\n{GONE}\n{END} key <removed>\nenable password 0 <removed>\n"
+    assert _load_script(root, "sanitize_capture.py").sanitize(config) == (expected, 2, 1)
+
+
 @pytest.mark.parametrize(
     ("table", "count"), [("RULES", 27), ("SECTION_RULES", 4), ("CATCH_ALL", 4)], ids=lambda value: str(value)
 )
@@ -799,6 +885,7 @@ def test_every_rule_is_the_only_one_to_catch_some_case(root, table, count):
     assert len(rows) == count
     cases = [(case.values[0], case.values[1]) for case in SECRET_CASES]
     cases += [(SYNTHETIC, EXPECTED), (NXOS_SYNTHETIC, NXOS_EXPECTED)]
+    cases += [(SRLINUX_SYNTHETIC, SRLINUX_EXPECTED)]
     for index in range(count):
         mutant = _load_script(root, "sanitize_capture.py")
         setattr(mutant, table, rows[:index] + rows[index + 1 :])
@@ -818,8 +905,12 @@ def test_every_rule_is_the_only_one_to_catch_some_case(root, table, count):
             "line con 0\n password made-up\n",
             "the certificate on line 2 has no quit before line 4",
         ),
+        (
+            'set / a b\nset / a key "-----BEGIN PRIVATE KEY-----\n3082made-up\nset / c password made-up\n',
+            "the PEM block on line 2 has no end before the config ends",
+        ),
     ],
-    ids=["cut at the end", "cut before the next section"],
+    ids=["cut at the end", "cut before the next section", "PEM block with no end"],
 )
 def test_sanitizer_refuses_a_certificate_with_no_quit(root, tmp_path, capsys, config, message):
     sanitizer = _load_script(root, "sanitize_capture.py")

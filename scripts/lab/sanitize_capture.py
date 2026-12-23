@@ -43,30 +43,40 @@ user that `! Last configuration change ... by <user>` names.
 The body of any certificate in a `crypto pki certificate chain` goes too, an enrolled one
 included.
 
+Nokia SR Linux writes its secrets in two ways these rules did not know. Both came from the
+configuration of two SR Linux 26.7.2 containers in development, not from a published capture. One
+is a hash or an encrypted string whose mark is a word, as in `$y$...`, `$aes1$...`, and
+`$ar2$...`: the check on crypt hashes below takes it. The other is a certificate or key in PEM
+form, between a `-----BEGIN` and an `-----END` marker, inside a quoted value: both markers stay
+and what lies between them goes, on one line or over several.
+
 An encryption type is one digit, so a secret of several digits is never taken for a type and
 kept. A secret whose first word is a single digit, with more words after it, keeps that digit.
 A rule replaces to the end of its line, so text that holds a rule's words, such as a
 description, a banner line, or an `alias` command with `key-string` in it, loses what follows
 them.
 
-Two more checks stand behind the rules. Three shapes are replaced wherever they appear,
-whatever keyword comes before them, and only the string goes, so the line still shows which
-keyword held it: a crypt hash (`$<n>$...`); after a ` 7 `, a type 7 string that holds at least
-one letter; and after a ` 6 `, a type 6 string that ends in `AAB`, as IOS's samples do. NX-OS
-writes both types in double quotes: any quoted string after a ` 7 ` goes, and after a ` 6 ` a
-quoted string of 20 or more base64 characters, so any quoted text after a 7, and a long quoted
-word after a 6, goes with them. A type 7 string of digits only
-is caught only where a rule names its keyword, and a short password often gives one: of random
-letter-and-digit passwords, about one in seven of four characters and one in 55 of eight. A
-type 6 string that ends otherwise is caught only by a rule too. The second check is on
-certificates: a body that meets a line which is neither hex nor `quit`, or the end of the
-config, stops the copy. The run is refused, by line number only, before anything is created,
-where the old copy silently dropped the rest of the config.
+Two more checks stand behind the rules. Three shapes are replaced wherever they appear, whatever
+keyword comes before them, and only the string goes, so the line still shows which keyword held
+it: a crypt hash (`$<n>$...`, or a word of lowercase letters and digits between the dollar
+signs); after a ` 7 `, a type 7 string that holds at least one letter; and after a ` 6 `, a type
+6 string that ends in `AAB`, as IOS's samples do. NX-OS writes both types in double quotes: any
+quoted string after a ` 7 ` goes, and after a ` 6 ` a quoted string of 20 or more base64
+characters, so any quoted text after a 7, and a long quoted word after a 6, goes with them. A
+type 7 string of digits only is caught only where a rule names its keyword, and a short password
+often gives one: of random letter-and-digit passwords, about one in seven of four characters and
+one in 55 of eight. A type 6 string that ends otherwise is caught only by a rule too. The second
+check is on certificates: a body that meets a line which is neither hex nor `quit`, or the end
+of the config, stops the copy, and so does a `-----BEGIN` marker with no `-----END` after it, a
+banner line that happens to hold one included. The run is refused, by line number only, before
+anything is created, where the old copy silently dropped the rest of the config.
 
 Not caught: a plaintext secret under a keyword no rule names, or where no rule expects it. `ip
 ftp password`, `mpls ldp neighbor <address> password`, `ip nhrp authentication`, and IS-IS's
-passwords are four such forms. Read a copy before publishing it, line by line for a platform no
-capture has come from yet, and record what was removed in the run's SOURCE.md.
+passwords are four such forms. A public SSH key is no secret, but the comment at its end can name a
+person and a PC (`user@host`), and it is kept: containerlab writes the SSH keys it finds in the
+home folder into an SR Linux router's configuration. Read a copy before publishing it, line by
+line for a platform no capture has come from yet, and record what was removed in the run's SOURCE.md.
 tests/test_lab_scripts.py pins these rules and checks that the published fixtures are this
 script's own output.
 """
@@ -166,17 +176,17 @@ SECTION_RULES = [
     (re.compile(r"^crypto ikev2 profile "), *_rule(rf"\s+(?:\S+ )*?(?:pre-share key|password){TYPE}")),
     (re.compile(r"^crypto ipsec client ezvpn "), *_rule(r"\s+group \S+ key")),
 ]
-# Secrets under keywords no rule names. A crypt hash (`$1$`, `$5$`, `$6$`, `$8$`, `$9$`), up to
-# the next space or double quote. A type 7 string after ` 7 `: two decimal digits from 00 to 15
-# and then pairs of hex digits, uppercase on IOS and lowercase in NX-OS's samples; it must hold a
-# letter, so that a run of decimal digits such as `7 1000` stays, and a type 7 string of digits
-# only is not caught here. NX-OS's quoted forms: any quoted string after ` 7 `, and after ` 6 ` a
-# quoted string of 20 or more base64 characters, as its one sample is, so that a short quoted
-# word after a 6 stays. And IOS's type 6 string after ` 6 `, which Cisco's samples write in
-# letters and ``[\]^_` `` with no digit, ending in `AAB`; one that ends otherwise is not caught
-# here.
+# Secrets under keywords no rule names. A crypt hash (`$1$`, `$5$`, `$6$`, `$8$`, `$9$` on Cisco
+# platforms, `$y$`, `$aes1$`, `$ar2$` on SR Linux), up to the next space or double quote. A type 7
+# string after ` 7 `: two decimal digits from 00 to 15 and then pairs of hex digits, uppercase on
+# IOS and lowercase in NX-OS's samples; it must hold a letter, so that a run of decimal digits
+# such as `7 1000` stays, and a type 7 string of digits only is not caught here. NX-OS's quoted
+# forms: any quoted string after ` 7 `, and after ` 6 ` a quoted string of 20 or more base64
+# characters, as its one sample is, so that a short quoted word after a 6 stays. And IOS's type 6
+# string after ` 6 `, which Cisco's samples write in letters and ``[\]^_` `` with no digit, ending
+# in `AAB`; one that ends otherwise is not caught here.
 CATCH_ALL = [
-    re.compile(r'\$\d+\$[^\s"]*'),
+    re.compile(r'\$[0-9a-z]+\$[^\s"]*'),
     re.compile(r"(?<= 7 )(?=[0-9A-Fa-f]*[A-Fa-f])(?:0\d|1[0-5])(?:[0-9A-Fa-f]{2})+(?=\s|$)"),
     re.compile(r'(?<= 7 )"[^"]*"|(?<= 6 )"[A-Za-z0-9+/=]{20,}"'),
     re.compile(r"(?<= 6 )[A-Za-z\[\\\]^_`]*AAB(?=\s|$)"),
@@ -186,10 +196,15 @@ CERT_CHAIN = re.compile(r"^crypto (?:pki|ca) certificate (?:chain|pool)\b")
 CHAIN_CERT_START = re.compile(r"^\s+certificate\b")  # an enrolled certificate is `certificate <serial>`
 CERT_BODY = re.compile(r"^\s*(?:[0-9A-Fa-f]+(?:\s+[0-9A-Fa-f]+)*)?\s*$")
 CERT_REMOVED = "  <certificate body removed>"
+# A certificate or key in PEM form. A marker that is cut short still starts a block.
+PEM_END = "-----END "
+PEM_BEGIN = re.compile(r"-----BEGIN [^-]*(?:-----)?")
+PEM_ON_ONE_LINE = re.compile(rf"(-----BEGIN [^-]*-----).*?({PEM_END})")
 
 
 class CertificateCut(ValueError):
-    """A certificate body that does not end in `quit`. The message gives line numbers only."""
+    """A certificate body that does not end in `quit`, or a PEM block that does not end. The
+    message gives line numbers only."""
 
 
 def redact(line: str, parent: str) -> str:
@@ -204,11 +219,27 @@ def redact(line: str, parent: str) -> str:
     return line
 
 
+def after_pem_body(line: str) -> str | None:
+    """What stays of a line inside a PEM block: None when all of it is body, and the end marker
+    with what follows it when the block ends there."""
+    body, marker, rest = line.partition(PEM_END)
+    if not marker:
+        return None
+    return (body if not body.strip() else "") + marker + rest
+
+
+def before_pem_body(line: str) -> str | None:
+    """The line up to and with a `-----BEGIN` marker that no end marker follows, or None when no
+    block is left open on it."""
+    opened = PEM_BEGIN.search(line, line.rfind(PEM_END) + 1)
+    return line[: opened.end()] if opened else None
+
+
 def sanitize(text: str) -> tuple[str, int, int]:
     """Return the sanitized config, the secret lines replaced, and the certificate lines dropped.
-    Raise CertificateCut when a certificate body has no `quit`."""
+    Raise CertificateCut when a certificate body has no `quit`, or a PEM block no end marker."""
     out: list[str] = []
-    parent, cert_from, secrets, cert_lines = "", 0, 0, 0
+    parent, cert_from, pem_from, secrets, cert_lines = "", 0, 0, 0, 0
     for number, line in enumerate(text.splitlines(), start=1):
         if cert_from:
             if line.strip() == "quit":
@@ -221,17 +252,32 @@ def sanitize(text: str) -> tuple[str, int, int]:
             else:
                 raise CertificateCut(f"the certificate on line {cert_from} has no quit before line {number}")
             continue
+        if pem_from:
+            kept = after_pem_body(line)
+            cert_lines += int(kept != line and line != CERT_REMOVED)
+            if kept is None:
+                continue
+            pem_from, line = 0, kept
         if line[:1] not in ("", " ", "\t"):
             parent = line
         if CERT_START.match(line) or (CERT_CHAIN.match(parent) and CHAIN_CERT_START.match(line)):
             out.extend([line, CERT_REMOVED])
             cert_from = number
             continue
-        new = redact(line, parent)
+        new = PEM_ON_ONE_LINE.sub(rf"\1{REMOVED}\2", line)
+        opened = before_pem_body(new)
+        if opened is not None:
+            cert_lines += int(opened != new)
+            pem_from, new, line = number, opened, opened
+        new = redact(new, parent)
         secrets += int(new != line)
         out.append(new)
+        if pem_from:
+            out.append(CERT_REMOVED)
     if cert_from:
         raise CertificateCut(f"the certificate on line {cert_from} has no quit before the config ends")
+    if pem_from:
+        raise CertificateCut(f"the PEM block on line {pem_from} has no end before the config ends")
     return "\n".join(out) + ("\n" if text.endswith("\n") else ""), secrets, cert_lines
 
 
