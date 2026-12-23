@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -52,6 +53,22 @@ def write_sections(root: Path, snapshot: dict[str, Any]) -> None:
         payload = snapshot.get(name, {})
         validate_section(name, payload, name)
         (root / f"{name}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def utc_now() -> datetime:
+    """The collector's own clock."""
+    return datetime.now(timezone.utc)
+
+
+def capture_times(start: datetime, end: datetime) -> dict[str, str]:
+    """When one device was read, as a live capture's SOURCE.json holds it under `captured`: ISO 8601
+    in UTC to the whole second, as in `2026-12-24T04:05:42+00:00`. The fraction is cut off, not
+    rounded. The offset is written out because Python 3.10's `fromisoformat` does not read a `Z`."""
+
+    def text(moment: datetime) -> str:
+        return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+    return {"start": text(start), "end": text(end)}
 
 
 def copy_snapshot(source: str | Path, output_dir: str | Path) -> Path:

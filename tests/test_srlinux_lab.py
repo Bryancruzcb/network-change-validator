@@ -133,6 +133,35 @@ def test_the_change_gives_the_predicted_findings_and_notes_and_no_other(root, tm
     assert written.count("    - `ethernet-1/1.0`: was `up`, is `down`\n") == 2
 
 
+MARKED = "; the post snapshot marks it administratively down or deleted"
+NOT_MARKED = "; the post snapshot does not mark it administratively down"
+
+
+def test_the_two_status_reasons_tell_the_disabled_port_from_the_one_that_lost_its_link(root, tmp_path):
+    """README.md in the lab's folder predicts the two endings."""
+    _, report = _compare(root, tmp_path, replay("pre"), replay("post"))
+    reasons = {item["device"]: item["why"] for item in report["findings"] if item["policy_id"] == "V_OPER"}
+    down = "ethernet-1/1 must be up, is down"
+    assert reasons == {"srl1": down + MARKED, "srl2": down + NOT_MARKED}
+    readme = " ".join((root / LAB / "README.md").read_text(encoding="utf-8").split())
+    assert f'srl1\'s port was disabled, so its reason ends "{MARKED}"' in readme
+    assert f'srl2\'s port only lost its link, so its reason ends "{NOT_MARKED}"' in readme
+
+
+def test_a_status_rule_on_the_subinterface_does_not_say_that_nobody_shut_it(root, tmp_path):
+    """No rule of the lab's intent names one. srl1's went down because an operator disabled its
+    port, and it reads `enable` all the same, so its reason leaves the admin state out."""
+    text = (root / LAB / "intent-srlinux.yaml").read_text(encoding="utf-8")
+    rule = "name: ethernet-1/1, max_in_errors: 10, max_crc: 0, oper_status: up"
+    assert text.count(rule) == 2
+    intent = tmp_path / "intent.yaml"
+    intent.write_text(text.replace(rule, "name: ethernet-1/1.0, oper_status: up"), encoding="utf-8")
+    _, report = _compare(root, tmp_path, replay("pre"), replay("post"), intent)
+    reasons = {item["device"]: item["why"] for item in report["findings"] if item["policy_id"] == "V_OPER"}
+    down = "ethernet-1/1.0 must be up, is down"
+    assert reasons == {"srl1": down, "srl2": down + NOT_MARKED}
+
+
 def test_a_note_the_file_does_not_predict_fails_the_check(root, tmp_path, capsys):
     """The same report against the file with one NOTE line taken out: the findings still match, and
     the note that line predicted is now one too many."""
@@ -322,6 +351,12 @@ def test_the_script_run_on_the_saved_answers_ends_with_the_prediction(lab):
     log = (lab.copy / "output" / "lab" / "srlinux-test.log").read_text(encoding="utf-8")
     assert "made-up deploy line" in log
     assert "made-up-pass" not in out + log
+    for stage in ("pre", "post", "restored"):
+        source = lab.copy / "captures" / "srlinux-test" / stage / "SOURCE.json"
+        captured = json.loads(source.read_text(encoding="utf-8"))["captured"]
+        assert [(node, list(times)) for node, times in captured.items()] == [
+            (node, ["start", "end"]) for node in NODES
+        ]
     changes = [line for line in lab.calls("set / ")]
     assert changes == [
         f"exec ncv-srl-srl1 sr_cli -e -c set / interface ethernet-1/1 admin-state {word}"

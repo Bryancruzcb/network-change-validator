@@ -611,9 +611,10 @@ line counts those that no status rule names, and `report.json` gives the same co
 capture. Raw collected data is saved alongside
 normalized JSON and `SOURCE.json` only after successful collection.
 
-An interface record also holds `enabled`, the admin state as Genie reads it from the
-interface's status line: in `show interfaces` on IOS XE and IOS, which share one parser, and in
-`show interface` on NX-OS.
+An interface record also holds `enabled`, the admin state. What a `--srlinux` capture stores there
+is under [What each field means](#what-each-field-means). A `--testbed` capture stores what Genie
+reads from the interface's status line: in `show interfaces` on IOS XE and IOS, which share one
+parser, and in `show interface` on NX-OS.
 
 - On IOS XE and IOS, `false` means that the line says `administratively down` or `deleted`, and
   what Genie's learn returns does not tell the two apart. `true` means only that the line says
@@ -628,9 +629,9 @@ interface's status line: in `show interfaces` on IOS XE and IOS, which share one
 
 This was read in Genie 26.8's source, and its parsers were run on status lines made up in
 `tests/test_normalize.py`.
-No lab session has run since ncv began to store the field, so no snapshot from a device holds it
-yet. A capture made before that has no `enabled` and loads as before. The policy details in the
-root README say how a `V_OPER` reason reads it.
+No recorded run holds the field yet: `ncv` began to store it after the last one. A capture made
+before that has no `enabled` and loads as before. The policy details in the root README say how a
+`V_OPER` reason reads it.
 
 `SOURCE.json` also says, under `captured`, when each device was read. The times here are made up:
 
@@ -641,8 +642,9 @@ root README say how a `V_OPER` reason reads it.
 }
 ```
 
-`start` is read just before `ncv` connects to the device and `end` when its running config has
-come back, so every answer `ncv` stored for that device came between the two readings. Both are
+`start` is read just before `ncv` connects to the device, or asks an SR Linux router its first
+question, and `end` when its running config has come back. So every answer `ncv` stored for that
+device came between the two readings. Both are
 written in UTC, to the whole second. The fraction of a second is cut off, not rounded, so an
 answer can have come up to a second after the written `end`. They are the collector's clock, the
 clock of the machine that runs `ncv`, not the device's. `ncv` checks neither clock, and a
@@ -650,9 +652,9 @@ collector's clock set back during a capture can give an `end` before its `start`
 `! Last configuration change at` line is the router's own clock, so setting it beside these times
 compares two clocks. The lab run scripts' `== HH:MM:SS` log lines are the collector's clock too,
 in local time.
-No lab session has written these times yet: they are checked with fake devices and a clock passed
-in by the test. Older captures have no `captured` and load as before. `ncv diff` does not read
-`SOURCE.json`.
+No recorded run holds these times yet: they are checked with fake devices, with saved SR Linux
+answers, and with a clock passed in by the test. Older captures have no `captured` and load as
+before. `ncv diff` does not read `SOURCE.json`.
 
 The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link
 they are seen on (`interfaces.<link>.neighbors.<router id>`), with Genie's interface,
@@ -753,6 +755,7 @@ make them. Other tests check on every platform that the two checks are turned on
 | BGP neighbor, state, and remote AS | `session-state`, `peer-as` | The VRF is the network instance's name. SR Linux calls the main one `default`, as `ncv` does. |
 | route and protocol | `route-type` of each active IPv4 route | `local` is written `connected` and `ospfv2` is written `ospf`. Every other type keeps SR Linux's own word. |
 | interface status | `oper-state` of each port and each subinterface | Kept as reported. |
+| `enabled`, the admin state | `admin-state` of each port and each subinterface | `enable` is `true` and `disable` is `false`. See below for a subinterface whose port is disabled. |
 | `in_errors` | the port's `in-error-packets` | Nokia's model: "Corresponds to ifInErrors from the IF-MIB". |
 | `crc` | the port's `in-crc-error-frames` | Nokia's model: "Number of receive error events due to FCS/CRC check failure". |
 | running config | the text of `info flat from running` | Unchanged. |
@@ -761,6 +764,26 @@ The two quoted lines are in `srl_nokia-interfaces.yang`, in the 26.7.2 image, an
 on them. In development `in-error-packets` counted one packet, once, on a port whose link had just
 come back, and nothing showed what was wrong with that packet. `in-crc-error-frames` was never
 above 0. The same statistics hold `in-fcs-error-packets`, which `ncv` does not read.
+
+`admin-state` is, in the same model, "The configured, desired state of the interface", and a
+subinterface has one of its own. What the two containers answered in development:
+
+- **`false` on a port** means that the port is disabled. It does not say that somebody shut it: a
+  port that the configuration does not name reads `disable` too.
+- **`true` on a port** means that the port itself is not disabled. When srl1's end of the link was
+  disabled, srl2's port read `enable` and `down`. The model has an `oper-down-reason` for a port,
+  and some of its words name something else an operator can disable, such as `lag-admin-disabled`.
+  `ncv` does not read it. It stays in the raw answer.
+- **A subinterface keeps its own `admin-state` when its port is disabled.** srl1's then read
+  `enable` and `down`, with the reason `port-down`. So did srl2's, whose port had only lost its
+  link. So `enabled` is `null` for a subinterface that reads `enable` under a port that does not,
+  and a `V_OPER` reason for it leaves the admin state out. Name the port in a rule to get it. A
+  subinterface that is disabled itself is `false`, whatever its port reads.
+
+A `V_OPER` reason uses the same words for every collector. For `false` it says that the snapshot
+marks the interface "administratively down or deleted". For SR Linux that means `disable`: `deleted`
+is a state IOS and IOS XE show, and the model gives `admin-state` two words only. An answer with a
+third word fails the capture, and a record with no `admin-state` gives `null`. Neither was seen.
 
 Three things to know when writing an intent for SR Linux:
 
@@ -781,10 +804,6 @@ Three things to know when writing an intent for SR Linux:
 
 - IPv6 routes, OSPFv3, and routes the router lists but does not use. In the lab the management
   subnet was in the table twice, once from Linux and not in use.
-- The admin state and the capture times. A `--testbed` capture stores `enabled` for each interface
-  and, in `SOURCE.json`, when each device was read. This collector stores neither yet, so a
-  `V_OPER` reason for an SR Linux port does not say whether the capture marks it administratively
-  down. SR Linux does report an `admin-state` for every port. It is not mapped.
 - Anything ambiguous in a snapshot is refused: one router id twice on one link, and one active
   prefix twice in one network instance.
 - Not seen on a device: a static route (the word `static` comes from Nokia's model), a second

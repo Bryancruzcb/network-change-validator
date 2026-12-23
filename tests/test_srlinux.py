@@ -19,6 +19,7 @@ import ssl
 import subprocess
 import threading
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from srlinux_answers import DATA, FEATURES, VERSION, devices_file, replay, saved
@@ -487,31 +488,77 @@ def test_a_config_read_that_fails_shows_nothing_the_device_sent(tmp_path, login,
 # --- the mapping, on the saved answers -----------------------------------------------------
 
 
+NOON = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)  # made up
+
+
 @pytest.fixture
 def capture(tmp_path):
-    """Both saved stages through the whole collector, loaded as `ncv diff` loads them."""
+    """Both saved stages through the whole collector, loaded as `ncv diff` loads them. The clock
+    stands still."""
     devices = devices_file(tmp_path, "srl1", "srl2")
     return {
-        stage: load_snapshot(snapshot_srlinux(devices, tmp_path / stage, True, ask=replay(stage)))
+        stage: load_snapshot(
+            snapshot_srlinux(devices, tmp_path / stage, True, ask=replay(stage), clock=lambda: NOON)
+        )
         for stage in ("pre", "post")
     }
 
 
 def test_the_capture_says_where_it_came_from_and_keeps_the_raw_answers(tmp_path, capture):
-    source = json.loads((tmp_path / "pre" / "SOURCE.json").read_text(encoding="utf-8"))
-    assert source == {
+    noon = {"start": "2026-12-24T12:00:00+00:00", "end": "2026-12-24T12:00:00+00:00"}
+    source = {
         "source": "live-srlinux-json-rpc",
         "devices_file": str(tmp_path / "devices.yaml"),
         "devices": ["srl1", "srl2"],
         "features": [*FEATURES, "config"],
         "versions": {"srl1": VERSION, "srl2": VERSION},
+        "captured": {"srl1": noon, "srl2": noon},
     }
+    # Compared as text, so that the order of the keys counts.
+    written = (tmp_path / "pre" / "SOURCE.json").read_text(encoding="utf-8")
+    assert written == json.dumps(source, indent=2) + "\n"
     raw = tmp_path / "pre" / "raw"
     for device in ("srl1", "srl2"):
         for feature in FEATURES:
             kept = json.loads((raw / f"{device}_{feature}.json").read_text(encoding="utf-8"))
             assert kept == saved("pre", device, feature)
         assert (raw / f"{device}_config.txt").read_text(encoding="utf-8") == saved("pre", device, "config")[0]
+
+
+def test_the_clock_is_read_before_a_devices_first_question_and_after_its_last_answer(tmp_path):
+    """So every answer ncv stored for a device came between the two readings. This clock is eight
+    hours behind UTC, steps 30 s at each reading, and stands at the end of a second: the fraction
+    is cut off, not rounded."""
+    events = []
+    first = datetime(2026, 12, 23, 20, 5, 42, 999999, tzinfo=timezone(timedelta(hours=-8)))
+    readings = (first + timedelta(seconds=30 * step) for step in range(9))
+
+    def clock():
+        events.append("clock")
+        return next(readings)
+
+    ask = replay("pre", lambda device, question, reply: events.append(f"{question} {device}"))
+    devices = devices_file(tmp_path, "srl2", "srl1")
+    out = snapshot_srlinux(devices, tmp_path / "out", True, ("interface",), ask, clock)
+    assert events == [
+        event
+        for name in ("srl2", "srl1")
+        for event in ("clock", f"version {name}", f"interface {name}", f"config {name}", "clock")
+    ]
+    captured = json.loads((out / "SOURCE.json").read_text(encoding="utf-8"))["captured"]
+    assert list(captured.items()) == [
+        ("srl2", {"start": "2026-12-24T04:05:42+00:00", "end": "2026-12-24T04:06:12+00:00"}),
+        ("srl1", {"start": "2026-12-24T04:06:42+00:00", "end": "2026-12-24T04:07:12+00:00"}),
+    ]
+
+
+def test_the_capture_times_come_from_the_collectors_own_clock_by_default(tmp_path):
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+    out = snapshot_srlinux(devices_file(tmp_path, "srl1"), tmp_path / "out", True, ask=replay("pre"))
+    captured = json.loads((out / "SOURCE.json").read_text(encoding="utf-8"))["captured"]["srl1"]
+    start, end = (datetime.fromisoformat(captured[name]) for name in ("start", "end"))
+    assert start.utcoffset() == end.utcoffset() == timedelta(0)
+    assert before <= start <= end <= datetime.now(timezone.utc)
 
 
 def test_only_the_named_features_are_asked_for(tmp_path):
@@ -585,16 +632,21 @@ def test_counters_are_numbers_on_a_port_and_null_where_there_are_none(capture):
     """ethernet-1/2 was never enabled and has empty statistics. A subinterface has statistics, and
     no error counter among them."""
     records = capture["pre"]["interface"]["srl1"]["interfaces"]
-    assert records["ethernet-1/1"] == {"oper_status": "up", "in_errors": 0, "crc": 0}
-    assert records["ethernet-1/2"] == {"oper_status": "down", "in_errors": None, "crc": None}
-    assert records["lo0"] == {"oper_status": "up", "in_errors": None, "crc": None}
-    assert records["ethernet-1/1.0"] == {"oper_status": "up", "in_errors": None, "crc": None}
+    up, none = {"oper_status": "up", "enabled": True}, {"in_errors": None, "crc": None}
+    assert records["ethernet-1/1"] == {**up, "in_errors": 0, "crc": 0}
+    assert records["ethernet-1/2"] == {"oper_status": "down", "enabled": False, **none}
+    assert records["lo0"] == {**up, **none}
+    assert records["ethernet-1/1.0"] == {**up, **none}
+    # The order Genie's records have, so the two collectors' files read alike.
+    assert list(records["ethernet-1/1.0"]) == ["oper_status", "enabled", "in_errors", "crc"]
+    assert list(records["ethernet-1/1"]) == ["oper_status", "enabled", "in_errors", "crc"]
 
 
 def test_a_counter_above_zero_is_read_as_a_number():
     """srl2 counted one received packet with an error after its link came back."""
     section = normalize_srlinux("srl2", "interface", saved("restored", "srl2", "interface"))
-    assert section["srl2"]["interfaces"]["ethernet-1/1"] == {"oper_status": "up", "in_errors": 1, "crc": 0}
+    record = section["srl2"]["interfaces"]["ethernet-1/1"]
+    assert record == {"oper_status": "up", "enabled": True, "in_errors": 1, "crc": 0}
 
 
 def test_a_port_the_change_disabled_keeps_its_counters(capture):
@@ -602,7 +654,34 @@ def test_a_port_the_change_disabled_keeps_its_counters(capture):
     V_ERR findings too."""
     for device in ("srl1", "srl2"):
         record = capture["post"]["interface"][device]["interfaces"]["ethernet-1/1"]
-        assert record == {"oper_status": "down", "in_errors": 0, "crc": 0}
+        assert (record["oper_status"], record["in_errors"], record["crc"]) == ("down", 0, 0)
+
+
+def test_the_admin_state_tells_the_port_the_change_disabled_from_the_far_end(capture):
+    """Both ports went down, and srl1's alone was disabled. Its subinterface still reads `enable`,
+    as srl2's does, though an operator's change took it down, so its admin state is unknown."""
+
+    def states(stage, device):
+        records = capture[stage]["interface"][device]["interfaces"]
+        assert set(records) == {
+            f"{name}{end}" for name in ("ethernet-1/1", "lo0", "mgmt0") for end in ("", ".0")
+        } | {"ethernet-1/2"}
+        return {name: record["enabled"] for name, record in records.items()}
+
+    before = {name: name != "ethernet-1/2" for name in states("pre", "srl1")}
+    assert states("pre", "srl1") == states("pre", "srl2") == states("post", "srl2") == before
+    assert states("post", "srl1") == {**before, "ethernet-1/1": False, "ethernet-1/1.0": None}
+    raw = saved("post", "srl1", "interface")[0]["srl_nokia-interfaces:interface"]
+    (sub,) = next(port for port in raw if port["name"] == "ethernet-1/1")["subinterface"]
+    assert (sub["admin-state"], sub["oper-down-reason"]) == ("enable", "port-down")
+
+
+def test_a_port_the_configuration_does_not_name_reads_false(capture):
+    """So false does not say that somebody shut the port, and docs/LIVE.md says so. The saved
+    configuration holds no line for ethernet-1/2. The statements cut from it start with `set / acl`."""
+    assert "ethernet-1/2" not in capture["pre"]["config"]["srl1"]["running"]
+    record = capture["pre"]["interface"]["srl1"]["interfaces"]["ethernet-1/2"]
+    assert (record["oper_status"], record["enabled"]) == ("down", False)
 
 
 @pytest.mark.parametrize("stage", ["pre", "post"])
@@ -739,6 +818,7 @@ def test_a_subinterfaces_own_counter_is_never_read():
     """Made up. The model gives a subinterface an `in-error-packets` on some hardware, and there
     it counts IP errors, which is not what in_errors means."""
     sub = {"name": "ethernet-1/1.0", "oper-state": "up", "statistics": {"in-error-packets": "7"}}
+    state = {"oper_status": "up", "enabled": None}  # neither record gives an admin-state
     port = {
         "name": "ethernet-1/1",
         "oper-state": "up",
@@ -748,9 +828,47 @@ def test_a_subinterfaces_own_counter_is_never_read():
     }
     section = normalize_srlinux("srl1", "interface", [{"srl_nokia-interfaces:interface": [port]}])
     assert section["srl1"]["interfaces"] == {
-        "ethernet-1/1": {"oper_status": "up", "in_errors": 3, "crc": 2},
-        "ethernet-1/1.0": {"oper_status": "up", "in_errors": None, "crc": None},
+        "ethernet-1/1": {**state, "in_errors": 3, "crc": 2},
+        "ethernet-1/1.0": {**state, "in_errors": None, "crc": None},
     }
+
+
+@pytest.mark.parametrize(
+    ("port", "sub", "enabled"),
+    [
+        ("enable", "enable", (True, True)),
+        ("enable", "disable", (True, False)),
+        ("disable", "disable", (False, False)),
+        ("disable", "enable", (False, None)),
+        (None, "enable", (None, None)),
+        (None, "disable", (None, False)),
+        ("enable", None, (True, None)),
+        ("disable", None, (False, None)),
+    ],
+)
+def test_a_subinterfaces_admin_state_is_known_when_it_is_disabled_or_its_port_is_not(port, sub, enabled):
+    """Made-up answers. Two development containers gave the first four pairs of words on
+    2026-12-22. An answer without the word was not seen."""
+
+    def record(name, word, **rest):
+        return {"name": name, "oper-state": "down", **({"admin-state": word} if word else {}), **rest}
+
+    listed = record("ethernet-1/1", port, subinterface=[record("ethernet-1/1.0", sub)])
+    records = normalize_srlinux("srl1", "interface", [{"interface": [listed]}])["srl1"]["interfaces"]
+    assert (records["ethernet-1/1"]["enabled"], records["ethernet-1/1.0"]["enabled"]) == enabled
+
+
+@pytest.mark.parametrize("word", ["up", "Enable", "", True, 1, {}, ["enable"]])
+@pytest.mark.parametrize("where", ["port", "subinterface"])
+def test_an_admin_state_that_is_neither_word_is_refused(where, word):
+    """Made up. Nokia's model gives `enable` and `disable` only. A third read as null would hide
+    that ncv does not know the answer's form."""
+    sub = {"name": "e.0", "admin-state": word if where == "subinterface" else "enable"}
+    port = {"name": "e", "admin-state": word if where == "port" else "enable", "subinterface": [sub]}
+    with pytest.raises(ValueError) as raised:
+        normalize_srlinux("srl1", "interface", [{"interface": [port]}])
+    said = "unsupported SR Linux data: an admin-state is neither enable nor disable"
+    assert str(raised.value) == said
 
 
 UNSUPPORTED = [

@@ -69,6 +69,12 @@ login. Nothing outside the PC can: the ports are open on its loopback address on
 In the Cisco lab a shut port left the far end up. Here the far end goes down as well, so srl2 loses
 its connected route and gives its own `V_OPER`.
 
+The two `V_OPER` reasons should end differently, because each capture holds the port's admin state.
+srl1's port was disabled, so its reason ends "; the post snapshot marks it administratively down or
+deleted". srl2's port only lost its link, so its reason ends "; the post snapshot does not mark it
+administratively down". No recorded run has shown either ending yet. The expect file names findings
+by rule, router, and path, so the script does not check a reason. Read the two in the change report.
+
 The prediction was not written blind: development runs gave these findings first. It may be
 corrected before a recorded run, never after one.
 

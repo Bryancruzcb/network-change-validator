@@ -20,6 +20,7 @@ import re
 import ssl
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from ipaddress import ip_network
 from pathlib import Path
 from types import MappingProxyType
@@ -28,7 +29,7 @@ from typing import Any
 import yaml
 
 from .schema import LEARNED_FEATURES, validate_section
-from .snapshot import snapshot_destination, write_sections
+from .snapshot import capture_times, snapshot_destination, utc_now, write_sections
 
 USER_VARIABLE = "NCV_SRL_USER"
 PASSWORD_VARIABLE = "NCV_SRL_PASS"
@@ -327,20 +328,37 @@ def _routing(instances: Any, tables: Any) -> dict[str, Any]:
     return {"vrfs": vrfs}
 
 
+def _enabled(record: dict[str, Any]) -> bool | None:
+    """A record's own admin-state as the snapshot's `enabled`, or None when it has none. Nokia's
+    model knows these two words, so a third is not read as either."""
+    state = record.get("admin-state")
+    if state not in ("enable", "disable", None):
+        raise _Refused("unsupported SR Linux data: an admin-state is neither enable nor disable")
+    return None if state is None else state == "enable"
+
+
 def _interface(listed: Any) -> dict[str, Any]:
     """Each port, and each subinterface as a name of its own. Counters come from the port only:
     no subinterface leaf means what in_errors or crc means, so those stay null whatever a
-    subinterface's own statistics hold."""
+    subinterface's own statistics hold.
+
+    A subinterface keeps its own admin-state when its port is disabled. It then reads `enable` and
+    `down`, just as it does when the link is lost. So `enabled` is null there: true would make one
+    that an operator's change took down look like one that lost its link."""
     records: dict[str, Any] = {}
     for port in _rows(listed, "interface"):
+        port_enabled = _enabled(port)
         records[_key(port, "name")] = {
             "oper_status": port.get("oper-state"),
+            "enabled": port_enabled,
             "in_errors": _count(_inside(port, "statistics").get("in-error-packets")),
             "crc": _count(_inside(port, "ethernet", "statistics").get("in-crc-error-frames")),
         }
         for sub in _rows(port, "subinterface"):
+            own = _enabled(sub)
             records[_key(sub, "name")] = {
                 "oper_status": sub.get("oper-state"),
+                "enabled": None if own and not port_enabled else own,
                 "in_errors": None,
                 "crc": None,
             }
@@ -390,10 +408,11 @@ def snapshot_srlinux(
     i_am_in_a_lab: bool,
     features: tuple[str, ...] = LEARNED_FEATURES,
     ask: Ask | None = None,
+    clock: Callable[[], datetime] = utc_now,
 ) -> Path:
     """Capture every device in the devices file into `output_dir`, or nothing at all. `ask` stands
     in for the network in tests; without it the questions go over HTTPS with the login in
-    NCV_SRL_USER and NCV_SRL_PASS."""
+    NCV_SRL_USER and NCV_SRL_PASS. `clock` gives the times SOURCE.json holds."""
     if not i_am_in_a_lab:
         raise PermissionError(
             "live snapshot refused: pass --i-am-in-a-lab after pointing the devices file at a lab you own"
@@ -410,8 +429,10 @@ def snapshot_srlinux(
         raw_dir.mkdir()
         sections: dict[str, dict[str, Any]] = {name: {} for name in (*features, "config")}
         versions: dict[str, str] = {}
+        captured: dict[str, dict[str, str]] = {}
         for device in devices:
             step = "read version"
+            start = clock()
             try:
                 versions[device.name] = _version(answers(ask(device, "version"), "version"))
                 for feature in features:
@@ -422,9 +443,12 @@ def snapshot_srlinux(
                         json.dumps(result, indent=2) + "\n", encoding="utf-8"
                     )
                 step = CONFIG_STEP
-                running = _running(answers(ask(device, "config"), "config"))
+                reply = ask(device, "config")
+                end = clock()  # every answer ncv stores for this device came between start and end
+                running = _running(answers(reply, "config"))
                 sections["config"][device.name] = {"running": running}
                 (raw_dir / f"{device.name}_config.txt").write_text(running, encoding="utf-8")
+                captured[device.name] = capture_times(start, end)
             except Exception as exc:
                 detail = _failure_detail(step, exc)
                 raise RuntimeError(f"lab capture failed for {device.name} during {step}: {detail}") from exc
@@ -435,6 +459,7 @@ def snapshot_srlinux(
             "devices": [device.name for device in devices],
             "features": [*features, "config"],
             "versions": versions,
+            "captured": captured,
         }
         (stage / "SOURCE.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return Path(output_dir)

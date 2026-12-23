@@ -4,13 +4,13 @@ import json
 import re
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .normalize import learned_to_mapping, normalize_learn
 from .schema import LEARNED_FEATURES
-from .snapshot import snapshot_destination, write_sections
+from .snapshot import capture_times, snapshot_destination, utc_now, write_sections
 
 FEATURES = LEARNED_FEATURES
 # The prompts of a device that has no configuration yet: NX-OS's POAP, secure-password and
@@ -264,24 +264,12 @@ def connect_for_capture(device: Any) -> None:
     device.connect(log_stdout=False, **connect_arguments(os_name), **refuse_guarded_prompts)
 
 
-def _now() -> datetime:
-    """The collector's own clock."""
-    return datetime.now(timezone.utc)
-
-
-def _utc_text(moment: datetime) -> str:
-    """A moment as SOURCE.json holds it: ISO 8601 in UTC to the whole second, as in
-    `2026-12-24T04:05:42+00:00`. The fraction is cut off, not rounded. The offset is written out
-    because Python 3.10's `fromisoformat` does not read a `Z`."""
-    return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
-
-
 def snapshot_live(
     testbed_path: str,
     output_dir: str,
     i_am_in_a_lab: bool,
     features: tuple[str, ...] = FEATURES,
-    clock: Callable[[], datetime] = _now,
+    clock: Callable[[], datetime] = utc_now,
 ) -> Path:
     if not i_am_in_a_lab:
         raise PermissionError(
@@ -330,7 +318,7 @@ def snapshot_live(
                     raise ValueError(RUNNING_CONFIG_REFUSAL)
                 sections["config"][name] = {"running": running}
                 (raw_dir / f"{name}_config.txt").write_text(running, encoding="utf-8")
-                captured[name] = {"start": _utc_text(start), "end": _utc_text(end)}
+                captured[name] = capture_times(start, end)
             except Exception as exc:
                 detail = failure_detail(operation, exc)
                 raise RuntimeError(f"lab capture failed for {name} during {operation}: {detail}") from exc

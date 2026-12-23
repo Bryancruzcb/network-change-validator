@@ -39,9 +39,10 @@ def reported_status(record: Any) -> str | None:
 
 
 def marked_enabled(record: Any) -> bool | None:
-    """An interface record's admin state, Genie's `enabled`: False when the device's status line
-    calls the interface administratively down or, on IOS and IOS XE, deleted, and True when it does
-    not. None when the record holds no such key, as in every snapshot from before ncv stored it,
-    when it holds null or anything else but true and false, or when it is not an object."""
+    """An interface record's admin state, `enabled`: False when the device marks the interface
+    administratively down or, on IOS and IOS XE, deleted, and True when it does not. docs/LIVE.md
+    says what each collector reads it from, and where one stores null instead. None when the record
+    holds no such key, as in every snapshot from before ncv stored it, when it holds null or
+    anything else but true and false, or when it is not an object."""
     enabled = record.get("enabled") if isinstance(record, dict) else None
     return enabled if isinstance(enabled, bool) else None

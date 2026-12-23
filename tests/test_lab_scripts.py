@@ -3397,17 +3397,18 @@ def _assert_the_sweep_finds(root, name, caveats):
         assert all(pattern.search(line) for line in holding), caveat
 
 
-# Where the repository says that no lab session has shown the two endings of a V_OPER reason that
-# read `enabled`, and that none has written the capture times in SOURCE.json. The next capture of
-# any run makes both sentences in docs/LIVE.md false. The other two wait for a V_OPER from a
-# capture that holds the field.
+# Where the repository says that no recorded run has shown the two endings of a V_OPER reason that
+# read `enabled`, and that none holds the capture times in SOURCE.json. The next recorded run, of
+# either collector, makes both sentences in docs/LIVE.md false. The others wait for a V_OPER from a
+# recorded capture that holds the field.
 NOT_YET_CAPTURED = {
-    "README.md": ["No lab session has shown either ending yet."],
-    "docs/EXPLAIN.md": ["No lab session has shown that yet."],
+    "README.md": ["No recorded run has shown either ending yet."],
+    "docs/EXPLAIN.md": ["No recorded run has shown that yet."],
     "docs/LIVE.md": [
-        "No lab session has run since ncv began to store the field",
-        "No lab session has written these times yet",
+        "No recorded run holds the field yet",
+        "No recorded run holds these times yet",
     ],
+    "scripts/lab/srlinux/README.md": ["No recorded run has shown either ending yet."],
 }
 
 

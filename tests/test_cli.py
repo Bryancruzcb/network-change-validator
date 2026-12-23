@@ -488,3 +488,11 @@ def test_the_command_line_loads_neither_live_path_until_one_is_asked_for():
     code = "import sys, ncv.cli; print([name for name in ('ncv.live', 'ncv.srlinux') if name in sys.modules])"
     loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert (loaded.stdout.strip(), loaded.stderr) == ("[]", "")
+
+
+@pytest.mark.parametrize(("path", "other"), [("ncv.srlinux", "ncv.live"), ("ncv.live", "ncv.srlinux")])
+def test_neither_live_path_loads_the_other(path, other):
+    """What the two share is in ncv.snapshot. A fresh interpreter, for the same reason."""
+    code = f"import sys, {path}; print({other!r} in sys.modules)"
+    loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert (loaded.stdout.strip(), loaded.stderr) == ("False", "")
