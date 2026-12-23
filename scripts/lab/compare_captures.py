@@ -2,8 +2,10 @@
 
 run-ssh-path.sh captures the same routers twice in a row, once through the CML console server
 and once over SSH to their management addresses, and this compares the two. It reads the five
-section files (ospf, bgp, routing, interface, config) as parsed JSON and ignores SOURCE.json
-and raw/, which name the testbed and so differ by design.
+section files (ospf, bgp, routing, interface, config) as parsed JSON and ignores SOURCE.json,
+which names the testbed and holds each device's capture times, and raw/. Both differ by design.
+An interface record's `enabled` is data like any other key, so a capture made before ncv stored
+it differs from a later one in every interface.
 
 Usage: compare_captures.py <snapshot dir> <snapshot dir>
 

@@ -18,6 +18,23 @@ def test_bad_snapshot_has_file_context(tmp_path, payload):
         load_snapshot(tmp_path)
 
 
+@pytest.mark.parametrize("admin", [{"enabled": True}, {"enabled": False}, {"enabled": None}, {}])
+def test_an_interface_record_loads_with_an_admin_state_and_without_one(tmp_path, admin):
+    """Snapshots from before ncv stored `enabled` have no such key."""
+    section = {"r1": {"interfaces": {"Gi1": {"oper_status": "down", **admin, "in_errors": 0, "crc": 0}}}}
+    (tmp_path / "interface.json").write_text(json.dumps(section))
+    assert load_snapshot(tmp_path)["interface"] == section
+
+
+@pytest.mark.parametrize("enabled", ["false", 0, 1, []])
+def test_an_admin_state_that_is_not_true_false_or_null_is_refused(tmp_path, enabled):
+    section = {"r1": {"interfaces": {"Gi1": {"oper_status": "down", "enabled": enabled}}}}
+    (tmp_path / "interface.json").write_text(json.dumps(section))
+    field = re.escape("interface.json.r1.interfaces.Gi1.enabled: expected true, false, or null")
+    with pytest.raises(ValueError, match=field):
+        load_snapshot(tmp_path)
+
+
 @pytest.mark.parametrize("record", [{"remote_as": "65100"}, {"remote_as": True}, {"state": 1}])
 def test_bad_bgp_record_has_file_and_field_context(tmp_path, record):
     (tmp_path / "bgp.json").write_text(json.dumps({"r1": {"neighbors": {"203.0.113.1": record}}}))

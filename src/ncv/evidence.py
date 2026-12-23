@@ -36,3 +36,12 @@ def reported_status(record: Any) -> str | None:
     status is null, blank, or not text, or when the record is not an object."""
     status = record.get("oper_status") if isinstance(record, dict) else None
     return status.strip() if isinstance(status, str) and status.strip() else None
+
+
+def marked_enabled(record: Any) -> bool | None:
+    """An interface record's admin state, Genie's `enabled`: False when the device's status line
+    calls the interface administratively down or, on IOS and IOS XE, deleted, and True when it does
+    not. None when the record holds no such key, as in every snapshot from before ncv stored it,
+    when it holds null or anything else but true and false, or when it is not an object."""
+    enabled = record.get("enabled") if isinstance(record, dict) else None
+    return enabled if isinstance(enabled, bool) else None

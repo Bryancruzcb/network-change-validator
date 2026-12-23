@@ -96,6 +96,8 @@ def validate_section(name: str, section: Any, where: str) -> None:
                 path = f"{loc}.interfaces.{interface}"
                 rec = _object(rec, path)
                 _text_fields(rec, ("oper_status",), path)
+                if rec.get("enabled") is not None and type(rec["enabled"]) is not bool:
+                    raise ValueError(f"{path}.enabled: expected true, false, or null")
                 for counter in ("in_errors", "crc"):
                     value = rec.get(counter)
                     if value is not None and (type(value) is not int or value < 0):

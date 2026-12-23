@@ -1,5 +1,5 @@
 """The readers every rule and note shares: a device's running-config lines, its interface
-records, and an interface record's reported status.
+records, and an interface record's reported status and admin state.
 
 Snapshots here are built in code, so they can hold shapes the loader refuses. Each reader reads
 such a shape as no evidence. No assertion here prints a config line of a published capture.
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from ncv.evidence import interface_records, reported_status, running_lines
+from ncv.evidence import interface_records, marked_enabled, reported_status, running_lines
 from ncv.policy import _config_lines
 
 
@@ -106,3 +106,24 @@ def test_interface_records_are_the_map_as_captured():
 )
 def test_reported_status_is_the_trimmed_text_or_none(record, status):
     assert reported_status(record) == status
+
+
+@pytest.mark.parametrize(
+    "record,enabled",
+    [
+        pytest.param({"oper_status": "up", "enabled": True}, True, id="true"),
+        pytest.param({"oper_status": "down", "enabled": False}, False, id="false"),
+        pytest.param({"enabled": False}, False, id="false with no status"),
+        pytest.param({"enabled": None}, None, id="null"),
+        pytest.param({"oper_status": "down"}, None, id="no enabled key"),
+        pytest.param({"enabled": "false"}, None, id="text"),
+        pytest.param({"enabled": 0}, None, id="the number 0"),
+        pytest.param({"enabled": 1}, None, id="the number 1"),
+        pytest.param({"enabled": [False]}, None, id="a list"),
+        pytest.param(None, None, id="record null"),
+        pytest.param("enabled", None, id="record text"),
+        pytest.param(["enabled"], None, id="record a list"),
+    ],
+)
+def test_marked_enabled_is_the_records_own_true_or_false_or_none(record, enabled):
+    assert marked_enabled(record) is enabled

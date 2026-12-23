@@ -22,6 +22,12 @@ SECTIONS = {
 }
 
 
+CAPTURED = {  # made-up capture times, one pair for each source
+    "console": {"R1": {"start": "2026-12-24T04:05:42+00:00", "end": "2026-12-24T04:06:12+00:00"}},
+    "ssh": {"R1": {"start": "2026-12-24T04:07:03+00:00", "end": "2026-12-24T04:07:31+00:00"}},
+}
+
+
 @pytest.fixture
 def compare(root):
     return _load_script(root, "compare_captures.py")
@@ -31,7 +37,8 @@ def _snapshot(directory, sections=None, source="console"):
     directory.mkdir(parents=True)
     for name, value in (sections or SECTIONS).items():
         (directory / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
-    (directory / "SOURCE.json").write_text(json.dumps({"testbed": source}), encoding="utf-8")
+    provenance = {"testbed": source, "captured": CAPTURED[source]}
+    (directory / "SOURCE.json").write_text(json.dumps(provenance), encoding="utf-8")
     (directory / "raw").mkdir()
     (directory / "raw" / "R1_config.txt").write_text(source, encoding="utf-8")
     return str(directory)
@@ -46,6 +53,22 @@ def test_identical_snapshots_from_two_testbeds_hold_the_same_data(compare, tmp_p
     b = _snapshot(tmp_path / "ssh", source="ssh")
     assert compare.main(["compare_captures.py", a, b]) == 0
     assert capsys.readouterr().out == f"{a} and {b} hold the same data\n"
+
+
+def test_a_capture_from_before_the_admin_state_differs_from_a_later_one_in_every_interface(
+    compare, tmp_path, capsys
+):
+    record = SECTIONS["interface"]["R1"]["interfaces"]["Ethernet0/1"]
+    ports = {"Ethernet0/1": {**record, "enabled": True}, "Ethernet0/3": {**record, "enabled": False}}
+    older = _changed(interface={"R1": {"interfaces": dict.fromkeys(ports, record)}})
+    a = _snapshot(tmp_path / "older", older)
+    b = _snapshot(tmp_path / "later", _changed(interface={"R1": {"interfaces": ports}}))
+    assert compare.main(["compare_captures.py", a, b]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "interface.R1.interfaces.Ethernet0/1.enabled: <missing> != true",
+        "interface.R1.interfaces.Ethernet0/3.enabled: <missing> != false",
+        "2 differences",
+    ]
 
 
 def test_a_changed_leaf_is_printed_with_its_section_and_path(compare, tmp_path, capsys):

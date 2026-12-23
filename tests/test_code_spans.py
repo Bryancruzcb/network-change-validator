@@ -265,12 +265,12 @@ def _twin(finding: Finding) -> Finding:
 
 @pytest.mark.parametrize("value", HOSTILE_VALUES)
 def test_every_wording_evaluate_gives_reads_as_its_twin_of_plain_values(value):
-    """The random reports above hold findings built here by hand. These come from evaluate: all 17
+    """The random reports above hold findings built here by hand. These come from evaluate: all 21
     wordings, each quoting `value`. The table reads as its twin's, and the code spans hold the
     intent id, then each finding's device, path, and the values its reason quotes, in order."""
     intent, post = every_wording(value)
     findings = evaluate(intent, post, post)
-    assert len(findings) == 17
+    assert len(findings) == 21
     nothing = NotChecked((), (), ())
     _, markdown = report_texts(intent.intent_id, findings, nothing)
     quoted = [intent.intent_id]

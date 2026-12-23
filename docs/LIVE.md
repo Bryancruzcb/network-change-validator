@@ -602,6 +602,49 @@ line counts those that no status rule names, and `report.json` gives the same co
 capture. Raw collected data is saved alongside
 normalized JSON and `SOURCE.json` only after successful collection.
 
+An interface record also holds `enabled`, the admin state as Genie reads it from the
+interface's status line: in `show interfaces` on IOS XE and IOS, which share one parser, and in
+`show interface` on NX-OS.
+
+- On IOS XE and IOS, `false` means that the line says `administratively down` or `deleted`, and
+  what Genie's learn returns does not tell the two apart. `true` means only that the line says
+  neither: `Ethernet0/3 is down, line protocol is down` gives `true`.
+- On NX-OS, `false` means that the line says `administratively down`, as the status or as the
+  reason in parentheses. `true` does not mean that nobody shut the port. Genie gives `true` for
+  `Ethernet1/3 is down (XCVR not inserted)` even when the line `admin state is down` follows.
+- `null` means that Genie gave no value, as for an NX-OS port that only `show vrf all interface`
+  lists.
+- The two facts are read apart. On IOS XE `pseudowire1 is up` gives `true` and no status, and
+  `Tunnel0 is administratively down, line protocol is up` gives `false` with the status `up`.
+
+This was read in Genie 26.8's source, and its parsers were run on status lines made up in
+`tests/test_normalize.py`.
+No lab session has run since ncv began to store the field, so no snapshot from a device holds it
+yet. A capture made before that has no `enabled` and loads as before. The policy details in the
+root README say how a `V_OPER` reason reads it.
+
+`SOURCE.json` also says, under `captured`, when each device was read. The times here are made up:
+
+```json
+"captured": {
+  "R1": {"start": "2026-12-24T04:05:42+00:00", "end": "2026-12-24T04:06:12+00:00"},
+  "R2": {"start": "2026-12-24T04:06:42+00:00", "end": "2026-12-24T04:07:12+00:00"}
+}
+```
+
+`start` is read just before `ncv` connects to the device and `end` when its running config has
+come back, so every answer `ncv` stored for that device came between the two readings. Both are
+written in UTC, to the whole second. The fraction of a second is cut off, not rounded, so an
+answer can have come up to a second after the written `end`. They are the collector's clock, the
+clock of the machine that runs `ncv`, not the device's. `ncv` checks neither clock, and a
+collector's clock set back during a capture can give an `end` before its `start`. A router's
+`! Last configuration change at` line is the router's own clock, so setting it beside these times
+compares two clocks. The lab run scripts' `== HH:MM:SS` log lines are the collector's clock too,
+in local time.
+No lab session has written these times yet: they are checked with fake devices and a clock passed
+in by the test. Older captures have no `captured` and load as before. `ncv diff` does not read
+`SOURCE.json`.
+
 The adapter handles a limited set of Genie shapes. OSPF neighbors are keyed by the link
 they are seen on (`interfaces.<link>.neighbors.<router id>`), with Genie's interface,
 virtual link, or sham link name as the key; that shape was prepared from Genie 26.8's Ops

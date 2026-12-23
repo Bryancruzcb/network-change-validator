@@ -197,8 +197,10 @@ def _status_changes(
 
 
 def _v_oper_cells(status_rules: list[tuple[str, str, str]], post: dict[str, Any]) -> list[tuple]:
-    """One (device, name, wanted, status) for each status rule whose post status is not the one it
-    wants. The status is the raw one, or None when it is missing, null, or blank: missing evidence."""
+    """One (device, name, wanted, status, enabled) for each status rule whose post status is not the
+    one it wants. The status is the raw one, or None when it is missing, null, or blank: missing
+    evidence. `enabled` is the record's own true or false. Anything else there is None, 0 and 1
+    included, which Python would look up as false and true."""
     out = []
     for device, name, wanted in status_rules:
         record = (_records(post, device) or {}).get(name)
@@ -206,18 +208,31 @@ def _v_oper_cells(status_rules: list[tuple[str, str, str]], post: dict[str, Any]
         seen = status.strip().lower() if isinstance(status, str) else ""
         if seen == wanted:
             continue
-        out.append((device, name, wanted, status if seen else None))
+        enabled = record.get("enabled") if isinstance(record, dict) else None
+        if enabled is not True and enabled is not False:
+            enabled = None
+        out.append((device, name, wanted, status if seen else None, enabled))
     return out
 
 
-def _v_oper(device: str, name: str, wanted: str, status: str | None) -> tuple[str, str, str]:
+# How a V_OPER reason ends, by the post record's `enabled`. A record that holds none adds nothing.
+ADMIN_STATE = {
+    False: "; the post snapshot marks it administratively down or deleted",
+    True: "; the post snapshot does not mark it administratively down",
+    None: "",
+}
+
+
+def _v_oper(
+    device: str, name: str, wanted: str, status: str | None, enabled: bool | None
+) -> tuple[str, str, str]:
     """(device, path, why) as report.json holds them. The why quotes the raw status."""
     why = (
         f"{name} must be {wanted}, is {status}"
         if status is not None
         else f"{name}: required oper_status evidence missing"
     )
-    return (device, f"interface.{name}.oper_status", why)
+    return (device, f"interface.{name}.oper_status", why + ADMIN_STATE[enabled])
 
 
 def markdown(note: dict[str, Any]) -> list[str]:
@@ -322,12 +337,13 @@ def _side(verb: str, status: str | None, present: bool, snapshot: str) -> str:
 def v_oper_rows(v_oper_cells: list[tuple]) -> list[str]:
     """The rows report.md's findings table gives the V_OPER findings, from `v_oper_cells`."""
     rows = []
-    for device, name, wanted, status in v_oper_cells:
+    for device, name, wanted, status, enabled in v_oper_cells:
         if status is None:
             why = _span(name, "(blank)", cell=True) + _cell(": required oper_status evidence missing")
         else:
             why = f"{_span(name, '(blank)', cell=True)} must be {_span(wanted, '(blank)', cell=True)}, is "
             why += _span(status, "(blank)", cell=True)
+        why += _cell(ADMIN_STATE[enabled])
         path = _span(f"interface.{name}.oper_status", "(blank)", cell=True)
         rows.append(f"| {_cell('V_OPER')} | {_span(device, '(blank name)', cell=True)} | {path} | {why} |")
     return rows

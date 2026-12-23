@@ -1499,7 +1499,10 @@ first published with its intent copied, as step 4 says.
    `summary.txt` is what `link_pcap.py` reads from its `link.pcap`. The last holds once the
    directory is in `regen_summaries.py`'s table (step 3), which a test checks with `--check`.
 8. Write a `SOURCE.md` beside the runs recording the environment, the date, what each run did
-   and showed, and exactly what was removed, as `fixtures/lab-2026-11-21/SOURCE.md` does.
+   and showed, and exactly what was removed, as `fixtures/lab-2026-11-21/SOURCE.md` does. Take
+   the time each device was read from `captured` in each stage's `SOURCE.json` (UTC, by the
+   collector's clock). The time of the change is in the run's log, by the same clock in local
+   time.
 9. Update the places that count or list the runs: the root README's live-lab count and table
    (`tests/test_lab_evidence.py` counts the rows, and `tests/test_artifacts.py` holds them and
    their report links to `LAB_RUNS`), the config counts in `tests/test_lab_scripts.py`, the OSPF

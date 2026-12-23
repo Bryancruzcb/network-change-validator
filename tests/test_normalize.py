@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -309,7 +310,7 @@ def test_routing_uses_source_protocol_not_route_preference():
 def test_interface_missing_counters_remain_unknown():
     data = {"info": {"interfaces": {"Gi1": {"oper_status": "up", "counters": {"in_errors": "0"}}}}}
     rec = normalize_learn("r1", "interface", data)["r1"]["interfaces"]["Gi1"]
-    assert rec == {"oper_status": "up", "in_errors": 0, "crc": None}
+    assert rec == {"oper_status": "up", "enabled": None, "in_errors": 0, "crc": None}
 
 
 def test_interface_accepts_genie_ops_shape():
@@ -324,8 +325,8 @@ def test_interface_accepts_genie_ops_shape():
     }
     interfaces = normalize_learn("r1", "interface", data)["r1"]["interfaces"]
     assert interfaces == {
-        "Ethernet0/1": {"oper_status": "up", "in_errors": 0, "crc": 2},
-        "Ethernet0/3": {"oper_status": "down", "in_errors": None, "crc": None},
+        "Ethernet0/1": {"oper_status": "up", "enabled": True, "in_errors": 0, "crc": 2},
+        "Ethernet0/3": {"oper_status": "down", "enabled": False, "in_errors": None, "crc": None},
     }
 
 
@@ -363,12 +364,12 @@ NXOS_INTERFACES = {
 
 def test_interface_nxos_records_without_a_status_are_kept_as_unknown():
     interfaces = normalize_learn("r3", "interface", NXOS_INTERFACES)["r3"]["interfaces"]
-    unknown = {"oper_status": None, "in_errors": None, "crc": None}
+    unknown = {"oper_status": None, "enabled": None, "in_errors": None, "crc": None}
     assert interfaces == {
-        "Ethernet2/1": {"oper_status": "up", "in_errors": 0, "crc": 0},
+        "Ethernet2/1": {"oper_status": "up", "enabled": True, "in_errors": 0, "crc": 0},
         "Ethernet2/10": unknown,
         "Ethernet2/3": unknown,
-        "Mgmt0": {"oper_status": "up", "in_errors": None, "crc": None},
+        "Mgmt0": {"oper_status": "up", "enabled": True, "in_errors": None, "crc": None},
         "Null0": unknown,
     }
 
@@ -389,7 +390,42 @@ def test_a_records_own_vrf_string_is_not_the_top_level_vrf_summary():
         "vrf": {"NCV": {"interfaces": ["Ethernet0/1"]}},
     }
     interfaces = normalize_learn("r1", "interface", data)["r1"]["interfaces"]
-    assert interfaces == {"Ethernet0/1": {"oper_status": "up", "in_errors": None, "crc": None}}
+    (record,) = interfaces.values()
+    assert record == {"oper_status": "up", "enabled": None, "in_errors": None, "crc": None}
+
+
+DOWN_BY_ADMIN = "is administratively down (Administratively down), line protocol is down"
+
+
+@pytest.mark.parametrize(
+    "os_name,output,status,enabled",
+    [
+        ("iosxe", "Ethernet0/3 is administratively down, line protocol is down", "down", False),
+        ("iosxe", "Ethernet0/3 is deleted, line protocol is down", "down", False),
+        ("iosxe", "Ethernet0/3 is down, line protocol is down", "down", True),
+        ("iosxe", "Ethernet0/3 is up, line protocol is down", "down", True),
+        ("iosxe", "Tunnel0 is administratively down, line protocol is up", "up", False),
+        ("iosxe", "pseudowire1 is up", None, True),
+        ("ios", "GigabitEthernet0/1 is administratively down, line protocol is down", "down", False),
+        ("nxos", "Ethernet1/3 is down (Administratively down)\nadmin state is down", "down", False),
+        ("nxos", f"Vlan23 {DOWN_BY_ADMIN}, autostate enabled", "down", False),
+        ("nxos", "loopback9 is administratively down", None, False),
+        ("nxos", "Ethernet1/3 is down (Link not connected)\nadmin state is up", "down", True),
+        ("nxos", "Ethernet1/3 is down (XCVR not inserted)\nadmin state is down", "down", True),
+    ],
+)
+def test_genies_own_interface_parsers_give_the_admin_state_ncv_stores(os_name, output, status, enabled):
+    """Genie's `show interfaces` parser for IOS XE and IOS, and its `show interface` one for NX-OS,
+    on status lines made up here, not captured. They hold what docs/LIVE.md says `enabled` means:
+    false for administratively down and, on IOS XE, for deleted; true only says that the status line
+    says neither, so an NX-OS port with no transceiver reads true though its `admin state is down`."""
+    parsers = pytest.importorskip(f"genie.libs.parser.{os_name}.show_interface")
+    if os_name == "nxos":
+        learned = parsers.ShowInterface(device=Mock()).cli("show interface", output=output)
+    else:
+        learned = parsers.ShowInterfaces(device=Mock()).cli(output=output)
+    (record,) = normalize_learn("r1", "interface", learned)["r1"]["interfaces"].values()
+    assert (record["oper_status"], record["enabled"]) == (status, enabled)
 
 
 @pytest.mark.parametrize("data", [{"unexpected": {}}, {}])

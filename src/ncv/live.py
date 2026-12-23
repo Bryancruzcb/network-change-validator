@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from contextlib import suppress
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -262,11 +264,24 @@ def connect_for_capture(device: Any) -> None:
     device.connect(log_stdout=False, **connect_arguments(os_name), **refuse_guarded_prompts)
 
 
+def _now() -> datetime:
+    """The collector's own clock."""
+    return datetime.now(timezone.utc)
+
+
+def _utc_text(moment: datetime) -> str:
+    """A moment as SOURCE.json holds it: ISO 8601 in UTC to the whole second, as in
+    `2026-12-24T04:05:42+00:00`. The fraction is cut off, not rounded. The offset is written out
+    because Python 3.10's `fromisoformat` does not read a `Z`."""
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
 def snapshot_live(
     testbed_path: str,
     output_dir: str,
     i_am_in_a_lab: bool,
     features: tuple[str, ...] = FEATURES,
+    clock: Callable[[], datetime] = _now,
 ) -> Path:
     if not i_am_in_a_lab:
         raise PermissionError(
@@ -295,8 +310,10 @@ def snapshot_live(
         sections: dict[str, dict[str, Any]] = {name: {} for name in (*features, "config")}
         raw_dir = stage / "raw"
         raw_dir.mkdir()
+        captured: dict[str, dict[str, str]] = {}
         for name, device in testbed.devices.items():
             operation = "connect"
+            start = clock()
             try:
                 connect_for_capture(device)
                 for feature in features:
@@ -308,10 +325,12 @@ def snapshot_live(
                     )
                 operation = RUNNING_CONFIG_STEP
                 running = device.execute(RUNNING_CONFIG_STEP)
+                end = clock()  # every answer ncv stores for this device came between start and end
                 if not isinstance(running, str) or not running.strip() or running.lstrip().startswith("%"):
                     raise ValueError(RUNNING_CONFIG_REFUSAL)
                 sections["config"][name] = {"running": running}
                 (raw_dir / f"{name}_config.txt").write_text(running, encoding="utf-8")
+                captured[name] = {"start": _utc_text(start), "end": _utc_text(end)}
             except Exception as exc:
                 detail = failure_detail(operation, exc)
                 raise RuntimeError(f"lab capture failed for {name} during {operation}: {detail}") from exc
@@ -324,6 +343,7 @@ def snapshot_live(
             "testbed": testbed_path,
             "devices": list(testbed.devices),
             "features": [*features, "config"],
+            "captured": captured,
         }
         (stage / "SOURCE.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return Path(output_dir)

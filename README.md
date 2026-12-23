@@ -269,7 +269,9 @@ What the interface note cannot see:
   rule that spells the name another way does not name the interface: it is still listed, and
   that rule gives `V_OPER` for missing evidence.
 - An interface shut by an operator and a failed link both read `down`. The note does not say
-  why an interface went down.
+  why an interface went down. A status rule's finding says whether the post snapshot marks the
+  interface administratively down, when the capture holds `enabled` (see the policy details
+  below).
 - A device the intent does not list is not compared.
 - The published captures are IOS XE and IOS only, and they hold `up` and `down` only. What
   other platforms report is not known here.
@@ -458,13 +460,20 @@ before 2026-12-19 (the 2026-12-19 and 2026-12-20 captures store OSPF by interfac
 is the demo fixtures and the 2026-09-18 and 2026-11-20 captures (the 2026-09-12 captures hold no
 BGP, and the 2026-11-21, 2026-12-19, and 2026-12-20 ones store it by VRF).
 
+An interface record holds `oper_status`, `enabled`, `in_errors`, and `crc`. `enabled` is the
+admin state as Genie reads it from the device's status line: `true`, `false`, or `null` when
+Genie gave none ([docs/LIVE.md](docs/LIVE.md) says what each means). Captures made before the
+field was added do not have it. They still load, and their reports read as before.
+
 Copy a validated snapshot without connecting to devices:
 
 ```bash
 python3 -m ncv snapshot --from-dir fixtures/pre --output captures/example
 ```
 
-Copying validates the input and preserves `SOURCE.json` when supplied.
+Copying validates the input and preserves `SOURCE.json` when supplied. A live capture's
+`SOURCE.json` also gives each device's capture start and end, by the collector's clock
+([docs/LIVE.md](docs/LIVE.md)).
 
 Policy details:
 
@@ -489,6 +498,12 @@ Policy details:
   finding. Missing evidence is a finding too: a null or blank status, or no record for the
   interface, fails a rule that wants either state, so a `down` rule does not pass when the
   interface is gone from the post snapshot.
+- When the post record holds `enabled`, a `V_OPER` reason says which case it is. For `false` it
+  ends `; the post snapshot marks it administratively down or deleted`. For `true` it ends
+  `; the post snapshot does not mark it administratively down`. It does not say who shut the
+  interface, or why one that is not marked is down. Without the field the reason ends as
+  before. No rule checks `enabled`, so it never adds or removes a finding.
+  No lab session has shown either ending yet. They are checked on snapshots built in the tests.
 - An interface rule checks what it names. A rule that names `oper_status` and no limit checks
   the status only. A rule that names a limit, even a limit of 0, checks both counters, the
   one it leaves out against 0. A rule that names none of the three checks both counters

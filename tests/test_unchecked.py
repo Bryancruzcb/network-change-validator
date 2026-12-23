@@ -15,6 +15,7 @@ import pytest
 
 from ncv.intent import ConfigRule, Intent, InterfaceRule, load_intent
 from ncv.policy import evaluate
+from ncv.report import report_texts
 from ncv.snapshot import load_snapshot
 from ncv.unchecked import (
     ConfigChange,
@@ -525,6 +526,37 @@ def test_an_unlisted_devices_status_change_is_not_listed():
     result = not_checked(_intent(), pre, post)
     assert result.devices == ("R2",)
     assert result.interfaces == (InterfaceChanges("R1", ()),)
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        pytest.param({"enabled": True}, {"enabled": False}, id="true to false"),
+        pytest.param({"enabled": False}, {"enabled": True}, id="false to true"),
+        pytest.param({"enabled": None}, {"enabled": False}, id="null to false"),
+        pytest.param({}, {"enabled": True}, id="an older pre capture"),
+        pytest.param({"enabled": True}, {}, id="an older post capture"),
+    ],
+)
+def test_an_admin_state_that_changes_alone_changes_no_byte_of_the_report(before, after):
+    """`enabled` differs and oper_status does not, on an interface under a status rule, one under a
+    counters rule, and one no rule names. The report is the one the same pair gives without it."""
+    names = ("Ethernet0/1", "Ethernet0/2", ETH)
+    intent = _intent_with(
+        InterfaceRule("R1", "Ethernet0/1", oper_status="up"), InterfaceRule("R1", "Ethernet0/2", max_crc=0)
+    )
+
+    def side(status, **enabled):
+        record = {"oper_status": status, "in_errors": 0, "crc": 0, **enabled}
+        return _statuses({name: dict(record) for name in names})
+
+    def texts(pre, post):
+        return report_texts("t", evaluate(intent, pre, post), not_checked(intent, pre, post))
+
+    pre, post = side("up", **before), side("up", **after)
+    assert evaluate(intent, pre, post) == []
+    assert _changes(pre, post, intent.interfaces) == ()
+    assert texts(pre, post) == texts(side("up"), side("up"))
 
 
 WITH_R1 = {"R1": {"interfaces": {ETH: {"oper_status": "up"}}}}

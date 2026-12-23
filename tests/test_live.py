@@ -8,6 +8,7 @@ import json
 import re
 import sys
 import threading
+from datetime import datetime, timedelta, timezone
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
@@ -106,6 +107,69 @@ def test_mock_capture_is_complete_and_disables_initialization(tmp_path, fake_lab
     assert snapshot["ospf"]["r1"] == {"interfaces": {"Gi1": {"neighbors": {"10.0.0.2": {"state": "full"}}}}}
     assert json.loads((out / "SOURCE.json").read_text())["devices"] == ["r1"]
     assert len(list((out / "raw").iterdir())) == 5
+
+
+def _recording_device(name, events):
+    """A fake device that puts each call ncv makes to it into `events`."""
+    learned = SimpleNamespace(info={"Gi1": {"oper_status": "down", "enabled": False}})
+    device = Mock(os="iosxe", connections={"cli": {}})
+    device.connect.side_effect = lambda **_: events.append(f"connect {name}")
+    device.learn.side_effect = lambda feature: events.append(f"learn {feature} {name}") or learned
+    device.execute.side_effect = lambda _: events.append(f"config {name}") or f"hostname {name}\n"
+    device.disconnect.side_effect = lambda: events.append(f"disconnect {name}")
+    return device
+
+
+def test_source_json_holds_each_devices_capture_start_and_end_in_utc(tmp_path, fake_lab):
+    """The clock is read just before a device's connect and just after its running config, so what
+    ncv stored for it was read between the two. This clock is eight hours behind UTC, steps 30 s at
+    each reading, and stands at the end of a second: the fraction is cut off, not rounded."""
+    _, load = fake_lab
+    events = []
+    load.return_value.devices = {name: _recording_device(name, events) for name in ("R2", "R1")}
+    first = datetime(2026, 12, 23, 20, 5, 42, 999999, tzinfo=timezone(timedelta(hours=-8)))
+    readings = (first + timedelta(seconds=30 * step) for step in range(9))
+
+    def clock():
+        events.append("clock")
+        return next(readings)
+
+    out = snapshot_live("lab.yaml", str(tmp_path / "out"), True, ("interface",), clock=clock)
+    assert events == [
+        event
+        for name in ("R2", "R1")
+        for event in (
+            "clock",
+            f"connect {name}",
+            f"learn interface {name}",
+            f"config {name}",
+            "clock",
+            f"disconnect {name}",
+        )
+    ]
+    source = {
+        "source": "live-pyats",
+        "testbed": "lab.yaml",
+        "devices": ["R2", "R1"],
+        "features": ["interface", "config"],
+        "captured": {
+            "R2": {"start": "2026-12-24T04:05:42+00:00", "end": "2026-12-24T04:06:12+00:00"},
+            "R1": {"start": "2026-12-24T04:06:42+00:00", "end": "2026-12-24T04:07:12+00:00"},
+        },
+    }
+    # Compared as text, so that the order of the keys counts.
+    assert (out / "SOURCE.json").read_text(encoding="utf-8") == json.dumps(source, indent=2) + "\n"
+    ports = {name: load_snapshot(out)["interface"][name]["interfaces"]["Gi1"] for name in ("R1", "R2")}
+    down = {"oper_status": "down", "enabled": False, "in_errors": None, "crc": None}
+    assert ports == {"R1": down, "R2": down}
+
+
+def test_the_capture_times_come_from_the_collectors_own_clock_by_default(tmp_path, fake_lab):
+    out = snapshot_live("lab.yaml", str(tmp_path / "out"), True)
+    captured = json.loads((out / "SOURCE.json").read_text(encoding="utf-8"))["captured"]
+    assert list(captured) == ["r1"] and list(captured["r1"]) == ["start", "end"]
+    for moment in captured["r1"].values():
+        assert datetime.fromisoformat(moment).utcoffset() == timedelta(0), moment
 
 
 @pytest.mark.parametrize("operation", ["connect", "learn", "execute"])

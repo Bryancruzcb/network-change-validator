@@ -202,7 +202,20 @@ def _case(rng: random.Random, *, raw: bool, wide: bool = False) -> tuple[dict, d
             snap["interface"][device] = {"interfaces": {}}
         for extra in _wide(pre, post, device):
             pre["ospf"][extra] = {}
-    return _intent(rng, devices, pre, post, raw=raw), pre, post
+    intent = _intent(rng, devices, pre, post, raw=raw)
+    _mark_admin_state(random.Random(f"enabled {rng.random()}"), pre, post)
+    return intent, pre, post
+
+
+def _mark_admin_state(rng: random.Random, *snaps: dict[str, Any]) -> None:
+    """Gives some records an `enabled`: true, false, or null. The others hold none, as every record
+    from before ncv stored it. Drawn apart from the rest of the case, and for each record alone, so
+    it also differs between two snapshots whose status is the same."""
+    for snap in snaps:
+        for node in snap["interface"].values():
+            for record in node.get("interfaces", {}).values():
+                if rng.random() < 0.8:
+                    record["enabled"] = rng.choice([True, True, False, False, None])
 
 
 def _intent(rng: random.Random, devices: list[str], pre: dict, post: dict, *, raw: bool) -> dict[str, Any]:
@@ -304,6 +317,9 @@ SHAPES = {
     "interface listed": 100,
     "no record on one side": 100,
     "V_OPER": 100,
+    "V_OPER on a record marked administratively down": 100,
+    "V_OPER on a record not marked administratively down": 100,
+    "V_OPER on a record that holds no admin state": 100,
     "counters rule on a listed interface": 100,
     "no status on either side": 100,
     "not compared on one side only": 100,
@@ -333,6 +349,11 @@ def _shapes(note: dict[str, Any], v_oper: list) -> set[str]:
         "interface listed": bool(listed),
         "no record on one side": any(not (change["in_pre"] and change["in_post"]) for change in listed),
         "V_OPER": bool(v_oper),
+        "V_OPER on a record marked administratively down": any(" marks it " in row[2] for row in v_oper),
+        "V_OPER on a record not marked administratively down": any(
+            " not mark it " in row[2] for row in v_oper
+        ),
+        "V_OPER on a record that holds no admin state": any("; the post " not in row[2] for row in v_oper),
         "counters rule on a listed interface": any(change["counters_rule"] for change in listed),
         "no status on either side": any(note["interface_status_unreported"].values()),
         "not compared on one side only": any(sides["in_pre"] != sides["in_post"] for sides in gone),
@@ -387,6 +408,28 @@ def _assert_every_name_is_accounted_for(intent: dict[str, Any], pre: dict, post:
 def test_the_second_reading_leaves_out_the_size_line_only_with_ascii_digits(line, left_out):
     """Its own copy of the rule, written apart from ncv's: IOS writes the size in ASCII digits."""
     assert second._left_out(line) is left_out
+
+
+@pytest.mark.parametrize(
+    ("held", "enabled", "ending"),
+    [
+        ({"enabled": False}, False, "; the post snapshot marks it administratively down or deleted"),
+        ({"enabled": True}, True, "; the post snapshot does not mark it administratively down"),
+        ({"enabled": None}, None, ""),
+        ({}, None, ""),
+        ({"enabled": 0}, None, ""),
+        ({"enabled": 1}, None, ""),
+        ({"enabled": "false"}, None, ""),
+        ({"enabled": []}, None, ""),
+    ],
+)
+def test_the_second_reading_takes_only_true_and_false_as_an_admin_state(held, enabled, ending):
+    """Its own copy of the rule, written apart from ncv's. The random snapshots cannot show it,
+    since the loader refuses the last four."""
+    post = {"interface": {"R1": {"interfaces": {"Ethernet0/3": {"oper_status": "down", **held}}}}}
+    (cell,) = second._v_oper_cells([("R1", "Ethernet0/3", "up")], post)
+    assert cell[:4] == ("R1", "Ethernet0/3", "up", "down") and cell[4] is enabled
+    assert second._v_oper(*cell)[2] == "Ethernet0/3 must be up, is down" + ending
 
 
 def test_the_second_reading_imports_nothing_from_ncv_and_reads_ncvs_sections():

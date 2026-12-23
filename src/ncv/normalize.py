@@ -236,6 +236,7 @@ def _ifaces(data: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"invalid counters for interface {name}")
         out[str(name)] = {
             "oper_status": rec.get("oper_status"),
+            "enabled": rec.get("enabled"),  # the admin state; read by evidence.marked_enabled
             "in_errors": _counter(counters, "in_errors", "in_error"),
             "crc": _counter(counters, "crc", "in_crc_errors"),
         }

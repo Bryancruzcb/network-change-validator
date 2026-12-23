@@ -837,14 +837,23 @@ def test_sanitizer_refuses_a_certificate_with_no_quit(root, tmp_path, capsys, co
 
 
 def _capture(run, stages):
-    """A run directory as a capture leaves it: each stage with the six section files, its
-    running configs holding SYNTHETIC, and a raw/ the sanitizer leaves behind."""
-    sections = ("SOURCE.json", "bgp.json", "interface.json", "ospf.json", "routing.json")
+    """A run directory as a capture leaves it: each stage with its six files, its running configs
+    holding SYNTHETIC, and a raw/ the sanitizer leaves behind. SOURCE.json holds made-up capture
+    times, and interface.json a record with an admin state."""
+    port = {"oper_status": "down", "enabled": False, "in_errors": 0, "crc": 0}
+    times = {"start": "2026-12-24T04:05:42+00:00", "end": "2026-12-24T04:06:12+00:00"}
+    sections = {
+        "SOURCE.json": {"captured": {"R1": times}},
+        "bgp.json": {},
+        "interface.json": {"R1": {"interfaces": {"Ethernet0/3": port}}},
+        "ospf.json": {},
+        "routing.json": {},
+    }
     for stage in stages:
         (run / stage / "raw").mkdir(parents=True)
         (run / stage / "raw" / "R1_config.txt").write_text(SYNTHETIC, encoding="utf-8")
-        for name in sections:
-            (run / stage / name).write_text(json.dumps({"stage": stage}), encoding="utf-8")
+        for name, data in sections.items():
+            (run / stage / name).write_text(json.dumps({"stage": stage, **data}), encoding="utf-8")
         config = {name: {"running": SYNTHETIC} for name in ("R1", "R2")}
         (run / stage / "config.json").write_text(json.dumps(config), encoding="utf-8")
     return run
@@ -866,7 +875,8 @@ def test_sanitizer_copies_each_stage_directory_the_run_holds(root, tmp_path, cap
         assert sorted(child.name for child in (dst / stage).iterdir()) == sorted(sanitizer.SECTIONS)
         config = json.loads((dst / stage / "config.json").read_text(encoding="utf-8"))
         assert config == {name: {"running": EXPECTED} for name in ("R1", "R2")}
-        assert (dst / stage / "ospf.json").read_bytes() == (run / stage / "ospf.json").read_bytes()
+        for name in sorted(set(sanitizer.SECTIONS) - {"config.json"}):
+            assert (dst / stage / name).read_bytes() == (run / stage / name).read_bytes(), name
     # A change run reports in run order, as it always did.
     assert capsys.readouterr().out.splitlines() == [
         f"{stage}/{name}: 6 secret lines replaced, 2 certificate lines removed"
@@ -2443,7 +2453,15 @@ def _genie_routes(table):
 
 
 def _port(status):
-    return {"oper_status": status, "enabled": True, "counters": {"in_errors": 0, "in_crc_errors": 0}}
+    """One port's record as Genie shapes it, `up` or shut by an operator. A shut port reads `down`,
+    as R1 Ethernet0/3 does in the published 2026-12-20 post capture. That its `enabled` is false is
+    what Genie's own parser gives for a made-up status line (tests/test_normalize.py). No published
+    capture holds that field."""
+    return {
+        "oper_status": status,
+        "enabled": status == "up",
+        "counters": {"in_errors": 0, "in_crc_errors": 0},
+    }
 
 
 def _write_r3_snapshot(path, platform, interface, linked=True, r3_connected=None):
@@ -2466,7 +2484,7 @@ def _write_r3_snapshot(path, platform, interface, linked=True, r3_connected=None
     if linked:
         r1_routes.update({"10.1.3.0/24": "connected", "3.3.3.3/32": "ospf", "172.16.3.0/24": "bgp"})
         r3_routes.update({"1.1.1.0/24": "ospf", "10.10.10.0/24": "bgp"})
-    r1_ports = {"Ethernet0/1": _port("up"), "Ethernet0/3": _port("up" if linked else "administratively down")}
+    r1_ports = {"Ethernet0/1": _port("up"), "Ethernet0/3": _port("up" if linked else "down")}
     r3_ports = {interface: _port("up"), **form["more_interfaces"]}
     learned = {
         "R1": {"ospf": r1_ospf, "bgp": r1_bgp, "routing": r1_routes, "interface": r1_ports},
@@ -2512,7 +2530,11 @@ def test_second_platform_run_prediction_on_synthetic_snapshots(root, tmp_path, p
     assert _bgp_diff(root, tmp_path, pre, post, "change", intent) == (1, expected)
     report = json.loads((tmp_path / "report-change" / "report.json").read_text(encoding="utf-8"))
     after = {(f["device"], f["path"]): f["after"] for f in report["findings"]}
-    assert after[("R1", NEXT_V_OPER[2])] == "administratively down"
+    assert after[("R1", NEXT_V_OPER[2])] == "down"
+    (why,) = (f["why"] for f in report["findings"] if f["policy_id"] == "V_OPER")
+    assert why == (
+        "Ethernet0/3 must be up, is down; the post snapshot marks it administratively down or deleted"
+    )
     assert after[("R1", "ospf.interfaces.Ethernet0/3.neighbors.3.3.3.3")] is None
     assert after[("R3", f"ospf.interfaces.{interface}.neighbors.1.1.1.1")] is None
     assert after[("R3", "bgp.vrfs.default.neighbors.10.1.3.1")] == {
@@ -2522,8 +2544,13 @@ def test_second_platform_run_prediction_on_synthetic_snapshots(root, tmp_path, p
     assert _bgp_diff(root, tmp_path, pre, restored, "restored", intent) == (0, [])
     if platform == "nxosv9000":  # the records with no status are kept, as unknown
         captured = json.loads((pre / "interface.json").read_text(encoding="utf-8"))["R3"]["interfaces"]
-        assert captured["Ethernet1/2"] == {"oper_status": None, "in_errors": None, "crc": None}
-        assert captured["Ethernet1/1"] == {"oper_status": "up", "in_errors": 0, "crc": 0}
+        assert captured["Ethernet1/2"] == {
+            "oper_status": None,
+            "enabled": None,
+            "in_errors": None,
+            "crc": None,
+        }
+        assert captured["Ethernet1/1"] == {"oper_status": "up", "enabled": True, "in_errors": 0, "crc": 0}
 
 
 # Each next-run prediction in scripts/lab with an OSPF line, with the recorded prediction it
@@ -3244,9 +3271,33 @@ def test_the_sweep_finds_each_caveat_the_next_second_platform_run_makes_false(ro
     case. A caveat reworded
     past the phrase list fails here. When a run is published and a caveat is rewritten, its
     entry here goes with it."""
+    _assert_the_sweep_finds(root, name, REPLAY_ONLY_CAVEATS[name])
+
+
+def _assert_the_sweep_finds(root, name, caveats):
     pattern = re.compile("|".join(_sweep_phrases(root)), re.IGNORECASE)
     lines = (root / name).read_text(encoding="utf-8").splitlines()
-    for caveat in REPLAY_ONLY_CAVEATS[name]:
+    for caveat in caveats:
         holding = [line for line in lines if caveat in line]
         assert holding, caveat
         assert all(pattern.search(line) for line in holding), caveat
+
+
+# Where the repository says that no lab session has shown the two endings of a V_OPER reason that
+# read `enabled`, and that none has written the capture times in SOURCE.json. The next capture of
+# any run makes both sentences in docs/LIVE.md false. The other two wait for a V_OPER from a
+# capture that holds the field.
+NOT_YET_CAPTURED = {
+    "README.md": ["No lab session has shown either ending yet."],
+    "docs/EXPLAIN.md": ["No lab session has shown that yet."],
+    "docs/LIVE.md": [
+        "No lab session has run since ncv began to store the field",
+        "No lab session has written these times yet",
+    ],
+}
+
+
+@pytest.mark.parametrize("name", sorted(NOT_YET_CAPTURED))
+def test_the_sweep_finds_each_sentence_that_waits_for_the_admin_state_or_the_capture_times(root, name):
+    """The same check for the two facts a capture began to hold after the 2026-12-20 run."""
+    _assert_the_sweep_finds(root, name, NOT_YET_CAPTURED[name])

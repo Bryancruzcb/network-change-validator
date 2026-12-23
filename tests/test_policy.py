@@ -243,6 +243,74 @@ def test_a_rule_that_names_no_status_gives_no_v_oper_for_a_down_interface():
     assert evaluate(_status_intent(None), _status("up"), _status("down")) == []
 
 
+# How a V_OPER reason ends when the post record holds `enabled`, the admin state Genie read. The
+# records are built here: no published capture holds the field.
+MARKED_DOWN = "; the post snapshot marks it administratively down or deleted"
+NOT_MARKED_DOWN = "; the post snapshot does not mark it administratively down"
+
+
+def _admin(status, *enabled, **counters):
+    """One interface on r1 with that oper_status, holding `enabled` only when one is given."""
+    record = {"oper_status": status, "in_errors": 0, "crc": 0, **counters}
+    return _iface_snap({**record, "enabled": enabled[0]} if enabled else record)
+
+
+def _all_but_the_reason(finding):
+    names = {field.name for field in dataclasses.fields(finding)} | {"path"}
+    return {name: getattr(finding, name) for name in names - {"why", "why_parts"}}
+
+
+@pytest.mark.parametrize("enabled", [True, False, None])
+@pytest.mark.parametrize("wanted", ["up", "down"])
+def test_a_met_status_rule_gives_no_finding_whatever_the_admin_state_says(wanted, enabled):
+    """No rule checks `enabled`. An interface can be `up` and marked administratively down: Genie
+    reads that from an IOS XE tunnel's line."""
+    assert evaluate(_status_intent(wanted), _admin(wanted), _admin(wanted, enabled)) == []
+
+
+@pytest.mark.parametrize("enabled,ending", [(False, MARKED_DOWN), (True, NOT_MARKED_DOWN), (None, "")])
+@pytest.mark.parametrize("wanted,status", [("up", "down"), ("down", "up"), ("up", None), ("down", " ")])
+def test_the_admin_state_changes_the_end_of_a_status_reason_and_nothing_else(wanted, status, enabled, ending):
+    (without,) = evaluate(_status_intent(wanted), _admin(wanted), _admin(status))
+    (finding,) = evaluate(_status_intent(wanted), _admin(wanted), _admin(status, enabled))
+    assert finding.why == without.why + ending
+    assert _all_but_the_reason(finding) == _all_but_the_reason(without)
+
+
+def test_the_ending_follows_the_post_record_and_not_the_pre_one():
+    intent = _status_intent("up")
+    whys = [
+        finding.why
+        for pre, post in [
+            (_admin("up", True), _admin("down", False)),
+            (_admin("up", False), _admin("down", True)),
+            (_admin("up", False), _admin("down")),
+        ]
+        for finding in evaluate(intent, pre, post)
+    ]
+    wrong = f"{IFACE} must be up, is down"
+    assert whys == [wrong + MARKED_DOWN, wrong + NOT_MARKED_DOWN, wrong]
+
+
+@pytest.mark.parametrize("enabled", [True, False, None])
+def test_the_admin_state_leaves_a_counters_finding_as_it_was(enabled):
+    """A rule with a limit and a status, on an interface over the limit and down."""
+    intent = _status_intent("up", max_crc=0)
+    errors, _ = evaluate(intent, _admin("up"), _admin("down", crc=3))
+    marked, oper = evaluate(intent, _admin("up", True), _admin("down", enabled, crc=3))
+    assert (errors.policy_id, oper.policy_id) == ("V_ERR", "V_OPER")
+    assert marked == errors and marked.why_parts == errors.why_parts
+
+
+def test_the_readme_quotes_each_ending_as_a_reason_gives_it(root):
+    """The README's policy details quote both endings, each in one code span."""
+    readme = " ".join((root / "README.md").read_text(encoding="utf-8").split())
+    for enabled in (False, True):
+        (finding,) = evaluate(_status_intent("up"), _admin("up"), _admin("down", enabled))
+        ending = finding.why.removeprefix(f"{IFACE} must be up, is down")
+        assert ending.startswith("; ") and f"`{ending}`" in readme, ending
+
+
 def test_a_status_only_rule_checks_no_counters():
     """IOS XE reports no error counters for a subinterface, so a status-only rule must pass on
     null counters, and fail on the status alone."""
@@ -944,6 +1012,28 @@ WORDING_CASES = [
         (WORDING_IFACE,),
         id="status-missing",
     ),
+    *(
+        pytest.param(
+            _wording_intent(interfaces=(InterfaceRule("r1", WORDING_IFACE, oper_status="up"),)),
+            _wording_iface({"oper_status": status, "enabled": enabled}),
+            why + ending,
+            values,
+            id=f"{case}-{marked}",
+        )
+        for case, status, why, values in (
+            ("status", "down", f"{WORDING_IFACE} must be up, is down", (WORDING_IFACE, "up", "down")),
+            (
+                "status-missing",
+                None,
+                f"{WORDING_IFACE}: required oper_status evidence missing",
+                (WORDING_IFACE,),
+            ),
+        )
+        for marked, enabled, ending in (
+            ("marked-down", False, "; the post snapshot marks it administratively down or deleted"),
+            ("not-marked-down", True, "; the post snapshot does not mark it administratively down"),
+        )
+    ),
     pytest.param(
         _wording_intent(must_include=(ConfigRule("r1", (WORDING_LINE,)),)),
         _wording_iface({}),
@@ -968,8 +1058,8 @@ WORDING_CASES = [
 ]
 
 
-def test_the_wording_cases_cover_seventeen_wordings():
-    assert len(WORDING_CASES) == len({case.id for case in WORDING_CASES}) == 17
+def test_the_wording_cases_cover_twenty_one_wordings():
+    assert len(WORDING_CASES) == len({case.id for case in WORDING_CASES}) == 21
 
 
 # ncv's own words in a reason, every piece of them. Anything else in a reason is a value it read.
@@ -997,6 +1087,8 @@ WORDINGS = {
     " must be ",
     ", is ",
     ": required oper_status evidence missing",
+    "; the post snapshot marks it administratively down or deleted",
+    "; the post snapshot does not mark it administratively down",
     "running-config evidence missing; config rules cannot be checked",
     "required line missing: ",
     "forbidden line present: ",
@@ -1057,17 +1149,24 @@ HOSTILE_VALUES = [
 
 
 def every_wording(value):
-    """An intent and a post snapshot that reach all 17 wordings, with `value` in each place a
+    """An intent and a post snapshot that reach all 21 wordings, with `value` in each place a
     reason quotes text: the neighbor, the link, the vrf, the prefix, the route's protocol, the
     interface, its status, and the config line. r1 holds the current shapes and r2 the flat ones
-    with no running-config. The intent's third device is in no snapshot. The forbidden line is
-    r1's one config line as ncv reads it, so it is found whatever spaces the value holds."""
+    with no running-config. r3 to r6 hold one interface each, with an admin state: a wrong status
+    on r3 and r4, none on r5 and r6. The intent's last device is in no snapshot. The forbidden line
+    is r1's one config line as ncv reads it, so it is found whatever spaces the value holds."""
     link, vrf = value or "e", value or "d"
     running = f"hostname {value}"
+    marked = {
+        "r3": {"oper_status": f"x{value}", "enabled": False},
+        "r4": {"oper_status": f"x{value}", "enabled": True},
+        "r5": {"enabled": False},
+        "r6": {"enabled": True},
+    }
     intent = Intent(
         value,
         1,
-        ("r1", "r2", "gone"),
+        ("r1", "r2", *marked, "gone"),
         adjacencies=(
             Adjacency("r1", "ospf", value),
             Adjacency("r1", "ospf", value, interface=link),
@@ -1083,6 +1182,7 @@ def every_wording(value):
             InterfaceRule("r2", value, max_crc=1),
             InterfaceRule("r1", value, oper_status="up"),
             InterfaceRule("r2", value, oper_status="up"),
+            *(InterfaceRule(device, value, oper_status="up") for device in marked),
         ),
         must_include=(ConfigRule("r1", (f"ntp {value}",)), ConfigRule("r2", (value,))),
         must_absent=(ConfigRule("r1", (running.splitlines()[0].strip(),)),),
@@ -1100,6 +1200,7 @@ def every_wording(value):
         "interface": {
             "r1": {"interfaces": {value: {"in_errors": 2, "crc": 2, "oper_status": f"x{value}"}}},
             "r2": {"interfaces": {value: {}}},
+            **{device: {"interfaces": {value: record}} for device, record in marked.items()},
         },
         "config": {"r1": {"running": running}},
     }
@@ -1115,13 +1216,13 @@ def _shape(finding):
 def test_no_value_an_intent_or_a_snapshot_holds_makes_evaluate_refuse_a_reason(value):
     """A finding refuses parts it could not write safely, and a refusal inside evaluate would stop
     `ncv diff` with no report. So every wording is built here with text a check could trip on, and
-    each one still gives its finding: the same 17 wordings, with the values exactly as read."""
+    each one still gives its finding: the same 21 wordings, with the values exactly as read."""
     plain = [(case.values[0], case.values[1]) for case in WORDING_CASES]
     wordings = {_shape(f) for plain_intent, snap in plain for f in evaluate(plain_intent, snap, snap)}
-    assert len(wordings) == 17
+    assert len(wordings) == 21
     intent, post = every_wording(value)
     findings = evaluate(intent, post, post)
-    assert len(findings) == 17 and {_shape(f) for f in findings} == wordings
+    assert len(findings) == 21 and {_shape(f) for f in findings} == wordings
     link, vrf = value or "e", value or "d"
     read = {value, link, vrf, "r1", "ospf", "up", f"x{value}", f"ntp {value}", "1", "2", "7"}
     read |= set(intent.must_absent[0].lines)

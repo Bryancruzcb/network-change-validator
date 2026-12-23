@@ -4,7 +4,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any, Literal, get_args
 
-from .evidence import interface_records, reported_status, running_lines
+from .evidence import interface_records, marked_enabled, reported_status, running_lines
 from .intent import Adjacency, Intent
 
 # The policies, in the order evaluate checks them and a report counts them.
@@ -398,6 +398,18 @@ def _errors(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[F
     return out
 
 
+def _admin_state(record: dict[str, Any]) -> tuple[Part, ...]:
+    """How a V_OPER reason ends when the post record holds the admin state, and nothing when it does
+    not. A finding says it and no rule checks it. The words say what the snapshot holds, not who
+    shut the interface or why it is down."""
+    enabled = marked_enabled(record)
+    if enabled is None:
+        return ()
+    if enabled:
+        return _say("; the post snapshot does not mark it administratively down")
+    return _say("; the post snapshot marks it administratively down or deleted")
+
+
 def _oper_status(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> list[Finding]:
     """Each rule that names oper_status wants the post record in that state, case and spaces
     ignored. A status that is null, blank, or absent, or no record at all, is missing evidence,
@@ -416,7 +428,7 @@ def _oper_status(intent: Intent, pre: dict[str, Any], post: dict[str, Any]) -> l
             _say("{} must be {}, is {}", rule.name, rule.oper_status, after)
             if captured
             else _say("{}: required oper_status evidence missing", rule.name)
-        )
+        ) + _admin_state(record)
         out.append(
             Finding(
                 policy_id="V_OPER",
