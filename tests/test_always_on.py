@@ -140,12 +140,15 @@ def test_the_intent_asks_for_what_the_capture_shows_and_for_nothing_it_does_not(
     assert said == f"{tmp_path / 'intent.yaml'}: 3 neighbor, 4 route, and 2 interface rules\n"
 
 
-def test_the_intent_keeps_forty_routes_of_a_device_and_says_how_many_it_left_out(root, capsys, tmp_path):
+def test_the_intent_keeps_forty_routes_of_each_device_and_says_how_many_it_left_out(root, capsys, tmp_path):
+    """Forty for each device, not forty in all: the second device here would get none."""
     routes = {f"10.0.{n}.0/24": {"protocol": "static"} for n in range(43)}
-    snapshot = _snapshot(tmp_path / "first", routing={"N9K": {"vrfs": {"default": {"routes": routes}}}})
+    devices = {name: {"vrfs": {"default": {"routes": routes}}} for name in ("N9K", "XE")}
+    snapshot = _snapshot(tmp_path / "first", routing=devices)
     _, intent, said = _written_intent(root, capsys, snapshot, tmp_path / "intent.yaml")
-    assert len(intent.routes) == 40 and not intent.adjacencies and not intent.interfaces
-    assert said.endswith(": 0 neighbor, 40 route, and 0 interface rules (3 more routes left out)\n")
+    assert [sum(route.device == name for route in intent.routes) for name in ("N9K", "XE")] == [40, 40]
+    assert not intent.adjacencies and not intent.interfaces
+    assert said.endswith(": 0 neighbor, 80 route, and 0 interface rules (6 more routes left out)\n")
 
 
 def test_a_capture_with_nothing_steady_still_gives_an_intent_ncv_loads(root, capsys, tmp_path):
@@ -295,6 +298,19 @@ def test_a_feature_that_fails_is_named_with_its_reason_and_kept_and_the_rest_goe
     assert "a line the device printed" not in "\n".join(said)
 
 
+def test_an_error_of_another_kind_while_ncv_reads_the_data_is_named_by_its_type(raw, monkeypatch):
+    """Only a ValueError is ncv's own reason. Nothing is known of another error's text, so it is not
+    printed. No data is known to raise one, so here ncv's reader is replaced by one that does."""
+
+    def broken(*_):
+        raise TypeError("a line the device printed")
+
+    monkeypatch.setattr("ncv.normalize.normalize_learn", broken)
+    code, said, kept = raw.run("routing")
+    assert (code, said[0]) == (1, "r1 routing: ncv cannot capture it: TypeError (1 command kept)")
+    assert "r1_routing.json" in kept  # Genie's data is kept all the same
+
+
 def test_a_command_the_device_refuses_is_kept_with_what_it_said(raw):
     """In the shape of Unicon 26.8's error for one: an error inside an error, the answer its last text."""
     inner = RuntimeError("patterns matched", ["^%"], f"show x\r\n% Permission denied for {raw.user}\r\n")
@@ -362,20 +378,42 @@ def test_what_is_kept_holds_no_login_value_and_no_secret_the_sanitizer_knows(raw
     }
 
 
-def test_a_login_value_the_mask_cannot_take_out_keeps_nothing_at_all(raw, monkeypatch):
-    """A value that is part of the mask itself is still there after masking."""
+@pytest.mark.parametrize("file", ["r1_interface.txt", "r1_routing.json"])
+def test_a_login_value_the_mask_cannot_take_out_keeps_nothing_at_all(raw, monkeypatch, file):
+    """A value that is part of the mask itself is still there after masking, in an answer and in
+    Genie's data alike."""
     monkeypatch.setenv("NCV_CML_PASS", "hidden")
-    code, said, kept = raw.run(answers={"show made-up interface": f"I am {raw.user}"})
+    route = {"source_protocol": "static", "by": raw.user}
+    routes = {"vrf": {"default": {"address_family": {"ipv4": {"routes": {"10.0.0.0/8": route}}}}}}
+    in_an_answer = {"answers": {"show made-up interface": f"I am {raw.user}"}}
+    in_the_data = {"learned": {"routing": SimpleNamespace(info=routes)}}
+    code, said, kept = raw.run(**(in_the_data if file.endswith(".json") else in_an_answer))
     assert (code, kept) == (1, {}) and not raw.out.exists()
-    assert said[-1] == (
-        "raw_learn.py: nothing kept: a login value was still in the masked text of r1_interface.txt"
-    )
+    assert said[-1] == f"raw_learn.py: nothing kept: a login value was still in the masked text of {file}"
     assert not any(line.startswith("features:") for line in said)
 
 
 def test_a_login_value_that_is_a_word_of_the_files_first_line_still_lets_them_be_kept(raw, monkeypatch):
     monkeypatch.setenv("NCV_CML_PASS", "secrets")
     assert raw.run()[0] == 0
+
+
+def test_a_login_value_that_is_a_word_of_a_command_is_hidden_there_and_the_files_are_kept(raw, monkeypatch):
+    """The command is text of the file as the answer is. Left as it was, the check for a value that
+    is still there would find it, and nothing would be kept."""
+    monkeypatch.setenv("NCV_CML_PASS", "running")
+    code, said, kept = raw.run()
+    assert (code, said[-1]) == (0, "features: interface,routing")
+    assert kept["r1_config.txt"].endswith(f"===== show <hidden>-config\n{CONFIG}")
+
+
+def test_ncvs_own_reason_is_masked_too_since_it_can_hold_a_name_the_device_gave(raw):
+    """Here a VRF is named as the login's user is, and ncv's reason for refusing its record names it."""
+    odd = SimpleNamespace(info={"vrf": {raw.user: "not a record"}})
+    code, said, kept = raw.run("routing,interface", learned={"routing": odd})
+    assert code == 0
+    assert said[0] == "r1 routing: ncv cannot capture it: invalid routing VRF <hidden> (1 command kept)"
+    assert raw.user not in "\n".join([*said, *kept.values()])
 
 
 def test_a_certificate_cut_short_in_an_answer_is_left_out_and_the_rest_is_kept(raw):
@@ -474,7 +512,9 @@ def test_the_run_sets_what_the_helpers_read_before_it_calls_them(root):
 # scripts/lab/run-always-on.sh, run. $NCV_PYTHON is the stand-in below: what would reach a device logs
 # its call, and what needs none runs for real. raw_learn.py prints $T_RAW and exits with
 # $T_CODES/raw_learn; the nth `ncv snapshot` copies $T_CAPTURES/<stage>, or exits with
-# $T_CODES/snapshot-<n>. With T_LEAK set, raw_learn.py prints the password too.
+# $T_CODES/snapshot-<n>. With T_LEAK set, raw_learn.py prints the password too. intent_from_snapshot.py
+# exits with $T_CODES/intent when that is there. With T_CTRL_C set, keep_transcripts.py is sent a Ctrl-C
+# as it starts, and so is the script's shell, as a second Ctrl-C from the keyboard would be.
 
 STAND_IN = """#!/usr/bin/env bash
 code() { [ ! -f "$T_CODES/$1" ] || exit "$(cat "$T_CODES/$1")"; }
@@ -494,7 +534,10 @@ case $tool in
     [ -z "${T_LEAK:-}" ] || echo "the device said $NCV_SSH_PASS"
     printf '%b' "$T_RAW"
     code raw_learn; exit 0 ;;
-  keep_transcripts.py) echo "keep_transcripts $# ${3##*-}" >> "$T_CALLS" ;;
+  intent_from_snapshot.py) code intent ;;
+  keep_transcripts.py)
+    echo "keep_transcripts $# ${3##*-}" >> "$T_CALLS"
+    [ -z "${T_CTRL_C:-}" ] || { kill -INT $PPID; kill -INT $$; } ;;
 esac
 exec "$T_REAL_PY" "$@"
 """
@@ -790,10 +833,11 @@ def test_an_old_host_key_file_is_deleted_before_the_first_connect(always_on, tmp
         ({"T_RAW": "features: \\n"}, 1, 1, "stopping before any capture"),
         ({"T_RAW": "no last line\\n"}, 1, 1, "stopping before any capture"),
         ({"exits": {"snapshot-1": 2}}, 1, 2, "the first capture failed"),
+        ({"exits": {"intent": 1}}, 1, 2, "no intent could be written from the first capture"),
         ({"exits": {"diff-always-on-nxos-t-baseline": 1}}, 1, 2, "a fault in these scripts"),
         ({"exits": {"snapshot-2": 2}}, 1, 4, "the second capture failed"),
     ],
-    ids=["port", "raw_learn fails", "no feature", "no last line", "first", "baseline", "second"],
+    ids=["port", "raw_learn fails", "no feature", "no last line", "first", "intent", "baseline", "second"],
 )
 def test_every_early_way_out_keeps_the_masked_connect_and_scans_the_log(
     always_on, options, code, made, said, leak
@@ -820,6 +864,29 @@ def test_an_interrupted_wait_keeps_the_masked_connect_too(always_on):
     assert done.result.returncode in (-signal.SIGINT, 128 + signal.SIGINT)
     assert done.calls == [*CALLS[:2], CALLS[-1]]
     assert list((done.clone / "output" / "lab" / "always-on-nxos-t-unicon").iterdir())
+
+
+@needs_bash
+def test_a_second_ctrl_c_on_the_way_out_stops_neither_the_extract_nor_the_password_scan(always_on):
+    """The exit trap ignores Ctrl-C before it starts. Without that, a second one from a person who
+    does not want to wait would end the trap between its two parts, and the log would go unread."""
+    done = always_on(exits={"raw_learn": 1}, T_LEAK="1", T_CTRL_C="1")
+    assert done.result.returncode == 1, done.result.stdout + done.result.stderr
+    assert done.calls == [CALLS[0], CALLS[-1]]
+    assert list((done.clone / "output" / "lab" / "always-on-nxos-t-unicon").iterdir())
+    assert WARNING in done.log[-1]
+
+
+@needs_bash
+def test_the_features_are_the_ones_this_run_was_given_not_an_earlier_runs_in_the_same_log(
+    always_on, tmp_path
+):
+    """The log is added to, and the stamp in its name counts minutes, so a run that is started again
+    within the minute finds the line of the one before it."""
+    log = tmp_path / "clone" / "output" / "lab" / "always-on-nxos-t.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("features: bgp\n", encoding="utf-8")
+    assert always_on().calls == CALLS
 
 
 # The whole run and raw_learn.py on real Unicon and Genie, behind a made-up ssh.
@@ -952,47 +1019,83 @@ def listening():
         yield str(server.getsockname()[1])
 
 
-def _whole_run(root, tmp_path, sandbox, port):
-    """run-always-on.sh nxos with nothing replaced but ssh."""
+def _whole_run(root, tmp_path, sandbox, port, os_name="nxos"):
+    """run-always-on.sh with nothing replaced but ssh."""
     clone = tmp_path / "clone"
     shutil.copytree(root / "scripts" / "lab", clone / "scripts" / "lab")
     unset = (*LOGINS, "NCV_TESTBED")
     env = {key: value for key, value in os.environ.items() if key not in unset} | sandbox.env
     env |= {
         "NCV_SSH_PORT": port,
-        "NCV_TESTBED": str(sandbox.testbeds["nxos"]),
+        "NCV_TESTBED": str(sandbox.testbeds[os_name]),
         "NCV_GAP": "0",
         "NCV_STAMP": "t",
     }
     env |= {"NCV_PYTHON": sys.executable}
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(root / "src"), os.environ.get("PYTHONPATH")]))
-    command = ["bash", str(clone / "scripts" / "lab" / "run-always-on.sh"), "nxos"]
+    command = ["bash", str(clone / "scripts" / "lab" / "run-always-on.sh"), os_name]
     result = subprocess.run(command, input="", capture_output=True, text=True, env=env, timeout=120)
-    return result, clone / "captures" / "always-on-nxos-t", clone / "output" / "lab"
+    return result, clone / "captures" / f"always-on-{os_name}-t", clone / "output" / "lab"
+
+
+IOSXE_CONFIG = """Building configuration...
+
+Current configuration : 96 bytes
+!
+hostname XE
+username ops privilege 15 secret 9 $9$madeup$hash
+end
+"""
+
+
+def _become_iosxe(sandbox):
+    """The made-up device as an IOS XE one already in enable mode, with Genie's IOS XE sample text."""
+    sample = pytest.importorskip("genie.libs.ops.interface.iosxe.tests.interface_output").InterfaceOutput
+    answers = {
+        "show interfaces": sample.ShowInterfaces_all,
+        "show vrf": sample.ShowVrf_all,
+        "show interfaces accounting": sample.ShowInterfacesAccounting_all,
+        "show ip interface": sample.ShowIpInterfaces_all,
+        "show ipv6 interface": sample.ShowIpv6Interfaces_all,
+        "show running-config": IOSXE_CONFIG,
+    }
+    sandbox.become(prompt="XE#", answers=answers)
 
 
 @needs_genie
-def test_the_whole_run_on_a_made_up_nxos_sandbox_only_reads_it(root, tmp_path, sandbox, listening):
-    """Real raw_learn.py, `ncv snapshot`, Unicon, and Genie, three sessions in all. This rehearses the
-    scripts. The device is made up and its text is Genie's sample."""
-    result, captures, logs = _whole_run(root, tmp_path, sandbox, listening)
+@pytest.mark.parametrize(("os_name", "beside_shows"), [("nxos", set()), ("iosxe", {"enable"})])
+def test_the_whole_run_on_a_made_up_sandbox_only_reads_it(
+    root, tmp_path, sandbox, listening, os_name, beside_shows
+):
+    """Real raw_learn.py, `ncv snapshot`, Unicon, and Genie, three sessions in all, once for each
+    testbed. This rehearses the scripts. The device is made up and its text is Genie's sample. On
+    IOS XE Unicon's connect sends `enable`, and that is the one thing typed that is no show command."""
+    if os_name == "iosxe":
+        _become_iosxe(sandbox)
+    device = TESTBEDS[os_name][1]
+    result, captures, logs = _whole_run(root, tmp_path, sandbox, listening, os_name)
     assert result.returncode == 0, result.stdout + result.stderr
-    log = (logs / "always-on-nxos-t.log").read_text(encoding="utf-8")
-    assert "features: interface\n" in log
+    log = (logs / f"always-on-{os_name}-t.log").read_text(encoding="utf-8")
+    assert f"{device} interface: ncv can capture it (" in log and "features: interface\n" in log
     assert "baseline exit=0" in log and "repeat exit=0 (" in log and "same-data exit=0 (" in log
     for stage in ("first", "second"):
         section = json.loads((captures / stage / "interface.json").read_text(encoding="utf-8"))
-        assert section["N9K"]["interfaces"]["Ethernet2/1"]["oper_status"] in ("up", "down")
+        statuses = {port["oper_status"] for port in section[device]["interfaces"].values()}
+        assert statuses & {"up", "down"}, statuses
     assert load_intent(captures / "intent.yaml").interfaces
     heard = sandbox.heard()
     assert [kind for kind, _ in heard].count("ssh") == 3
-    assert all(SHOWS_ONLY.match(value) for kind, value in heard if kind == "typed")
-    folders = {name: list((logs / f"always-on-nxos-t-{name}").iterdir()) for name in ("raw", "unicon")}
+    typed = {value for kind, value in heard if kind == "typed"}
+    assert "show running-config" in typed
+    assert {value for value in typed if not SHOWS_ONLY.match(value)} == beside_shows
+    folders = {name: list((logs / f"always-on-{os_name}-t-{name}").iterdir()) for name in ("raw", "unicon")}
     kept = {name: [path.read_text(encoding="utf-8") for path in paths] for name, paths in folders.items()}
     # Unicon writes to /tmp whatever is set, so another test's transcripts can be among them
     assert sum(f" 127.0.0.1 -p {listening} " in text for text in kept["unicon"]) == 3
     for text in (result.stdout, result.stderr, log, *kept["raw"], *kept["unicon"]):
         assert sandbox.password not in text and "made-up-user" not in text
+    # the raw copy of the running config is masked; the captures are not, and are never published as they are
+    assert not any("madeup$hash" in text or "AAAAmadeup" in text for text in kept["raw"])
 
 
 @needs_genie
@@ -1042,3 +1145,8 @@ def test_the_steps_for_the_owner_give_the_scripts_own_commands_and_exits(root):
         assert re.search(rf"^\| {code} \|", guide, re.M), code
     assert "one reservation at a time" in flat
     assert "every line" in flat and "other people" in flat
+    # what a person looks for in the catalog, in the catalog's own words of 2026-12-23
+    for words in ("Access type", "NX-OS Always On", "Under maintenance", "Catalyst 9000v Always On"):
+        assert f"**{words}**" in flat, words
+    assert "**Catalyst 8000v Always On**" in flat and "**Public URL**" in flat
+    assert "Type `Nexus`" not in flat  # the NX-OS card does not hold that word
