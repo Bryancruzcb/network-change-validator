@@ -1331,7 +1331,8 @@ the enable password, so there is no new login to type.
    the lab. What this cannot see is a machine at that address that answers no ping.
 2. Port check: 10.10.20.190 must accept TCP port 22. If not, the run exits 4 with one of two lines. A
    refusal means that R3 answers and its SSH server is off, so the day-0 key line did not take. Anything
-   else means that its address, its link, or the route back did not take.
+   else means that R3 is not up, or that its address, its link, or the route back did not take. CML shows
+   the link of an R3 that never booted too.
 3. Capture `console` through `testbeds/r3-console.yaml`, with `ospf,bgp,routing,interface`.
 4. Capture `ssh` through `testbeds/r3-ssh.yaml`, with a fresh `output/lab/known_hosts`: every new R3 has a
    new host key, and ssh refuses a changed one.
@@ -1710,7 +1711,7 @@ its log is:
 | Exit | Meaning in the table |
 |---|---|
 | 0 | every comparison gave the predicted exit and the change comparison gave exactly the predicted findings (for `probe`: it finished, read its three answers; for `ssh-path` and `r3-ssh`: both comparisons gave exit 0; for `reset`: it sent what R1 and R2 needed; for `remove-r3`: R3 and its link are out of the lab, or were not there; for `enable-retry`: R2 took the right enable password again after each refusal) |
-| 3 | ran to the end, but a comparison, the findings, or the notes differed from the prediction: read the report |
+| 3 | ran to the end, but a comparison, the findings, a reason, or the notes differed from the prediction: read the report |
 | 1 | stopped early, shown with where it stopped: the last `== ` line of its log before what the run's exit trap adds, the steps that stop a packet capture left running or start the link `link-stop` stopped, and the password warning (for `probe`: the CML login, a console connection, or the enable password failed; it ran to its end, so no line says where it stopped) |
 | 2 | could not start |
 | 4 | from `ssh-path`: the management addresses do not both accept TCP port 22 in this sandbox; from `r3-ssh`: R3's management address does not accept TCP port 22 (a result, both times) |
@@ -1824,16 +1825,20 @@ is the most wanted and needs no R3. `r3-ssh` and `link-stop` need the R3 and the
 `remove-r3`, so both leave the lab as it shipped. `enable-retry` last, because it can leave R2's console at
 a password prompt.
 
-A run that fails does not stop the ones after it. When R3 never comes up, `r3-ssh` and `link-stop` say so
-and end early, and the last three names still run. Only a failed probe and a run that exits 2 stop the
-session, and `link-stop`'s testbed and files are checked before the first prompt so that it cannot do that
-halfway. If the session is cut short, use the command it prints. To clean up alone:
+A run that fails does not stop the ones after it. When R3 never comes up, `r3-ssh` and `link-stop` end
+early, `r3-ssh` at its link check or its port check and `link-stop` at its first step, and the last three
+names still run. Only a failed probe and a run that exits 2 stop the session, and `link-stop`'s testbed
+and files are checked before the first prompt so that it cannot do that halfway. If the session is cut
+short, use the command it prints. To clean up alone:
 `bash scripts/lab/run-session.sh remove-r3 reset enable-retry`, about 4 minutes with its checks.
 
 Before it: pull `main` in the lab clone. It needs `testbeds/lab.yaml` and a `testbeds/lab-r3.yaml` whose
 R3 is `os: iosxe`, and the session checks the second before it asks for anything. Have the CML password and
 the routers' enable password ready to type. There is no third password: R3's SSH login uses the enable
-password.
+password. The lab should hold no R3 when the session starts: `add-r3` leaves an R3 it finds as it is and
+gives it no management link, so with an R3 from a session before 2026-12-23 `r3-ssh` would stop at its
+first step. The topology the probe saved on 2026-12-22 holds none. If one is there, name `remove-r3` right
+after `probe`.
 
 After it, read these first, under `output/lab/`:
 

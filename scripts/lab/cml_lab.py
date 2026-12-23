@@ -1262,7 +1262,7 @@ def _wait_stopped(call, lab_id: str, node_id: str, say, sleep, now) -> str:
 
 
 def remove_r3(call, title: str, say, sleep=time.sleep, now=time.monotonic) -> int:
-    """remove-r3: stop R3 unless it is already stopped, wipe its disks, delete its link, then the
+    """remove-r3: stop R3 unless it is already stopped, wipe its disks, delete its links, then the
     node. No R3, or one that disappears on the way (a 404), is exit 0."""
     try:
         lab_id = _find_lab(call, title)

@@ -153,7 +153,7 @@ meaning() {
     r3-ssh:0) echo "both comparisons gave exit 0: R3 gave the same data over the console and over SSH" ;;
     r3-ssh:4) echo "R3's management address does not accept TCP port 22 (a result)" ;;
     *:0) echo "every comparison gave the predicted exit and the change comparison gave exactly the predicted findings" ;;
-    *:3) echo "ran to the end, but a comparison, the findings, or the notes differed from the prediction: read the report" ;;
+    *:3) echo "ran to the end, but a comparison, the findings, a reason, or the notes differed from the prediction: read the report" ;;
     *:1) echo "stopped early" ;;
     *:2) echo "could not start" ;;
     *:4) echo "the management addresses do not both accept TCP port 22 in this sandbox (a result)" ;;

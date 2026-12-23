@@ -103,9 +103,9 @@
 # lab_finish
 #   Logs where the captures and reports are. Then exits 0 when every expect_exit and
 #   expect_findings passed, and 3 when one did not, so run-session.sh can tell a run whose exits,
-#   findings, and predicted notes came out as predicted from one that finished but did not. Exit 1 stays
-#   "stopped early" and exit 2 "could not start", as in the existing scripts. The exit trap then
-#   scans the log.
+#   findings, and predicted reasons and notes came out as predicted from one that finished but did
+#   not. Exit 1 stays "stopped early" and exit 2 "could not start", as in the existing scripts. The
+#   exit trap then scans the log.
 # lab_takes_no_arguments "$@"
 #   For a run script that takes no arguments, called right after this file is sourced: -h or
 #   --help prints the script's header (lab_print_header) and exits 0; any other argument prints
@@ -362,7 +362,7 @@ expect_findings() {
   "$py" "$here/check_findings.py" "$report/report.json" "$expected" 2>&1 | tee -a "$log"
   rc=${PIPESTATUS[0]}
   if [ "$rc" -ne 0 ]; then
-    echo "$label: findings or notes are not the ones $expected predicts" | tee -a "$log"
+    echo "$label: findings, reasons, or notes are not the ones $expected predicts" | tee -a "$log"
     unexpected=1
   fi
   lab_report_notes "$report"
@@ -408,7 +408,7 @@ lab_warn_if_log_holds_a_password() {
 lab_finish() {
   step "done: captures in $run, reports and log in output/lab/"
   if [ "$unexpected" -ne 0 ]; then
-    step "the run finished, but a comparison did not give the predicted exit, findings, or notes"
+    step "the run finished, but a comparison did not give the predicted exit, findings, reasons, or notes"
     exit 3
   fi
   exit 0

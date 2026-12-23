@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import re
 
 import pytest
@@ -3339,6 +3340,18 @@ def test_the_next_sessions_table_lists_its_command_in_order_and_adds_up(root):
     assert f"That is about {sum(minutes.values()) - link_stop:.0f} minutes:" in section
     for name in whole:
         assert name.split(":")[0] in {known.split(":")[0] for known in _session_map(root)}
+    # the two commands given inside a sentence: the whole one's names in its order, and their minutes
+    # with the checks, rounded up
+    inline = re.findall(
+        r"`bash scripts/lab/run-session\.sh ([^`]+)`[^.]*? about (\d+) minutes", " ".join(section.split())
+    )
+    assert [names for names, _ in inline] == [
+        "probe admin-state enable-retry",
+        "remove-r3 reset enable-retry",
+    ]
+    for names, stated in inline:
+        assert [name for name in whole if name in names.split()] == names.split()
+        assert math.ceil(minutes[checks] + sum(minutes[name] for name in names.split())) == int(stated)
 
 
 def test_the_readmes_link_stop_table_is_the_expect_file(root):

@@ -4,7 +4,9 @@
 #
 # The login is the admin user of that configuration. Its password is NCV_LAB_PASS, the routers' enable
 # password, so the run asks for no login beyond the usual three. The user has privilege 15, so it
-# should land in enable mode; the enable credential is here in case it does not.
+# should land in enable mode. If it did not, the capture would stop at the connect: R3's day-0
+# configuration sets no enable password, and without one IOS lets no remote line into enable mode. The
+# enable credential below is only what Unicon would answer with if it were asked.
 #
 # Host keys go to output/lab/known_hosts, relative to the repository root and gitignored. Every new R3
 # has a new key and ssh refuses a changed one, so the run deletes that file first.

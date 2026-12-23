@@ -123,7 +123,7 @@ def test_expect_findings_flags_a_change_that_exited_1_with_other_findings(root, 
     log = _log(tmp_path)
     assert "missing: V_ADJ R2 ospf.neighbors.1.1.1.1" in log
     assert "unexpected: V_DRIFT R1 config.running.must_absent" in log
-    assert f"change: findings or notes are not the ones {tmp_path / 'expect.txt'} predicts" in log
+    assert f"change: findings, reasons, or notes are not the ones {tmp_path / 'expect.txt'} predicts" in log
 
 
 def test_expect_findings_flags_a_report_that_was_never_written(root, tmp_path):
@@ -182,7 +182,9 @@ lab_finish
 """
 MADE_UP_LOGINS = {"NCV_CML_PASS": "made-up-cml", "NCV_LAB_PASS": "made-up-enable"}
 # The step lab_finish logs before it exits 3.
-UNPREDICTED = "the run finished, but a comparison did not give the predicted exit, findings, or notes"
+UNPREDICTED = (
+    "the run finished, but a comparison did not give the predicted exit, findings, reasons, or notes"
+)
 
 
 def _in_order(lines, wanted):
@@ -223,7 +225,7 @@ def test_the_rehearsal_exits_3_when_the_prediction_lacks_r1s_status(root, tmp_pa
     assert result.returncode == 3
     lines = _log(tmp_path).splitlines()
     unexpected = "unexpected: V_OPER R1 interface.Ethernet0/3.oper_status"
-    flagged = f"change: findings or notes are not the ones {expect} predicts"
+    flagged = f"change: findings, reasons, or notes are not the ones {expect} predicts"
     assert _in_order(lines, [unexpected, flagged, *NOTES, "restored exit=0"])
     assert UNPREDICTED in lines[-1]
 
@@ -243,7 +245,7 @@ def test_the_rehearsal_exits_3_when_only_a_note_differs_from_the_prediction(root
         "missing: NOTE R1 config +2 -0",
         "unexpected: NOTE R1 config +1 -0",
         f"10 findings and 2 notes in {tmp_path / 'out'}-change/report.json; {expect} predicts 10 and 2",
-        f"change: findings or notes are not the ones {expect} predicts",
+        f"change: findings, reasons, or notes are not the ones {expect} predicts",
     ]
     at = lines.index("change exit=1") + 1
     assert lines[at : at + len(verdict) + 1] == [*verdict, NOTES[0]]
@@ -929,7 +931,7 @@ def test_a_run_that_stops_early_shows_where_and_the_session_goes_on(root, tmp_pa
     # the failed step, not the capture cleanup the stand-in wrote after it
     assert _after(logged, _row(logged, "ibgp", 1)) == "where it stopped: 12:00:01 2/2 the step it stopped at"
     assert _row(logged, "bgp-vrf", 3).endswith(
-        "ran to the end, but a comparison, the findings, or the notes differed from the prediction:"
+        "ran to the end, but a comparison, the findings, a reason, or the notes differed from the prediction:"
         " read the report"
     )
     assert "to go on" not in logged
@@ -1721,7 +1723,7 @@ def _live_session(root, tmp_path, codes=None, leak=False, names=LIVE_NAMES, capt
     with lab_init and the exit trap it installs. Only the lab is a stand-in (LAB_PYTHON, and `ip`,
     `ping`, `timeout`, and `sleep` on PATH, or `stand_ins`), and the folder of Unicon's transcripts is
     an empty one. The snapshots are the 2026-12-19 run's, or `captures`. Returns (process, calls,
-    session log, the second-platform run's log)."""
+    session log, the second-platform run's log, empty when no such run is named)."""
     clone, stand_ins = _clone(root, tmp_path), {**LIVE_STAND_INS, **(stand_ins or {})}
     captures = captures or root / "fixtures" / "lab-2026-12-19" / "second-platform-cat8000v"
     transcripts = tmp_path / "transcripts"
@@ -1734,6 +1736,8 @@ def _live_session(root, tmp_path, codes=None, leak=False, names=LIVE_NAMES, capt
     calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
     logs = clone / "output" / "lab"
     session_log = (logs / "session-t.log").read_text(encoding="utf-8")
+    if "second-platform:cat8000v" not in names:
+        return result, calls, session_log, ""
     run_log = logs / f"second-platform-t-{names.index('second-platform:cat8000v') + 1}.log"
     return result, calls, session_log, run_log.read_text(encoding="utf-8")
 
@@ -1899,6 +1903,34 @@ def test_an_admin_state_wait_that_times_out_after_the_change_is_said_and_the_run
     assert "Tunnel100 is not back up yet, capturing anyway" in text
 
 
+def test_an_admin_state_run_whose_tunnel_reads_shut_exits_3_and_its_log_holds_both_reasons(root, tmp_path):
+    """The outcome the WHY lines are for: the three findings and the note are the predicted ones, and
+    only the tunnel's reason ends another way. The log then holds the words of both reasons, the
+    predicted one and the report's, and its verdict names reasons. The capture is made up."""
+    captures = admin_state(root, tmp_path / "built")
+    path = captures / "post" / "interface.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["R1"]["interfaces"]["Tunnel100"]["enabled"] = False
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result, calls, log = _live_run(root, tmp_path, "admin-state", captures)
+    assert (result.returncode, calls) == (3, ADMIN_STATE_CALLS)
+    expect, report = "scripts/lab/expect-admin-state.txt", "output/lab/admin-state-t-change/report.json"
+    reason = "WHY V_OPER R1 interface.Tunnel100.oper_status Tunnel100 must be up, is down; the post snapshot"
+    assert _in_order(
+        log,
+        [
+            "change exit=1",
+            f"missing: {reason} does not mark it administratively down",
+            f"unexpected: {reason} marks it administratively down or deleted",
+            f"3 findings and 1 note in {report}; {expect} predicts 3 and 1",
+            f"change: findings, reasons, or notes are not the ones {expect} predicts",
+            "restored exit=0",
+        ],
+    )
+    assert not any("word for word as predicted" in line for line in log)
+    assert UNPREDICTED in log[-1]
+
+
 # run-r3-ssh.sh. `timeout` stands in for the TCP connect of lab_tcp, and R3's two captures are one
 # published capture twice (tests/built_captures.py), so nothing here went over SSH.
 PORT = {
@@ -1913,7 +1945,10 @@ R3_SSH_CALLS = [
     "ncv snapshot captures/r3-ssh-t/ssh",
 ]
 KEY_LINE = "answers and refuses TCP port 22, so R3's SSH server is off: the day-0 key line did not take"
-NO_WAY = "nothing accepts TCP port 22 at R3's management address: its address, its link, or the route back"
+NO_WAY = (
+    "nothing accepts TCP port 22 at R3's management address: R3 is not up, or its address, its link, or the"
+    " route back did not take"
+)
 
 
 def _r3_ssh(root, tmp_path, port="open", codes=None, captures=None):
@@ -2093,20 +2128,32 @@ def _planned(root, first):
     return command.removeprefix("    bash scripts/lab/run-session.sh ").split()
 
 
+def _planned_inline(root, first):
+    """The same for a command that section gives inside the sentence that starts with `first`."""
+    readme = (root / "scripts" / "lab" / "README.md").read_text(encoding="utf-8")
+    section = readme[readme.index("\n## The next session") :]
+    sentence = " ".join(section[section.index(first) :].split())
+    command = sentence[sentence.index("`bash scripts/lab/run-session.sh ") :].split("`")[1]
+    return command.removeprefix("bash scripts/lab/run-session.sh ").split()
+
+
 def _in_session(calls, number):
     """A run's calls, with its captures under the stamp its place in a session gives it."""
     return [call.replace("-t/", f"-t-{number}/") for call in calls]
 
 
-def _next_session(root, tmp_path, names, codes=None):
+def _next_session(root, tmp_path, names, codes=None, r3_answers=True):
+    """The names in one start, on the captures each run would give. Every port test goes unanswered
+    but the one of R3's management address, which is open unless `r3_answers` is false."""
     built = tmp_path / "built"
     admin_state(root, built / "admin-state")
     r3_ssh(root, built / "r3-ssh")
     link_stop(root, built / "link-stop")
     recorded = root / "fixtures" / "lab-2026-12-20" / "second-platform-cat8000v"
     shutil.copytree(recorded, built / "second-platform")
-    # every port test but the one of R3's management address goes unanswered
     answer = '#!/bin/sh\ncase "$*" in *10.10.20.190/22*) exit 0 ;; esac\nexit 124\n'
+    if not r3_answers:
+        answer = LIVE_STAND_INS["timeout"]
     return _live_session(root, tmp_path, codes, names=names, captures=built, stand_ins={"timeout": answer})
 
 
@@ -2168,12 +2215,24 @@ def test_the_shorter_session_is_the_whole_one_without_link_stop(root, tmp_path):
     assert "session t: 7 of 7 named runs ran" in session_log
 
 
-def test_a_next_session_whose_r3_never_comes_up_still_cleans_up_and_times_the_retry(root, tmp_path):
-    """add-r3 stops, so r3-ssh finds no management link and link-stop no neighbor. Both say so and end
-    with exit 1, not 2, which would have cost the three names after them."""
+@pytest.mark.parametrize(
+    ("link", "r3_ssh_exit", "said"),
+    [
+        (False, 1, "nothing was typed at 10.10.20.190: R3 has no management link that CML shows"),
+        (True, 4, NO_WAY),
+    ],
+    ids=["add-r3 stopped before R3 had its link", "R3 has its link and never booted"],
+)
+def test_a_next_session_whose_r3_never_comes_up_still_cleans_up_and_times_the_retry(
+    root, tmp_path, link, r3_ssh_exit, said
+):
+    """add-r3 stops. Without R3's management link r3-ssh ends at its link check, with exit 1. With the
+    link of an R3 that never booted it ends at its port check, with exit 4 and a line that names an R3
+    that is not up among the causes. link-stop finds no neighbor. Neither ends with exit 2, which would
+    have cost the three names after them."""
     names = _planned(root, "The command")
-    codes = {"add-r3": 1, "r3-management": 1, "wait-r3-up": 1}
-    result, calls, session_log, _ = _next_session(root, tmp_path, names, codes)
+    codes = {"add-r3": 1, "wait-r3-up": 1} | ({} if link else {"r3-management": 1})
+    result, calls, session_log, _ = _next_session(root, tmp_path, names, codes, r3_answers=False)
     assert result.returncode == 3, result.stdout + result.stderr
     assert calls == [
         *PROBE_CALLS,
@@ -2185,10 +2244,34 @@ def test_a_next_session_whose_r3_never_comes_up_still_cleans_up_and_times_the_re
         *LAST_CALLS,
     ]
     assert "session t: 8 of 8 named runs ran" in session_log
-    for name in ("second-platform:cat8000v", "r3-ssh", "link-stop"):
+    for name in ("second-platform:cat8000v", "link-stop"):
         assert _row(session_log, name, 1).endswith("stopped early"), name
+    assert _row(session_log, "r3-ssh", r3_ssh_exit)
+    r3_ssh_log = tmp_path / "clone" / "output" / "lab" / "r3-ssh-t-4.log"
+    assert said in r3_ssh_log.read_text(encoding="utf-8").splitlines()[-1]
     for name in ("admin-state", "remove-r3", "reset", "enable-retry"):
         assert _row(session_log, name, 0), name
+
+
+def test_the_shortest_session_needs_no_r3_and_leaves_no_tunnel(root, tmp_path):
+    """The fallback the README gives for the least time: the probe, admin-state, which ends with its own
+    reset, and enable-retry. No call is made to add, reach, or remove R3."""
+    names = _planned_inline(root, "Shorter still")
+    assert names == ["probe", "admin-state", "enable-retry"]
+    result, calls, session_log, _ = _next_session(root, tmp_path, names)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == [*PROBE_CALLS, *_in_session(ADMIN_STATE_CALLS, 2), "labctl.py enable-retry"]
+    assert calls[-2] == "labctl.py reset"
+    assert "session t: 3 of 3 named runs ran" in session_log
+
+
+def test_the_cleanup_alone_is_the_whole_sessions_last_three_names(root, tmp_path):
+    names = _planned_inline(root, "To clean up alone")
+    assert names == _planned(root, "The command")[-3:]
+    result, calls, session_log, _ = _next_session(root, tmp_path, names)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == [*LIVE_CALLS[:2], *LAST_CALLS]  # both checks first, as its minutes count them
+    assert "session t: 3 of 3 named runs ran" in session_log
 
 
 # Every call run-bgp-holdtimer.sh makes to the lab, in order.

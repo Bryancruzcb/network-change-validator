@@ -13,8 +13,8 @@
 #   1. cml_lab.py r3-management: CML must show a link on R3's management interface. Without one the
 #      address may be another machine's, and the run stops before it types a password there.
 #   2. Port check: 10.10.20.190 must accept TCP port 22. If not, the script exits 4, with a line that
-#      tells a refusal from no answer. That is a result about R3's day-0 configuration and the way to
-#      it, not an error in the script.
+#      tells a refusal from no answer. That is a result about R3, its day-0 configuration, and the way
+#      to it, not an error in the script.
 #   3. Capture `console` through testbeds/r3-console.yaml.
 #   4. Delete output/lab/known_hosts (every new R3 has a new host key, and ssh refuses a changed one),
 #      then capture `ssh` through testbeds/r3-ssh.yaml.
@@ -52,7 +52,7 @@ if ! lab_tcp "$address" 22; then
     *": refused")
       lab_not_reachable "result: R3's management address answers and refuses TCP port 22, so R3's SSH server is off: the day-0 key line did not take; the console stays the only path" ;;
     *)
-      lab_not_reachable "result: nothing accepts TCP port 22 at R3's management address: its address, its link, or the route back did not take; the console stays the only path" ;;
+      lab_not_reachable "result: nothing accepts TCP port 22 at R3's management address: R3 is not up, or its address, its link, or the route back did not take; the console stays the only path" ;;
   esac
 fi
 step "3/6 capture console through $testbed"
